@@ -29,27 +29,33 @@ log = logging.getLogger(__name__)
 PBP_FLOOR = 2002
 
 
-def _pbp_path(season: int, out: str | Path) -> Path:
-    spec = REGISTRY["pbp"]
+def season_path(dataset: str, season: int, out: str | Path) -> Path:
+    """Where ``dataset``'s season parquet lives under the build's ``out`` root."""
+    spec = REGISTRY[dataset]
     return Path(out) / spec.dataset / f"{spec.stem}_{season}.parquet"
 
 
-def fetch_history(seasons: list[int], out: str | Path) -> None:
-    """Download every missing season's pbp parquet from the published tag.
+def _pbp_path(season: int, out: str | Path) -> Path:
+    return season_path("pbp", season, out)
+
+
+def download_missing(dataset: str, seasons: list[int], out: str | Path) -> None:
+    """Download every missing season parquet of ``dataset`` from its published tag.
 
     Each download lands on a temporary name and is renamed only when ``gh``
     succeeds, so a failed or truncated transfer never leaves a partial parquet
     that the next step would take for a present season.
     """
+    tag = REGISTRY[dataset].tag
     for s in seasons:
-        path = _pbp_path(s, out)
+        path = season_path(dataset, s, out)
         if path.is_file():
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f".{path.name}.part")
         tmp.unlink(missing_ok=True)
         done = subprocess.run(
-            ["gh", "release", "download", REGISTRY["pbp"].tag, "-R", DEFAULT_REPO,
+            ["gh", "release", "download", tag, "-R", DEFAULT_REPO,
              "-p", path.name, "-O", str(tmp), "--clobber"],
             check=False,
         )  # fmt: skip
@@ -57,6 +63,11 @@ def fetch_history(seasons: list[int], out: str | Path) -> None:
             tmp.replace(path)
         else:
             tmp.unlink(missing_ok=True)
+
+
+def fetch_history(seasons: list[int], out: str | Path) -> None:
+    """Download every missing season's pbp parquet from the published tag."""
+    download_missing("pbp", seasons, out)
 
 
 def game_dates(store: EspnStore) -> pl.DataFrame:

@@ -249,9 +249,27 @@ def _upsert_manifest(
     return path
 
 
-def careers_frame(out: str | Path) -> pl.DataFrame:
-    """``coach_careers`` from every ``coach_tendencies`` season parquet under ``out``."""
+def careers_frame(out: str | Path, through: int | None = None) -> pl.DataFrame:
+    """``coach_careers`` from every ``coach_tendencies`` season parquet under ``out``.
+
+    With ``through``, every coach season from the history floor (2002) to ``through`` must be
+    there: a missing one is downloaded from the published ``espn_nfl_coach_tendencies`` tag
+    first. A scheduled run in CI writes only the current season, so without this it summed
+    that one season and republished a one-season careers table every night. A season still
+    missing after the download raises, rather than publishing short careers.
+    """
     spec = REGISTRY["coach_tendencies"]
+    if through is not None:
+        seasons = list(range(_rolling.PBP_FLOOR, through + 1))
+        _rolling.download_missing("coach_tendencies", seasons, out)
+        missing = [
+            s for s in seasons if not _rolling.season_path("coach_tendencies", s, out).is_file()
+        ]
+        if missing:
+            raise RuntimeError(
+                f"coach_careers through {through}: coach_tendencies missing for {missing}; "
+                "not publishing short careers"
+            )
     files = sorted((Path(out) / spec.dataset).glob(f"{spec.stem}_*.parquet"))
     seasons = [f.stem.rsplit("_", 1)[-1] for f in files]
     log.info("coach_careers: summing %d coach season(s) %s", len(files), seasons)
@@ -351,7 +369,7 @@ def build_season(
     for name in datasets:
         spec = REGISTRY[name]
         if spec.tendencies == "careers":
-            df = careers_frame(out)
+            df = careers_frame(out, through=season)
         elif spec.rolling:
             # only a pbp this run already WROTE is fresh; listing pbp after rolling_windows
             # (or an empty pbp) must not vouch for the file on disk

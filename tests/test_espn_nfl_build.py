@@ -200,6 +200,47 @@ def test_tendencies_per_team_coach_and_career(built):
     assert "pos_team_id" not in careers.columns
 
 
+def test_careers_fetch_the_coach_history_a_ci_run_does_not_write(built, tmp_path, monkeypatch):
+    # a scheduled run writes only the current season; the careers must still span 2002.. from the tag
+    _, out = built
+    cur = build.output_path(REGISTRY["coach_tendencies"], 2025, out)
+    root = tmp_path / "out"
+    (root / "coach_tendencies").mkdir(parents=True)
+    (root / "coach_tendencies" / cur.name).write_bytes(cur.read_bytes())
+    asked = []
+
+    def fake_download(dataset, seasons, out_root):
+        asked.append((dataset, list(seasons)))
+        for s in seasons:  # the published 2024 season: the fixture's coaches, one season earlier
+            p = rolling.season_path(dataset, s, out_root)
+            if not p.is_file():
+                pl.read_parquet(cur).with_columns(pl.lit(s).alias("season")).write_parquet(p)
+
+    monkeypatch.setattr(rolling, "PBP_FLOOR", 2024)
+    monkeypatch.setattr(rolling, "download_missing", fake_download)
+    careers = build.careers_frame(root, through=2025)
+    assert asked == [("coach_tendencies", [2024, 2025])]
+    row = careers.filter(pl.col("coach") == "Nick Sirianni").row(0, named=True)
+    assert row["seasons"] == 2 and row["first_season"] == 2024 and row["last_season"] == 2025
+
+
+def test_careers_refuse_a_short_history(built, tmp_path, monkeypatch):
+    _, out = built
+    cur = build.output_path(REGISTRY["coach_tendencies"], 2025, out)
+    (tmp_path / "coach_tendencies").mkdir()
+    (tmp_path / "coach_tendencies" / cur.name).write_bytes(cur.read_bytes())
+    monkeypatch.setattr(rolling, "PBP_FLOOR", 2024)
+    monkeypatch.setattr(
+        rolling, "download_missing", lambda dataset, seasons, out_root: None
+    )  # gh failed
+    with pytest.raises(RuntimeError, match=r"missing for \[2024\]"):
+        build.careers_frame(tmp_path, through=2025)
+    # the build season itself may be absent (no final game yet): the history alone is summed
+    monkeypatch.setattr(rolling, "PBP_FLOOR", 2025)
+    careers = build.careers_frame(tmp_path, through=2026)
+    assert careers.filter(pl.col("coach") == "Nick Sirianni")["seasons"].to_list() == [1]
+
+
 def test_season_plays_carry_home_team_and_exclude_preseason(built):
     cache, _ = built
     finals = process.load_season_finals(cache, 2025)

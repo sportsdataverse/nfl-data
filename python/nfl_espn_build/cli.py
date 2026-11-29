@@ -151,9 +151,13 @@ def main(argv: list[str] | None = None) -> int:
             "coach_careers skipped: %d game(s) failed, so the career table would be partial", failed
         )
     elif careers:
-        written = build_season(
-            ["coach_careers"], seasons[-1], cache_dir=args.cache_dir, out=args.out, store=store
-        )
+        try:
+            written = build_season(
+                ["coach_careers"], seasons[-1], cache_dir=args.cache_dir, out=args.out, store=store
+            )
+        except RuntimeError as exc:  # a coach-season history gap: publish nothing, fail the run
+            log.error("coach_careers skipped: %s", exc)
+            return 1
         if args.publish:
             for name, path in written.items():
                 if path is not None:

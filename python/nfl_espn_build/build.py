@@ -252,18 +252,21 @@ def _upsert_manifest(
 def careers_frame(out: str | Path, through: int | None = None) -> pl.DataFrame:
     """``coach_careers`` from every ``coach_tendencies`` season parquet under ``out``.
 
-    With ``through``, every coach season from the history floor (2002) to ``through`` must be
-    there: a missing one is downloaded from the published ``espn_nfl_coach_tendencies`` tag
+    With ``through``, every coach season from the history floor (2002) to ``through`` is
+    wanted: a missing one is downloaded from the published ``espn_nfl_coach_tendencies`` tag
     first. A scheduled run in CI writes only the current season, so without this it summed
-    that one season and republished a one-season careers table every night. A season still
-    missing after the download raises, rather than publishing short careers.
+    that one season and republished a one-season careers table every night. A season before
+    ``through`` still missing after the download raises, rather than publishing short careers;
+    ``through`` itself may be absent (no final game yet, or its schedule read failed).
     """
     spec = REGISTRY["coach_tendencies"]
     if through is not None:
         seasons = list(range(_rolling.PBP_FLOOR, through + 1))
         _rolling.download_missing("coach_tendencies", seasons, out)
         missing = [
-            s for s in seasons if not _rolling.season_path("coach_tendencies", s, out).is_file()
+            s
+            for s in seasons[:-1]
+            if not _rolling.season_path("coach_tendencies", s, out).is_file()
         ]
         if missing:
             raise RuntimeError(

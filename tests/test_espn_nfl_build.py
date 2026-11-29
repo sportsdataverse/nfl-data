@@ -235,6 +235,10 @@ def test_careers_refuse_a_short_history(built, tmp_path, monkeypatch):
     )  # gh failed
     with pytest.raises(RuntimeError, match=r"missing for \[2024\]"):
         build.careers_frame(tmp_path, through=2025)
+    # the build season itself may be absent (no final game yet): the history alone is summed
+    monkeypatch.setattr(rolling, "PBP_FLOOR", 2025)
+    careers = build.careers_frame(tmp_path, through=2026)
+    assert careers.filter(pl.col("coach") == "Nick Sirianni")["seasons"].to_list() == [1]
 
 
 def test_season_plays_carry_home_team_and_exclude_preseason(built):

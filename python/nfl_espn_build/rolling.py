@@ -54,11 +54,15 @@ def download_missing(dataset: str, seasons: list[int], out: str | Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f".{path.name}.part")
         tmp.unlink(missing_ok=True)
-        done = subprocess.run(
-            ["gh", "release", "download", tag, "-R", DEFAULT_REPO,
-             "-p", path.name, "-O", str(tmp), "--clobber"],
-            check=False,
-        )  # fmt: skip
+        try:
+            done = subprocess.run(
+                ["gh", "release", "download", tag, "-R", DEFAULT_REPO,
+                 "-p", path.name, "-O", str(tmp), "--clobber"],
+                check=False,
+            )  # fmt: skip
+        except OSError as exc:  # no gh on PATH: the season stays missing, the caller decides
+            log.warning("%s %s: gh download failed: %s", dataset, s, exc)
+            continue
         if done.returncode == 0 and tmp.is_file():
             tmp.replace(path)
         else:

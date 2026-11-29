@@ -631,6 +631,31 @@ def test_adjusted_epa_is_the_current_method(tables):
     assert not got.equals(fit(method="pre598"))
 
 
+def test_margin_garbage_time_reads_qtr_and_score_differential():
+    # Q4 at +28 and overtime at -24 are garbage time (above 21): those snaps' EPA cannot move the fit
+    pbp = _fake_pbp().with_row_index("_i")
+    snaps = pbp.filter(pl.col("play_type").is_in(["pass", "run"]))["_i"].head(6).to_list()
+    hit = pl.col("_i").is_in(snaps)
+
+    def fit(margin: int, epa: float) -> pl.DataFrame:
+        raw = pbp.with_columns(
+            qtr=pl.when(hit)
+            .then(pl.when(pl.col("_i") == snaps[0]).then(5).otherwise(4))
+            .otherwise(pl.col("qtr")),
+            score_differential=pl.when(hit)
+            .then(pl.when(pl.col("_i") == snaps[0]).then(-margin).otherwise(margin))
+            .otherwise(pl.col("score_differential")),
+            epa=pl.when(hit).then(pl.lit(epa)).otherwise(pl.col("epa")),
+        ).drop("_i")
+        plays = prepare_plays(raw, 2025, schedule_fn=_schedule)
+        cols = ["team_id", "adj_off_epa", "adj_def_epa", "net_adj_epa"]
+        return cfb_adjusted_epa(plays, method="current").select(cols).sort("team_id")
+
+    assert fit(28, 5.0).equals(fit(28, -5.0))
+    # the same snaps inside the margin do move it, so the check above is not vacuous
+    assert not fit(20, 5.0).equals(fit(20, -5.0))
+
+
 # --- percentiles ---------------------------------------------------------------------
 
 

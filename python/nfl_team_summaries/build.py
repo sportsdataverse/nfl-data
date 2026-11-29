@@ -1420,7 +1420,8 @@ def build_team_summaries(
     # next-week margins: 0.088 points lower MAE, 95% CI [0.015, 0.170], and 0.127
     # lower on the 2024-2025 holdout.
     adj = (
-        cfb_adjusted_epa(plays)
+        # explicit: an sdv-py older than #1300 then fails instead of fitting the old band
+        cfb_adjusted_epa(plays, method="current")
         .drop("pos_team")
         .with_columns(team_id=pl.col("team_id").cast(pl.Int64))
     )

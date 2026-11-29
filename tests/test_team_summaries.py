@@ -45,6 +45,7 @@ from nfl_team_summaries.build import (
 from nfl_team_summaries.crosswalk import attach_team_ids, load_crosswalk
 from nfl_team_summaries.input import filter_season_types, prepare_plays
 from nfl_team_summaries.rbsdm import _RANKED as RBSDM_RANKED
+from sportsdataverse.cfb import cfb_adjusted_epa
 
 FIX = Path(__file__).parent / "fixtures"
 TEAMS = ["KC", "BUF", "PHI", "DAL"]
@@ -609,6 +610,25 @@ def test_adjustment_noop_gate_fires():
     same = pl.DataFrame({"adj_off_epa": x, "EPAplay_off": x, "adj_def_epa": x, "EPAplay_def": x})
     with pytest.raises(ValueError, match="NO-OP"):
         checks.assert_adjustment_is_real(same, label="t")
+
+
+def test_adjusted_epa_is_the_current_method(tables):
+    # the margin garbage-time rule reads `period`; a revert to method="pre598" (the wp band) fails here
+    plays, out = tables
+    assert plays["period"].to_list() == plays["qtr"].to_list()
+    cols = ["adj_off_epa", "adj_def_epa", "net_adj_epa"]
+    got = out["team_summaries"].select("team_id", *cols).sort("team_id")
+
+    def fit(**kw):
+        return (
+            cfb_adjusted_epa(plays, **kw)
+            .with_columns(team_id=pl.col("team_id").cast(pl.Int64))
+            .select("team_id", *cols)
+            .sort("team_id")
+        )
+
+    assert got.equals(fit(method="current"))
+    assert not got.equals(fit(method="pre598"))
 
 
 # --- percentiles ---------------------------------------------------------------------

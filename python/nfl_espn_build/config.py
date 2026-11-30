@@ -90,6 +90,9 @@ from importlib import metadata
 #:     on the charted-pass phrase (#1355), which also reads the 2002-04 feed's "to the" / "across the" (#1373);
 #:     a lateral's credited catcher / carrier / returner reads the box
 #:     score's full name (#1359). Same rev: the new sha moves the stamp, so every 3684a3e9 final rebuilds.
+#:     Re-locked to sdv-py main 604fcff052 (#1382): on the Shield path (nfl_model_pbp) a postseason overtime
+#:     holds three timeouts a pair of periods and the count never goes negative; no espn_nfl_* column moves.
+#:     Same rev: the new sha moves the stamp.
 SCHEMA_REV = 14
 
 

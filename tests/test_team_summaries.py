@@ -45,6 +45,7 @@ from nfl_team_summaries.build import (
 from nfl_team_summaries.crosswalk import attach_team_ids, load_crosswalk
 from nfl_team_summaries.input import filter_season_types, prepare_plays
 from nfl_team_summaries.rbsdm import _RANKED as RBSDM_RANKED
+from sportsdataverse.cfb import cfb_adjusted_epa
 
 FIX = Path(__file__).parent / "fixtures"
 TEAMS = ["KC", "BUF", "PHI", "DAL"]
@@ -609,6 +610,50 @@ def test_adjustment_noop_gate_fires():
     same = pl.DataFrame({"adj_off_epa": x, "EPAplay_off": x, "adj_def_epa": x, "EPAplay_def": x})
     with pytest.raises(ValueError, match="NO-OP"):
         checks.assert_adjustment_is_real(same, label="t")
+
+
+def test_adjusted_epa_is_the_current_method(tables):
+    # the margin garbage-time rule reads `period`; a revert to method="pre598" (the wp band) fails here
+    plays, out = tables
+    assert plays["period"].to_list() == plays["qtr"].to_list()
+    cols = ["adj_off_epa", "adj_def_epa", "net_adj_epa"]
+    got = out["team_summaries"].select("team_id", *cols).sort("team_id")
+
+    def fit(**kw):
+        return (
+            cfb_adjusted_epa(plays, **kw)
+            .with_columns(team_id=pl.col("team_id").cast(pl.Int64))
+            .select("team_id", *cols)
+            .sort("team_id")
+        )
+
+    assert got.equals(fit(method="current"))
+    assert not got.equals(fit(method="pre598"))
+
+
+def test_margin_garbage_time_reads_qtr_and_score_differential():
+    # Q4 at +28 and overtime at -24 are garbage time (above 21): those snaps' EPA cannot move the fit
+    pbp = _fake_pbp().with_row_index("_i")
+    snaps = pbp.filter(pl.col("play_type").is_in(["pass", "run"]))["_i"].head(6).to_list()
+    hit = pl.col("_i").is_in(snaps)
+
+    def fit(margin: int, epa: float) -> pl.DataFrame:
+        raw = pbp.with_columns(
+            qtr=pl.when(hit)
+            .then(pl.when(pl.col("_i") == snaps[0]).then(5).otherwise(4))
+            .otherwise(pl.col("qtr")),
+            score_differential=pl.when(hit)
+            .then(pl.when(pl.col("_i") == snaps[0]).then(-margin).otherwise(margin))
+            .otherwise(pl.col("score_differential")),
+            epa=pl.when(hit).then(pl.lit(epa)).otherwise(pl.col("epa")),
+        ).drop("_i")
+        plays = prepare_plays(raw, 2025, schedule_fn=_schedule)
+        cols = ["team_id", "adj_off_epa", "adj_def_epa", "net_adj_epa"]
+        return cfb_adjusted_epa(plays, method="current").select(cols).sort("team_id")
+
+    assert fit(28, 5.0).equals(fit(28, -5.0))
+    # the same snaps inside the margin do move it, so the check above is not vacuous
+    assert not fit(20, 5.0).equals(fit(20, -5.0))
 
 
 # --- percentiles ---------------------------------------------------------------------

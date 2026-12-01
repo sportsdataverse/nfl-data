@@ -13,17 +13,23 @@ so. ``nfl_4th_down_models`` is frozen as it is until sdv-py's loaders read this 
 
 ``--stages`` names the pipeline stages that ran (the ``nfl_model_pipeline.yml`` selectors: a number,
 a model name or a stage name; ``""`` is every stage): each one's artifact must be staged, so a stage
-that wrote nothing fails the publish instead of silently keeping the old MANIFEST entry. A card that
-records ``booster_sha256`` (every trainer writes it) must match the booster beside it.
+that wrote nothing fails the publish instead of silently keeping the old MANIFEST entry. A trainer's
+card must record ``booster_sha256`` (every trainer writes it after saving the booster) and it must be
+the booster's: a card without it, or with another booster's, is from another run and is refused.
 
-Recovery from a publish that died part way: models upload before MANIFEST.json, so a run that stopped
-after uploading ``X`` leaves the tag holding the new ``X`` while the published MANIFEST still lists the
-old ``X``'s sha256, and every later run that does not stage ``X`` is refused by the drift check
-("MANIFEST entries kept from the last publish no longer match"). Publish again WITH ``X`` staged: the
-same file (the failed run's ``nfl-model-*`` workflow artifact, kept 30 days) through
-``bundle --models ... --decision-out ... --publish``, or a pipeline dispatch whose ``stages`` include
-``X``'s stage. Its entry is then read from the file, MANIFEST.json uploads last and matches the tag.
-Do not delete ``X`` from the tag: the drift check refuses a kept entry whose asset is gone as well.
+Recovery from a publish that died part way. Changed files upload in staging order and MANIFEST.json
+last, so a run that stopped after uploading some models leaves the tag holding them while the
+published MANIFEST still lists their old sha256; every later run that does not stage them is refused
+by the drift check ("MANIFEST entries kept from the last publish no longer match"). Re-run the failed
+publish job (its ``nfl-model-*`` artifacts are kept 30 days): it re-stages exactly the same files, the
+ones already up are skipped, and MANIFEST.json lands last and matches the tag. Locally, stage the same
+set (every artifact the failed run had) with ``bundle --models ... --decision-out ... --publish``. Do
+not delete an uploaded model from the tag: a kept entry whose asset is gone is refused as well. If the
+run died while replacing MANIFEST.json itself (``--clobber`` deletes the old asset first), the tag has
+no MANIFEST and every model must be staged: download the tag's ``<model>.ubj`` (into ``--models`` for
+play_level, ``--decision-out`` for decision models, with ``punt_data.parquet``) and each
+``<model>.card.json`` beside it renamed ``<model>.json`` (leave out a card with no ``booster_sha256``:
+the bundle derived it, and derives it again), then publish.
 
     python -m nfl_model_publish bundle --models models --decision-out out --dry-run
 """
@@ -170,11 +176,12 @@ def stage_bundle(
                             f"{trainer_card.name} lists features {card_feats}, but {name} was fit on "
                             f"{entry['features']}: a stale card from another run"
                         )
-                    card_sha = card_json.get("booster_sha256")
-                    if card_sha and card_sha != entry["sha256"]:
+                    card_sha = card_json.get("booster_sha256") or ""
+                    if card_sha != entry["sha256"]:
                         raise ValueError(
-                            f"{trainer_card.name} was written for a booster with sha256 {card_sha[:12]}, "
-                            f"but {name} is {entry['sha256'][:12]}: a stale card from another run"
+                            f"{trainer_card.name} records booster sha256 {card_sha[:12] or 'none'}, but "
+                            f"{name} is {entry['sha256'][:12]}: a stale card from another run (retrain, "
+                            "or delete the card to ship one derived from the booster)"
                         )
                     shutil.copyfile(trainer_card, card)
                 else:
@@ -293,8 +300,8 @@ def publish_bundle(
 
 def main(args) -> int:
     """``nfl_model_publish bundle``: stage the bundle, then (``--publish`` / ``--dry-run``) upload it."""
-    prior = fetch_manifest(args.tag, args.repo) if (args.publish or args.dry_run) else None
     required = stage_artifacts(args.stages.split()) if args.stages is not None else ()
+    prior = fetch_manifest(args.tag, args.repo) if (args.publish or args.dry_run) else None
     files, missing = stage_bundle(args.models, args.decision_out, args.stage_dir, prior, required)
     for name in missing:
         print(f"  missing {name} (not trained in this run; its MANIFEST entry, if any, is kept)")

@@ -612,7 +612,14 @@ def test_run_stop_ladder_and_power_gate(tables):
     runs = f.filter(
         (pl.col("rush") == 1) & pl.col("EPA").is_not_null() & pl.col("epa_success").is_not_null()
     )
-    a, b = runs.select("game_id", "pos_team").unique(maintain_order=True).rows()[:2]
+    # two team-games with 2+ carries, whatever the fixture's layout
+    a, b = (
+        runs.group_by("game_id", "pos_team", maintain_order=True)
+        .len()
+        .filter(pl.col("len") >= 2)
+        .select("game_id", "pos_team")
+        .rows()[:2]
+    )
     ia = runs.filter((pl.col("game_id") == a[0]) & (pl.col("pos_team") == a[1]))["_i"][:2].to_list()
     ib = runs.filter((pl.col("game_id") == b[0]) & (pl.col("pos_team") == b[1]))["_i"][:1].to_list()
     i = pl.col("_i")

@@ -302,7 +302,7 @@ def add_derived_metrics(plays: pl.DataFrame) -> pl.DataFrame:
         # sdv-py NFL power_rush_attempt / _success: a 3rd- or 4th-and-1 carry that gains the
         # distance (start.distance < 2 there; null off power carries)
         power_rush_attempt=pl.when(pl.col("rush") == 1).then(
-            pl.col("down").is_in([3, 4]) & (pl.col("distance") < 2)
+            ((pl.col("down") == 3) | (pl.col("down") == 4)) & (pl.col("distance") < 2)
         ),
     )
     df = df.with_columns(

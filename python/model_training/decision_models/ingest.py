@@ -31,7 +31,7 @@ def load_training_pbp(seasons: List[int], *, source: str = "nflverse") -> pl.Dat
         Concatenated polars DataFrame carrying the full nflverse PBP columns.
 
     Raises:
-        ValueError: If ``source`` is unknown or no rows are returned.
+        ValueError: If ``source`` is unknown, or any requested season returns no rows.
 
     Example:
         Load the xpass training span::
@@ -49,14 +49,20 @@ def load_training_pbp(seasons: List[int], *, source: str = "nflverse") -> pl.Dat
     # vstack rejects. diagonal_relaxed unions columns and upcasts conflicting
     # dtypes to a common supertype, so the full-history span loads cleanly.
     frames: List[pl.DataFrame] = []
+    empty: List[int] = []
     for s in seasons:
         d = load_nfl_pbp(seasons=[s], source="nflverse")
         if not isinstance(d, pl.DataFrame):
             d = pl.from_pandas(d)
         if d.height:
             frames.append(d)
+        else:
+            empty.append(s)
     if not frames:
         raise ValueError(f"No PBP returned for seasons {seasons}.")
+    # a fit on fewer seasons than asked is a silent defect -- and its model card would list them
+    if empty:
+        raise ValueError(f"No PBP returned for season(s) {empty} of the requested span {seasons}.")
     return pl.concat(frames, how="diagonal_relaxed")
 
 

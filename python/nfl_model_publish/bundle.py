@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from .artifacts import PKG_FUNCTION
+from .artifacts import _RELEASE_BODY, PKG_FUNCTION
 from .seasons import gh_retry, release_digests, sha256
 
 BUNDLE_TAG = "nfl_model_artifacts"
@@ -178,13 +178,29 @@ def publish_bundle(
     run=gh_retry,
     digests=release_digests,
 ) -> list[str]:
-    """Upload the staged files whose sha256 differs from the release's (MANIFEST.json last); the names."""
+    """Upload the staged files whose sha256 differs from the release's (MANIFEST.json last); the names.
+
+    A missing release is created first (a dry run only says it would be).
+    """
+    assert files[-1].name == "MANIFEST.json", "MANIFEST.json must upload last"
     remote = digests(tag, repo)
     if remote is None:
-        raise RuntimeError(
-            f"release {repo}:{tag} does not exist; create it before publishing the bundle"
-        )
-    assert files[-1].name == "MANIFEST.json", "MANIFEST.json must upload last"
+        print(f"{'[dry-run] would create' if dry_run else 'creating'} release {repo}:{tag}")
+        if not dry_run:
+            run(
+                [
+                    "release",
+                    "create",
+                    tag,
+                    "--repo",
+                    repo,
+                    "--title",
+                    tag,
+                    "--notes",
+                    _RELEASE_BODY.get(tag, tag),
+                ]
+            )
+        remote = {}
     todo = [f for f in files if remote.get(f.name) != sha256(f)]
     for f in files:
         verb = ("would upload" if dry_run else "upload") if f in todo else "skip   "
@@ -193,7 +209,8 @@ def publish_bundle(
         )
         if f in todo and not dry_run:
             run(["release", "upload", tag, str(f), "--repo", repo, "--clobber"])
-    if todo and not dry_run:  # stamp last, and only when something moved
+    # stamp last, only when something moved -- or when a stamp is missing (a failed earlier stamp)
+    if (todo or "timestamp.json" not in remote) and not dry_run:
         from sportsdataverse.release import upload_release_sidecars
 
         upload_release_sidecars(tag, runner=run, pkg_function=PKG_FUNCTION.get(tag), repo=repo)

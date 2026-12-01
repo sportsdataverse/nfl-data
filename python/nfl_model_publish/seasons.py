@@ -242,7 +242,8 @@ def publish(
             if not dry_run:
                 run(["release", "upload", tag, str(f), "--repo", repo, "--clobber"])
             done["uploaded"].append(f.name)
-    if done["uploaded"] and not dry_run:  # stamp last, and only when data moved
+    # stamp last, only when data moved -- or when a stamp is missing (a failed earlier stamp)
+    if (done["uploaded"] or "timestamp.json" not in remote) and not dry_run:
         from sportsdataverse.release import upload_release_sidecars
 
         upload_release_sidecars(tag, runner=run, pkg_function=PKG_FUNCTION.get(tag), repo=repo)

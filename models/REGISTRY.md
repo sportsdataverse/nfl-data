@@ -84,11 +84,12 @@ gates in `decision_models/validate.py`, measured values in parity.md.
 | Fourth-Down Yards | `fd_model.ubj` | `nfl_model_artifacts` (frozen copy on `nfl_4th_down_models`) | model_pbp 1999–2025, era-aware | `model_training/decision_models` | mean-gain corr **0.9856** (informational, era-aware) | 2026-06 | annual (Mar 1) |
 | nfl4th Decision WP | `wp_model.ubj` | `nfl_model_artifacts` (frozen copy on `nfl_4th_down_models`) | nfl4th `cal_data.rds` 2001–2020 (reproduction, unchanged; window lags the main models) | `model_training/decision_models` | P(win) corr **0.9947**; a missing `cal_data.rds` FAILS the stage / `train-all` (rc 1) — `--allow-skip` / `--allow-missing-cal-data` records `status: SKIPPED` + reason in `models/ledger.jsonl` and report.md instead | 2026-06 | annual (Mar 1) |
 
-## Bundled-in-sdv-py artifacts (no release tag)
+## Also bundled in sdv-py
 
-Copied into sdv-py's `sportsdataverse/nfl/models/` package data by
-`nfl_model_publish decision_models-artifacts` (see
-`DECISION_MODELS_BUNDLE_ARTIFACTS`); never uploaded to a release.
+Published to the `nfl_model_artifacts` bundle like every model above. sdv-py reads its own
+copies in its `sportsdataverse/nfl/models/` package data, which
+`nfl_model_publish decision_models-artifacts --bundle-dir` copies out (see
+`DECISION_MODELS_BUNDLE_ARTIFACTS`).
 
 | model | artifact(s) | release tag | training data | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|

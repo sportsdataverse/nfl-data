@@ -131,8 +131,21 @@ def test_publish_dry_run_and_missing_release(sources):
     def boom(_args):
         raise AssertionError("dry run must not call gh")
 
-    assert len(
-        bundle.publish_bundle(staged, dry_run=True, run=boom, digests=lambda t, r: {})
-    ) == len(staged)
-    with pytest.raises(RuntimeError, match="does not exist"):
-        bundle.publish_bundle(staged, run=boom, digests=lambda t, r: None)
+    # a dry run against a missing release reports, never writes
+    assert len(bundle.publish_bundle(staged, dry_run=True, run=boom, digests=lambda t, r: None)) == len(staged)
+    calls = []
+    bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: None)
+    assert calls[0][:2] == ["release", "create"]
+    assert [Path(c[3]).name for c in calls[1 : len(staged) + 1]] == [f.name for f in staged]
+
+
+def test_an_unchanged_bundle_still_repairs_a_missing_stamp(sources):
+    play, decision, stage = sources
+    staged, _ = bundle.stage_bundle(play, decision, stage, _published())
+    current = {f.name: sha256(f) for f in staged}
+    calls = []
+    assert bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: current) == []
+    assert any(Path(c[3]).name.startswith("timestamp.") for c in calls)  # stamp only, no data
+    calls.clear()
+    bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: {**current, "timestamp.json": "x"})
+    assert calls == []  # complete and unchanged: nothing at all

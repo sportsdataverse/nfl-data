@@ -33,7 +33,8 @@ def main(argv: list[str] | None = None) -> int:
 
         df = prepare_two_pt_data(make_model_mutations(load_training_pbp(TWO_PT_SEASONS, source=args.source)))
         print(f"[two_pt] training on {df.height:,} rows...")
-        model = train_two_pt(df, nrounds=args.nrounds, output_path=out_dir / "two_pt_model.ubj")
+        model = train_two_pt(df, nrounds=args.nrounds, output_path=out_dir / "two_pt_model.ubj",
+                             seasons=TWO_PT_SEASONS, source=args.source)
         hold = prepare_two_pt_data(make_model_mutations(load_training_pbp(TWO_PT_SEASONS, source=args.source)))
         return V.validate_two_pt(model, hold)
 

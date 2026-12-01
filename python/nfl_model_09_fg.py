@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
         df = prepare_fg_data(make_model_mutations(load_training_pbp(FG_SEASONS, source=args.source)))
         print(f"[fg] training on {df.height:,} attempts...")
         model = train_fg(df, nrounds=args.nrounds, cv_select=False,
-                         output_path=out_dir / "fg_model.ubj")
+                         output_path=out_dir / "fg_model.ubj",
+                         seasons=FG_SEASONS, source=args.source)
         return V.validate_fg(model, attempts=df)
 
     from model_training.decision_models.pipeline import FG_SEASONS

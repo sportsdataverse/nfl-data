@@ -109,7 +109,10 @@ def train_all(
         make_model_mutations(load_training_pbp(XPASS_SEASONS, source=source))
     )
     print(f"[decision_models] xpass: training on {xp_df.height:,} plays...")
-    xp_model = train_xpass(xp_df, nrounds=nrounds_override, output_path=out_dir / "xpass_model.ubj")
+    xp_model = train_xpass(
+        xp_df, nrounds=nrounds_override, output_path=out_dir / "xpass_model.ubj",
+        seasons=XPASS_SEASONS, source=source,
+    )
     artifacts["xpass"] = out_dir / "xpass_model.ubj"
     results["xpass"] = V.validate_xpass(xp_model, prepare_xpass_data(hold_raw))
     print(f"[decision_models] xpass parity: {_fmt(results['xpass'])}")
@@ -118,7 +121,10 @@ def train_all(
     print(f"[decision_models] fd: loading {FD_SEASONS[0]}-{FD_SEASONS[-1]}...")
     fd_df = prepare_fd_data(make_model_mutations(load_training_pbp(FD_SEASONS, source=source)))
     print(f"[decision_models] fd: training on {fd_df.height:,} plays...")
-    fd_model = train_fd(fd_df, nrounds=nrounds_override, output_path=out_dir / "fd_model.ubj")
+    fd_model = train_fd(
+        fd_df, nrounds=nrounds_override, output_path=out_dir / "fd_model.ubj",
+        seasons=FD_SEASONS, source=source,
+    )
     artifacts["fd"] = out_dir / "fd_model.ubj"
     results["fd"] = V.validate_fd(fd_model, prepare_fd_data(hold_raw))
     print(f"[decision_models] fd parity: {_fmt(results['fd'])}")
@@ -130,7 +136,8 @@ def train_all(
     )
     print(f"[decision_models] two_pt: training on {tp_df.height:,} plays...")
     tp_model = train_two_pt(
-        tp_df, nrounds=nrounds_override, output_path=out_dir / "two_pt_model.ubj"
+        tp_df, nrounds=nrounds_override, output_path=out_dir / "two_pt_model.ubj",
+        seasons=TWO_PT_SEASONS, source=source,
     )
     artifacts["two_pt"] = out_dir / "two_pt_model.ubj"
     # two_pt holdout is tiny (yardline_100==2); validate on a multi-season slice
@@ -149,6 +156,8 @@ def train_all(
         nrounds=nrounds_override,
         cv_select=False,
         output_path=out_dir / "fg_model.ubj",
+        seasons=FG_SEASONS,
+        source=source,
     )
     artifacts["fg"] = out_dir / "fg_model.ubj"
     results["fg"] = V.validate_fg(fg_model, attempts=fg_df)
@@ -228,7 +237,11 @@ def _train_wp_block(
     )
     wp_df = prepare_wp_data(wp_train_raw)
     print(f"[decision_models] wp: training on {wp_df.height:,} plays...")
-    wp_model = train_wp(wp_df, nrounds=nrounds_override, output_path=out_dir / "wp_model.ubj")
+    wp_model = train_wp(
+        wp_df, nrounds=nrounds_override, output_path=out_dir / "wp_model.ubj",
+        seasons=sorted(wp_train_raw["season"].unique()) if "season" in wp_train_raw.columns else (),
+        source="nfl4th cal_data.rds",
+    )
     result = V.validate_wp(wp_model, prepare_wp_data(wp_hold_raw))
     print(f"[decision_models] wp parity: {_fmt(result)}")
     return result, out_dir / "wp_model.ubj"

@@ -67,6 +67,16 @@ class TestTrainXpass:
         train_xpass(_bin_frame(XPASS_FEATURES), nrounds=5, output_path=tmp_path / "xp.ubj")
         assert (tmp_path / "xp.ubj").exists()
 
+    def test_saves_a_card_with_the_training_contract(self, tmp_path: Path):
+        import json
+
+        df = _bin_frame(XPASS_FEATURES)
+        train_xpass(df, nrounds=5, output_path=tmp_path / "xp.ubj", seasons=range(2006, 2026), source="sdv")
+        card = json.loads((tmp_path / "xp.json").read_text(encoding="utf-8"))
+        assert card["model_type"] == "xpass" and card["features"] == list(XPASS_FEATURES)
+        assert card["training_seasons"] == [2006, 2025] and card["n_training_rows"] == df.height
+        assert card["source"] == "sdv" and card["hyperparameters"]["nrounds"] == 5
+
 
 class TestTrainFd:
     def test_returns_booster_with_feature_names(self):

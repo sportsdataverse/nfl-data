@@ -47,7 +47,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         df = prepare_wp_data(train_raw)
         print(f"[wp] training on {df.height:,} plays...")
-        model = train_wp(df, nrounds=args.nrounds, output_path=out_dir / "wp_model.ubj")
+        model = train_wp(df, nrounds=args.nrounds, output_path=out_dir / "wp_model.ubj",
+                         seasons=sorted(train_raw["season"].unique()) if "season" in train_raw.columns else (),
+                         source="nfl4th cal_data.rds")
         return V.validate_wp(model, prepare_wp_data(hold_raw))
 
     return run_stage(

@@ -8,7 +8,7 @@ builder ported from ``_punt_and_fg_models.R``.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 import polars as pl
@@ -49,6 +49,29 @@ def _strip(params: dict, *drop: str) -> dict:
     return {k: v for k, v in params.items() if k not in drop}
 
 
+def _save(model: Booster, output_path, model_type, features, hyperparams, n_rows, seasons, source) -> None:
+    """Save the booster and its card (``<model>.json``, the play_level card format) when a path is given.
+
+    The ``nfl_model_artifacts`` bundle ships the card as ``<model>.card.json``; without one it has to
+    derive a thin card from the booster.
+    """
+    if output_path is None:
+        return
+    from model_training.play_level.model_card import write_model_card
+
+    model.save_model(str(output_path))
+    write_model_card(
+        output_path,
+        model_type=model_type,
+        features=features,
+        label="label",
+        seasons=seasons,
+        n_rows=n_rows,
+        hyperparams=hyperparams,
+        source=source,
+    )
+
+
 # ---------------------------------------------------------------------------
 # xpass — binary:logistic
 # ---------------------------------------------------------------------------
@@ -57,13 +80,18 @@ def train_xpass(
     *,
     nrounds: Optional[int] = None,
     output_path: Optional[Path] = None,
+    seasons: Sequence[int] = (),
+    source: str = "unrecorded",
 ) -> Booster:
     """Train the NFL xpass (dropback) model.
 
     Args:
         df: Frame from ``prepare_xpass_data`` — ``XPASS_FEATURES`` + ``label``.
         nrounds: Override canonical nrounds (default ``XPASS_HYPERPARAMS``).
-        output_path: If given, save the model as a ``.ubj`` file.
+        output_path: If given, save the model as a ``.ubj`` file and its card as the
+            ``.json`` sibling (:func:`_save`).
+        seasons: Training seasons, recorded in the card.
+        source: Where the training rows came from, recorded in the card.
 
     Returns:
         Trained :class:`xgboost.Booster`.
@@ -79,8 +107,7 @@ def train_xpass(
     params["seed"] = XPASS_HYPERPARAMS["seed"]
     dmat = _to_dmatrix(df, XPASS_FEATURES, "label")
     model = xgb_train(params, dmat, num_boost_round=rounds)
-    if output_path is not None:
-        model.save_model(str(output_path))
+    _save(model, output_path, "xpass", XPASS_FEATURES, {**XPASS_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
 
@@ -92,13 +119,18 @@ def train_fd(
     *,
     nrounds: Optional[int] = None,
     output_path: Optional[Path] = None,
+    seasons: Sequence[int] = (),
+    source: str = "unrecorded",
 ) -> Booster:
     """Train the NFL fd (go-for-it gain distribution) model.
 
     Args:
         df: Frame from ``prepare_fd_data`` — ``FD_FEATURES`` + ``label`` (0..75).
         nrounds: Override canonical nrounds (default ``FD_HYPERPARAMS``).
-        output_path: If given, save the model as a ``.ubj`` file.
+        output_path: If given, save the model as a ``.ubj`` file and its card as the
+            ``.json`` sibling (:func:`_save`).
+        seasons: Training seasons, recorded in the card.
+        source: Where the training rows came from, recorded in the card.
 
     Returns:
         Trained :class:`xgboost.Booster`.
@@ -107,8 +139,7 @@ def train_fd(
     params = _strip(FD_HYPERPARAMS, "nrounds")
     dmat = _to_dmatrix(df, FD_FEATURES, "label")
     model = xgb_train(params, dmat, num_boost_round=rounds)
-    if output_path is not None:
-        model.save_model(str(output_path))
+    _save(model, output_path, "fd", FD_FEATURES, {**FD_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
 
@@ -120,13 +151,18 @@ def train_two_pt(
     *,
     nrounds: Optional[int] = None,
     output_path: Optional[Path] = None,
+    seasons: Sequence[int] = (),
+    source: str = "unrecorded",
 ) -> Booster:
     """Train the NFL 2-pt conversion model.
 
     Args:
         df: Frame from ``prepare_two_pt_data`` — ``TWO_PT_FEATURES`` + ``label``.
         nrounds: Override canonical nrounds (default ``TWO_PT_HYPERPARAMS``).
-        output_path: If given, save the model as a ``.ubj`` file.
+        output_path: If given, save the model as a ``.ubj`` file and its card as the
+            ``.json`` sibling (:func:`_save`).
+        seasons: Training seasons, recorded in the card.
+        source: Where the training rows came from, recorded in the card.
 
     Returns:
         Trained :class:`xgboost.Booster`.
@@ -137,8 +173,7 @@ def train_two_pt(
     params["monotone_constraints"] = "(" + ",".join(str(int(c)) for c in mc) + ")"
     dmat = _to_dmatrix(df, TWO_PT_FEATURES, "label")
     model = xgb_train(params, dmat, num_boost_round=rounds)
-    if output_path is not None:
-        model.save_model(str(output_path))
+    _save(model, output_path, "two_pt", TWO_PT_FEATURES, {**TWO_PT_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
 
@@ -150,6 +185,8 @@ def train_fg(
     *,
     nrounds: Optional[int] = None,
     output_path: Optional[Path] = None,
+    seasons: Sequence[int] = (),
+    source: str = "unrecorded",
     cv_select: bool = False,
 ) -> Booster:
     """Train the NFL field-goal make-probability model (XGBoost).
@@ -164,7 +201,10 @@ def train_fg(
     Args:
         df: Frame from ``prepare_fg_data`` — ``FG_FEATURES`` + ``label`` (0/1).
         nrounds: Pin the round count (default ``FG_HYPERPARAMS["nrounds"]``).
-        output_path: If given, save the model as a ``.ubj`` file.
+        output_path: If given, save the model as a ``.ubj`` file and its card as the
+            ``.json`` sibling (:func:`_save`).
+        seasons: Training seasons, recorded in the card.
+        source: Where the training rows came from, recorded in the card.
         cv_select: Select nrounds via 5-fold CV when True (under-fits — not used
             by the canonical pipeline).
 
@@ -193,8 +233,7 @@ def train_fg(
         rounds = nrounds if nrounds is not None else cap
 
     model = xgb_train(params, dmat, num_boost_round=rounds)
-    if output_path is not None:
-        model.save_model(str(output_path))
+    _save(model, output_path, "fg", FG_FEATURES, {**FG_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
 
@@ -206,6 +245,8 @@ def train_wp(
     *,
     nrounds: Optional[int] = None,
     output_path: Optional[Path] = None,
+    seasons: Sequence[int] = (),
+    source: str = "unrecorded",
 ) -> Booster:
     """Train the NFL naive (no-spread) win-probability model.
 
@@ -219,7 +260,10 @@ def train_wp(
     Args:
         df: Frame from ``prepare_wp_data`` — ``WP_FEATURES`` + ``label`` (0/1).
         nrounds: Override canonical nrounds (default ``WP_HYPERPARAMS``).
-        output_path: If given, save the model as a ``.ubj`` file.
+        output_path: If given, save the model as a ``.ubj`` file and its card as the
+            ``.json`` sibling (:func:`_save`).
+        seasons: Training seasons, recorded in the card.
+        source: Where the training rows came from, recorded in the card.
 
     Returns:
         Trained :class:`xgboost.Booster`.
@@ -233,8 +277,7 @@ def train_wp(
     params = _strip(WP_HYPERPARAMS, "nrounds")
     dmat = _to_dmatrix(df, WP_FEATURES, "label")
     model = xgb_train(params, dmat, num_boost_round=rounds)
-    if output_path is not None:
-        model.save_model(str(output_path))
+    _save(model, output_path, "wp", WP_FEATURES, {**WP_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
 

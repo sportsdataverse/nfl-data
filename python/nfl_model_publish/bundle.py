@@ -7,7 +7,8 @@ advertises a hash that is not up yet; then the ``timestamp`` / ``package_functio
 
 The model list is ``models/manifest.yaml``: the play-level artifacts come from ``--models`` (the
 play_level trainers' output, cards as ``<model>.json``), the decision models from ``--decision-out``.
-The decision_models trainers write no card, so their card is derived from the booster here and says
+Every trainer writes a ``<model>.json`` card beside its booster; a booster staged without one (an
+artifact trained before the decision trainers wrote cards) gets a card derived from it here that says
 so. ``nfl_4th_down_models`` is frozen as it is until sdv-py's loaders read this bundle.
 
     python -m nfl_model_publish bundle --models models --decision-out out --dry-run
@@ -147,8 +148,8 @@ def stage_bundle(
         "notes": [
             "wp_model is nfl4th's home-perspective decision WP (fourth-down decisions), not wp_spread / "
             "wp_naive; fd_model is the fourth-down yards-gained model.",
-            "Cards named <model>.card.json; the play-level trainers' cards are copied as they are, the "
-            "decision models' are derived from the booster (card_source says which).",
+            "Cards named <model>.card.json, copied from the trainer's <model>.json; a booster staged "
+            "without one gets a card derived from it, which says so in card_source.",
         ],
         "assets": dict(sorted(assets.items())),
     }

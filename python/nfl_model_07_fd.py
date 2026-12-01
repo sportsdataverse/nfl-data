@@ -30,7 +30,8 @@ def main(argv: list[str] | None = None) -> int:
 
         df = prepare_fd_data(make_model_mutations(load_training_pbp(FD_SEASONS, source=args.source)))
         print(f"[fd] training on {df.height:,} rows...")
-        model = train_fd(df, nrounds=args.nrounds, output_path=out_dir / "fd_model.ubj")
+        model = train_fd(df, nrounds=args.nrounds, output_path=out_dir / "fd_model.ubj",
+                         seasons=FD_SEASONS, source=args.source)
         hold = prepare_fd_data(make_model_mutations(load_training_pbp(HOLDOUT_SEASONS, source=args.source)))
         return V.validate_fd(model, hold)
 

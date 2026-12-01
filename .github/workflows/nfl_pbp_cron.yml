@@ -169,11 +169,14 @@ jobs:
         working-directory: nfl-data/python
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        # model_pbp_<season> and the training frame nfl_pbp_train_<season>, each as parquet + rds +
+        # csv.gz, only the files whose sha256 moved, parquet last; then the season's manifest row.
         run: |
-          uv run --no-sync python -m nfl_data_03_pbp_publish \
-            --parquet-dir out/model_pbp \
-            --tag nfl_model_pbp \
+          uv run --no-sync python -m nfl_model_publish seasons \
+            --parquet-dir out/model_pbp --work out/seasons --publish \
             --repo sportsdataverse/sportsdataverse-data
+          uv run --no-sync python -m nfl_model_publish pbp-manifest \
+            --parquet-dir out/model_pbp --repo sportsdataverse/sportsdataverse-data
 
       # ── 12. Season summaries (team grid, leaderboards, percentiles) ───────
       # Reads the model_pbp parquets just built (no re-download) and publishes

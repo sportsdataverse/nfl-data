@@ -43,7 +43,9 @@ _RELEASE_BODY = {
         "NFL model artifacts (EP/WP-spread/WP-naive/CP .ubj) + model cards."
     ),
     "nfl_model_pbp": (
-        "NFL compiled play-by-play (EP/WP/QBR enriched; Python-built)."
+        "NFL compiled play-by-play (EP/WP/QBR enriched; Python-built), one season per "
+        "model_pbp_{season}, and the play-level training frame nfl_pbp_train_{season}, each as "
+        "parquet + rds + csv.gz."
     ),
     "nfl_rosters": (
         "SDV-native NFL season rosters (ESPN-sourced; Python-built)."

@@ -25,6 +25,7 @@ uv run python -m native_pbp build --enrich --seasons 2024 \
 
 # 3. publish (each subcommand builds + uploads; --dry-run plans without uploading)
 uv run python -m nfl_model_publish pbp          --parquet-dir out/model_pbp --tag nfl_model_pbp
+uv run python -m nfl_model_publish seasons      --parquet-dir out/model_pbp --work out/seasons --dry-run  # + nfl_pbp_train, 3 formats
 uv run python -m nfl_model_publish rosters      --seasons 2024      --out out/rosters
 uv run python -m nfl_model_publish players      --out out/players
 uv run python -m nfl_model_publish player-stats --seasons 1999:2024 --out out/player_stats
@@ -58,7 +59,7 @@ Output: parquet uploaded to releases on `sportsdataverse/sportsdataverse-data` (
 
 | Producer (`python -m ...`) | Release tag | Range | Source |
 |---|---|---|---|
-| `native_pbp build --enrich` → `nfl_model_publish pbp` | `nfl_model_pbp` | 1999– | nfl-raw JSON + sdv-py `enrich_nfl_pbp(method="lead_diff")`; 1999–2002 thin Shield games from nflverse pbp (see Gotchas) |
+| `native_pbp build --enrich` → `nfl_model_publish seasons` | `nfl_model_pbp` | 1999– | nfl-raw JSON + sdv-py `enrich_nfl_pbp(method="lead_diff")`; 1999–2002 thin Shield games from nflverse pbp (see Gotchas). Per season `model_pbp_{Y}` and the play-level training frame `nfl_pbp_train_{Y}` (`model_training.play_level.label.build_training_frame`: the season in nflverse dtypes + both labels + `make_model_mutations`; every EP/WP/CP/xYAC builder starts from it), each parquet + rds (`sportsdataverse._rds.write_rds`) + csv.gz, nested cells as JSON strings, only files whose sha256 moved, parquet last. The repo commits the parquets only, `nfl/model_pbp/` + `nfl/pbp_train/`, one season per commit (`scripts/reprocess_nfl_model_pbp.sh`) |
 | `nfl_model_publish rosters` | `nfl_rosters` | per-season | NFL Shield rosters API |
 | `nfl_model_publish players` | `nfl_players` | season-less | ESPN core-v2 athletes (~7,500 `$ref`s, dedup on espn_id; runs several minutes) |
 | `nfl_model_publish player-stats` | `nfl_player_stats` | 1999– | aggregates SDV-native PBP release (week-level, REG+POST, offense) |

@@ -260,6 +260,33 @@ def _add_ep_sample_weights(df: pl.DataFrame) -> pl.DataFrame:
     return df.drop(["_dsd", "_absdiff", "_dsd_w", "_sd_w", "_total_w"])
 
 
+def build_training_frame(df: pl.DataFrame) -> pl.DataFrame:
+    """The play-level training frame: ingested PBP with both labels and ``make_model_mutations()``.
+
+    Every builder below starts here -- ``build_ep_training_set`` labels Next_Score_Half,
+    ``build_wp_training_set`` the winner, and all of them apply ``make_model_mutations()`` -- then
+    filters and selects its own rows and features. Each builder run on this frame returns what it
+    returns on the ingested PBP (``tests/test_pbp_train_frame.py``), so the frame is published per
+    season as ``nfl_pbp_train_{season}``. Two steps stay inside the builders because they cannot be
+    per-season columns: the EP sample ``weight`` is normalised over the whole multi-season EP set,
+    and EP maps the roof nflfastR's way (``nflfastr_roof=True``; the frame carries the default
+    mapping WP / CP / xYAC train on).
+
+    Rows keep the ingest order: ``compute_winner`` is a join, which polars 2 does not promise to
+    keep in order.
+
+    Args:
+        df: Ingested PBP (nflverse dtypes), one or more seasons.
+
+    Returns:
+        ``df`` plus ``next_score_drive`` / ``next_score_half`` / ``next_score_class``,
+        ``winner`` / ``wp_label`` and the mutation columns (home, roof, era, down one-hots).
+    """
+    out = compute_winner(compute_next_score_half(df.with_row_index("_row")))
+    # the labellers' scratch columns all start with "_" (``_row`` included)
+    return make_model_mutations(out.sort("_row")).drop(c for c in out.columns if c.startswith("_"))
+
+
 def build_ep_training_set(df: pl.DataFrame, *, era: str = "nflfastr5") -> pl.DataFrame:
     """Full EP training set pipeline from raw nflverse PBP.
 

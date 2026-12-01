@@ -111,7 +111,7 @@ def test_cron_gates_the_build_before_publishing_and_lists_with_a_token():
     text = (ROOT / ".github" / "workflows" / "nfl_pbp_cron.yml").read_text(encoding="utf-8")
     build = text.index("nfl_data_02_model_pbp build")
     gate = text.index("nfl_model_publish freshness")
-    assert build < gate < text.index("nfl_data_03_pbp_publish")
+    assert build < gate < text.index("nfl_model_publish seasons")
     steps = yaml.safe_load(text)["jobs"]["build-and-publish"]["steps"]
     (step,) = [s for s in steps if s.get("id") == "model_pbp"]
     # the gate sits IN the build step: stages 07/08 key on its outcome, so a stale build skips them
@@ -125,5 +125,5 @@ def test_reprocess_gates_each_season_before_publishing():
     assert (
         text.index("py nfl_data_02_model_pbp build")
         < gate
-        < text.index("py nfl_data_03_pbp_publish")
+        < text.index("py nfl_model_publish seasons")
     )

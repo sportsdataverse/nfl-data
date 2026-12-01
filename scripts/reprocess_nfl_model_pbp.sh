@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Reprocess the native nfl_model_pbp family after an sdv-py lock bump: one season at a time,
 #   1. ingest + build model_pbp (--enrich, sdv-py enrich_nfl_pbp), gate it on the schedule's
-#      completed games (nfl_model_publish freshness) and publish it (stage 01-03),
+#      completed games (nfl_model_publish freshness) and publish it with the season's training frame,
+#      each as parquet + rds + csv.gz, only the changed files, parquet last (nfl_model_publish seasons),
 #   2. stages 06 (season summaries + percentiles), 07 (metric curves), 08 (defense vs position),
 #      each built into its own per-season dir and published (stage 06 uploads its whole --out dir,
 #      so a shared dir would re-upload every earlier season),
-#   3. copy the season's tracked tables into nfl/<table>/ and commit + push them,
-#      "chore(data): NFL season summaries + percentiles rebuild (Start: Y End: Y) [skip ci]".
+#   3. copy the season's tracked tables and its model_pbp / pbp_train parquets into nfl/<table>/
+#      and commit + push them, one season per commit,
+#      "chore(data): NFL model_pbp + season summaries rebuild (Start: Y End: Y) [skip ci]".
 # A season whose published stamp (nfl_model_pbp_in_data_repo.csv on the tag) already equals the installed
 # processing_version is skipped; FORCE=1 rebuilds it anyway. Its manifest row is written only after stages
 # 06-08 publish and the commit lands, so a season that failed half-way stays stale and the rerun redoes it.
@@ -60,8 +62,9 @@ for Y in $LIST; do
   ls "$W"/model_pbp/*.parquet >/dev/null 2>&1 || fail "$Y build wrote no parquet"
   # refuse a season behind its schedule (2026-11-19: cached pre-game shells, weeks 1-4 published)
   py nfl_model_publish freshness --parquet-dir "$W/model_pbp" || fail "$Y build is behind the schedule"
-  py nfl_data_03_pbp_publish --parquet-dir "$W/model_pbp" --tag nfl_model_pbp \
-    --repo $REPO --no-manifest || fail "$Y model_pbp publish"
+  # model_pbp_Y + nfl_pbp_train_Y as parquet + rds + csv.gz; the manifest row is written last, below
+  py nfl_model_publish seasons --parquet-dir "$W/model_pbp" --work "$W/seasons" --publish \
+    --repo $REPO || fail "$Y model_pbp / pbp_train publish"
 
   echo "[$(ts)Z] === $Y stages 06-08"
   py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish \
@@ -78,14 +81,15 @@ for Y in $LIST; do
     [ -f "$f" ] || continue
     d=nfl/$(basename "$(dirname "$f")" | sed 's/^nfl_//'); mkdir -p "$d"; cp "$f" "$d/"
   done
-  # model_pbp is tracked for only some seasons: refresh those, add none
-  t=nfl/model_pbp/model_pbp_$Y.parquet
-  [ -n "$(git ls-files -- "$t")" ] && cp "$W/model_pbp/$(basename "$t")" "$t" 2>/dev/null
+  # the repo carries the parquets only (rds / csv.gz ship on the release)
+  for d in model_pbp pbp_train; do
+    mkdir -p "nfl/$d"; cp "$W"/seasons/"$d"/*_"$Y".parquet "nfl/$d/" || fail "$Y: no $d parquet"
+  done
   git add -- nfl/*/*_"$Y".parquet ':!nfl/espn' 9>&-
   if git diff --cached --quiet 9>&-; then
     echo "[$(ts)Z] $Y: no tracked change"
   else
-    git commit -q -m "chore(data): NFL season summaries + percentiles rebuild (Start: $Y End: $Y) [skip ci]" 9>&- \
+    git commit -q -m "chore(data): NFL model_pbp + season summaries rebuild (Start: $Y End: $Y) [skip ci]" 9>&- \
       || fail "$Y commit"
     pushed=0
     for _ in 1 2 3; do

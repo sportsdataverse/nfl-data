@@ -151,6 +151,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_repo_dry(pbp)
 
+    se = sub.add_parser(
+        "seasons",
+        help="Per season: model_pbp + nfl_pbp_train as parquet + rds + csv.gz; upload what changed.",
+    )
+    se.add_argument(
+        "--parquet-dir", required=True, help="Directory containing model_pbp_*.parquet files."
+    )
+    se.add_argument(
+        "--work", default="out/seasons", help="Where {model_pbp,pbp_train}/<name>.* are written."
+    )
+    se.add_argument(
+        "--datasets",
+        nargs="+",
+        choices=["model_pbp", "pbp_train"],
+        default=["model_pbp", "pbp_train"],
+    )
+    se.add_argument("--tag", default="nfl_model_pbp", help="GitHub release tag.")
+    se.add_argument(
+        "--publish", action="store_true", help="Upload the changed files (parquet last)."
+    )
+    _add_repo_dry(se)
+
     pm = sub.add_parser(
         "pbp-manifest",
         help="The nfl_model_pbp processing-version manifest: stamp, list stale seasons, or gate.",
@@ -331,6 +353,10 @@ def main(argv=None) -> int:
             from .pbp_manifest import publish_manifest
 
             publish_manifest(args.parquet_dir, args.tag, args.repo, dry_run=args.dry_run)
+    elif args.cmd == "seasons":
+        from .seasons import main as seasons_main
+
+        return seasons_main(args)
     elif args.cmd == "pbp-manifest":
         from . import pbp_manifest as pm
 

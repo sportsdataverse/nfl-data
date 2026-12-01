@@ -209,6 +209,16 @@ def load_native_pbp(
 _NFLVERSE_INT32 = ("season", "week", "home_score", "away_score", "result")
 
 
+def to_nflverse_dtypes(d: pl.DataFrame) -> pl.DataFrame:
+    """An ``nfl_model_pbp`` frame in nflverse dtypes: integer / boolean columns to Float64
+    (:data:`_NFLVERSE_INT32` to Int32), so every source reaches the builders with one dtype per column."""
+    return d.with_columns(
+        pl.col(c).cast(pl.Int32 if c in _NFLVERSE_INT32 else pl.Float64)
+        for c, dt in d.schema.items()
+        if dt.is_integer() or dt == pl.Boolean
+    )
+
+
 def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
     """The published ``nfl_model_pbp`` release, cast to nflverse dtypes at the boundary.
 
@@ -234,12 +244,7 @@ def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
         if not isinstance(d, pl.DataFrame):
             d = pl.from_pandas(d)
         if d.height:
-            casts = [
-                pl.col(c).cast(pl.Int32 if c in _NFLVERSE_INT32 else pl.Float64)
-                for c, dt in d.schema.items()
-                if dt.is_integer() or dt == pl.Boolean
-            ]
-            frames.append(d.with_columns(casts))
+            frames.append(to_nflverse_dtypes(d))
     if not frames:
         raise ValueError(f"No nfl_model_pbp returned for seasons {seasons}.")
     out = pl.concat(frames, how="diagonal_relaxed")

@@ -317,7 +317,9 @@ def _play(
         else None,
         "receiver_player_id": wr if kind == "pass" else None,
         "receiver_player_name": f"W.{wr[-3:]}" if kind == "pass" else None,
-        "desc": f"Q.{posteam} pass to W.{'One' if wr[-1] == '1' else 'Two'}" if kind == "pass" else kind,
+        "desc": f"Q.{posteam} pass to W.{'One' if wr[-1] == '1' else 'Two'}"
+        if kind == "pass"
+        else kind,
         "xpass": round(rng.uniform(0.3, 0.8), 3)
         if kind in ("pass", "sack", "scramble", "run")
         else None,
@@ -578,6 +580,58 @@ def test_percentiles_shape(tables):
     pc = out["percentiles"]
     assert pc.height == 99 and pc["pctile"][0] == 0.01 and pc["pctile"][-1] == 0.99
     assert (pc["season"] == 2025).all()
+
+
+def test_run_stop_ladder_and_power_gate(tables):
+    """GOP's Binion box Def Run Stop / Power Success rows rank against these columns:
+    sdv-py's NFL definitions on the box-classified frame, checked by hand."""
+    import numpy as np
+    from nfl_team_summaries.build import (
+        POWER_SUCCESS_MIN_ATTEMPTS,
+        _team_off,
+        add_derived_metrics,
+        per_game_metrics,
+    )
+    from nfl_team_summaries.input import box_classification
+
+    plays, out = tables
+    ladder = out["percentiles"].sort("pctile")
+    assert ladder.schema["run_stopped"] == ladder.schema["power_success"] == pl.Float64
+    # run stop: carries of 2 yards or fewer over carries, recomputed independently
+    f = box_classification(plays).filter(
+        pl.col("EPA").is_not_null() & pl.col("epa_success").is_not_null() & (pl.col("rush") == 1)
+    )
+    stop = f.group_by("game_id", "pos_team").agg((pl.col("yds_rushed") <= 2).mean())
+    vals = stop["yds_rushed"].to_numpy().astype(float)
+    want = [np.quantile(vals, p, method="linear") for p in ladder["pctile"]]
+    assert ladder["run_stopped"].to_list() == pytest.approx(want)
+
+    # power: team A goes 1-for-2 on 3rd-and-1, team B 1-for-1 on 4th-and-1 (under the gate)
+    assert POWER_SUCCESS_MIN_ATTEMPTS == 2
+    f = box_classification(plays).with_row_index("_i")
+    runs = f.filter(
+        (pl.col("rush") == 1) & pl.col("EPA").is_not_null() & pl.col("epa_success").is_not_null()
+    )
+    a, b = runs.select("game_id", "pos_team").unique(maintain_order=True).rows()[:2]
+    ia = runs.filter((pl.col("game_id") == a[0]) & (pl.col("pos_team") == a[1]))["_i"][:2].to_list()
+    ib = runs.filter((pl.col("game_id") == b[0]) & (pl.col("pos_team") == b[1]))["_i"][:1].to_list()
+    i = pl.col("_i")
+    f = f.with_columns(
+        down=pl.when(i.is_in(ia)).then(3).when(i.is_in(ib)).then(4).otherwise(1),
+        distance=pl.when(i.is_in(ia) | i.is_in(ib)).then(1).otherwise(pl.col("distance")),
+        yds_rushed=pl.when(i == ia[0])
+        .then(2.0)
+        .when(i == ia[1])
+        .then(0.0)
+        .when(i.is_in(ib))
+        .then(5.0)
+        .otherwise(pl.col("yds_rushed")),
+    ).drop("_i")
+    pg = per_game_metrics(_team_off(add_derived_metrics(f)).with_columns(GEI=pl.lit(0.0)))
+    got = {(r["game_id"], r["pos_team"]): r["power_success"] for r in pg.iter_rows(named=True)}
+    assert got.pop(tuple(a)) == pytest.approx(0.5)
+    assert got.pop(tuple(b)) is None
+    assert all(v is None for v in got.values())
 
 
 def test_tables_registry_matches_the_build_output(tables):
@@ -1519,13 +1573,25 @@ def test_turnover_luck_reconciles_through_the_whole_build(tables):
     for c in cols:
         assert ts[c].null_count() == 0, c
     gap = ts.select(
-        (5.0 * (pl.col("turnover_margin") - pl.col("expected_turnover_margin")) - pl.col("turnover_luck")).abs().max()
+        (
+            5.0 * (pl.col("turnover_margin") - pl.col("expected_turnover_margin"))
+            - pl.col("turnover_luck")
+        )
+        .abs()
+        .max()
     ).item()
     assert gap < 1e-9
     # the two sides sum to the margin, and each rests on the actual per-side counts
     sides = ts.select(
-        (pl.col("turnover_luck_off") + pl.col("turnover_luck_def") - pl.col("turnover_luck")).abs().max(),
-        (5.0 * (pl.col("expected_turnovers_off") - pl.col("turnovers_off")) - pl.col("turnover_luck_off")).abs().max(),
+        (pl.col("turnover_luck_off") + pl.col("turnover_luck_def") - pl.col("turnover_luck"))
+        .abs()
+        .max(),
+        (
+            5.0 * (pl.col("expected_turnovers_off") - pl.col("turnovers_off"))
+            - pl.col("turnover_luck_off")
+        )
+        .abs()
+        .max(),
     ).row(0)
     assert max(sides) < 1e-9
     # rank 1 is the luckiest: luck never rises as the rank number does
@@ -1744,7 +1810,13 @@ def test_prepare_plays_recovers_targets_the_stats_omit():
 
     def targets(frame: pl.DataFrame) -> dict:
         plays = prepare_plays(frame, 2025, schedule_fn=_schedule)
-        rows = plays.filter((pl.col("pass_attempt") == 1) & pl.col("receiver_player_id").is_not_null())
-        return dict(summarize_receiver(rows.pipe(_add_team_games)).select("receiver_player_id", "targets").iter_rows())
+        rows = plays.filter(
+            (pl.col("pass_attempt") == 1) & pl.col("receiver_player_id").is_not_null()
+        )
+        return dict(
+            summarize_receiver(rows.pipe(_add_team_games))
+            .select("receiver_player_id", "targets")
+            .iter_rows()
+        )
 
     assert targets(blanked) == targets(pbp)

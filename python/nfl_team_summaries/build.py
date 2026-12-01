@@ -49,10 +49,13 @@ def _field_position_ep() -> pl.DataFrame:
     model with score differential and clock among its inputs, so a drive start priced
     by it carries the scoreboard.
     """
-    path = Path(sportsdataverse.__file__).parent / "nfl" / "models" / "nfl_field_position_ep.parquet"
+    path = (
+        Path(sportsdataverse.__file__).parent / "nfl" / "models" / "nfl_field_position_ep.parquet"
+    )
     return pl.read_parquet(path).select(
         pl.col("yardline_own").cast(pl.Int64), pl.col("ep").cast(pl.Float64)
     )
+
 
 #: leaderboard qualifier gates, per team game. Pro-Football-Reference's
 #: per-category minimums (https://www.pro-football-reference.com/about/minimums.htm),
@@ -110,7 +113,17 @@ PERCENTILE_METRICS: list[str] = [
     "lineyards",
     "opportunity_run",
     "third_down_distance",
+    # the college twin's Python-only pair, for GOP's Binion box Def Run Stop Rate and
+    # Power Success Rate rows: sdv-py's NFL stopped_run / power_rush_* definitions on the
+    # box-classified frame (2025: run_stopped equals espn_nfl_adv_team on 443 of the 451
+    # team-games where ESPN and nflverse count the same rushes)
+    "run_stopped",
+    "power_success",
 ]
+
+#: a team-game's power success rate joins the ladder only with this many power
+#: attempts (GOP ranks the box cell on the same minimum; 0-1 can only be 0 or 1)
+POWER_SUCCESS_MIN_ATTEMPTS = 2
 
 #: table -> (ranked metrics, the subset ranked LOW-is-good). Every entry gets a
 #: ``{metric}_rank`` and a ``{metric}_pct`` on the player table and a threshold
@@ -223,7 +236,11 @@ def _rush_yardage_bands(df: pl.DataFrame) -> pl.DataFrame:
     rush = pl.col("rush") == 1
     yds = pl.col("yds_rushed")
     df = df.with_columns(
-        adj_rush_yardage=pl.when(rush & (yds > 10)).then(pl.lit(10.0)).when(rush).then(yds).otherwise(None)
+        adj_rush_yardage=pl.when(rush & (yds > 10))
+        .then(pl.lit(10.0))
+        .when(rush)
+        .then(yds)
+        .otherwise(None)
     )
     adj = pl.col("adj_rush_yardage")
     return df.with_columns(
@@ -279,6 +296,19 @@ def add_derived_metrics(plays: pl.DataFrame) -> pl.DataFrame:
         # over rushes only (null elsewhere), like play_stuffed: False on a pass made the
         # rate rush rate x per-carry rate
         opportunity_run=pl.col("yds_rushed") >= 4,
+        # sdv-py NFL stopped_run: a carry of 2 yards or fewer (null off rushes, like
+        # play_stuffed; nflfastR drops kneels before this frame, as the flag excludes them)
+        run_stopped=pl.col("yds_rushed") <= 2,
+        # sdv-py NFL power_rush_attempt / _success: a 3rd- or 4th-and-1 carry that gains the
+        # distance (start.distance < 2 there; null off power carries)
+        power_rush_attempt=pl.when(pl.col("rush") == 1).then(
+            pl.col("down").is_in([3, 4]) & (pl.col("distance") < 2)
+        ),
+    )
+    df = df.with_columns(
+        power_rush_success=pl.when(pl.col("power_rush_attempt") == True).then(  # noqa: E712
+            pl.col("yds_rushed") >= pl.col("distance")
+        ),
     )
     df = _rush_yardage_bands(df)
     df = df.with_columns(highlight_yards=pl.col("second_level_yards") + pl.col("open_field_yards"))
@@ -1050,8 +1080,14 @@ def per_game_metrics(df: pl.DataFrame) -> pl.DataFrame:
         lineyards=pl.col("line_yards").mean(),
         opportunity_run=pl.col("opportunity_run").mean(),
         third_down_distance=pl.col("third_down_distance").mean(),
+        run_stopped=pl.col("run_stopped").mean(),
+        power_attempts=pl.col("power_rush_attempt").fill_null(False).sum(),
+        power_success=pl.col("power_rush_success").cast(pl.Float64).mean(),
     )
     per_game = per_game.with_columns(
+        power_success=pl.when(pl.col("power_attempts") >= POWER_SUCCESS_MIN_ATTEMPTS).then(
+            pl.col("power_success")
+        ),
         EPAdropback=pl.when(pl.col("dropbacks") == 0)
         .then(0.0)
         .otherwise(pl.col("sum_pos_EPA_pass") / pl.col("dropbacks")),
@@ -1072,8 +1108,12 @@ def _quantiles(per_game: pl.DataFrame) -> pl.DataFrame:
     rows: dict[str, list[float]] = {"pctile": list(_PCTILES)}
     for c in PERCENTILE_METRICS:
         vals = per_game[c].cast(pl.Float64).to_numpy().astype(float)
+        if np.isnan(vals).all():  # e.g. no team-game with 2+ power attempts
+            rows[c] = [None] * len(_PCTILES)
+            continue
         rows[c] = [float(np.nanquantile(vals, p, method="linear")) for p in _PCTILES]
-    return pl.DataFrame(rows)
+    # Float64 throughout, so an all-null column is not published as the Null dtype
+    return pl.DataFrame(rows, schema_overrides={c: pl.Float64 for c in PERCENTILE_METRICS})
 
 
 def prepare_player_percentiles(qualifiers: dict[str, pl.DataFrame]) -> pl.DataFrame:

@@ -26,3 +26,5 @@ yardsrush
 lineyards
 opportunity_run
 third_down_distance
+run_stopped
+power_success

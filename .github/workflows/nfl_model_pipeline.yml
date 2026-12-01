@@ -15,10 +15,9 @@
 # not run in 12 months is an unknown, not an asset. Publish stays opt-in: an
 # unattended run must not overwrite released models.
 #
-# Publishing routes decision models through `decision_models-artifacts`
-# (DECISION_MODELS_RELEASE_MAP: fd + nfl4th WP -> nfl_4th_down_models, rest ->
-# nfl_model_artifacts). Do NOT replace it with the generic `artifacts`
-# subcommand — that would put every file on one tag.
+# Publishing is ONE step, `nfl_model_publish bundle`: every model (models/manifest.yaml) goes to the
+# nfl_model_artifacts bundle with its card and MANIFEST.json. nfl_4th_down_models is frozen; neither
+# the generic `artifacts` nor `decision_models-artifacts` uploads from this workflow.
 
 name: NFL Model Pipeline
 
@@ -227,7 +226,8 @@ jobs:
           path: nfl-data/python
 
       # ONE tag for every NFL model: the nfl_model_artifacts bundle (MANIFEST.json + <model>.ubj +
-      # <model>.card.json), only the files whose sha256 moved, MANIFEST last. nfl_4th_down_models is
+      # <model>.card.json; punt: punt_data.parquet, no card), only the files whose sha256 moved,
+      # MANIFEST last. nfl_4th_down_models is
       # frozen (no uploads) until sdv-py's loaders read the bundle.
       - name: Publish the nfl_model_artifacts bundle
         working-directory: nfl-data/python

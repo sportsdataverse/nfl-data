@@ -107,6 +107,8 @@ data_pipelines:
     workflow: nfl_pbp_cron.yml
   pbp_publish:
     stage: python/nfl_data_03_pbp_publish.py
+    # model_pbp parquet only; the cron and scripts/reprocess_nfl_model_pbp.sh publish through
+    # `nfl_model_publish seasons` (model_pbp + nfl_pbp_train, parquet + rds + csv.gz) instead
     wraps: nfl_model_publish pbp
     workflow: nfl_pbp_cron.yml
     release_tag: nfl_model_pbp

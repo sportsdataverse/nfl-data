@@ -41,7 +41,8 @@ PKG_FUNCTION: dict[str, str] = {
 _RELEASE_BODY = {
     "nfl_model_artifacts": (
         "NFL model bundle read by sportsdataverse-py: every NFL model as <model>.ubj + "
-        "<model>.card.json, and MANIFEST.json (the cfb_model_artifacts format)."
+        "<model>.card.json (punt: punt_data.parquet, no card), and MANIFEST.json (the "
+        "cfb_model_artifacts format)."
     ),
     "nfl_model_pbp": (
         "NFL compiled play-by-play (EP/WP/QBR enriched; Python-built), one season per "

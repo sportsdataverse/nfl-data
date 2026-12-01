@@ -2,6 +2,14 @@
 
 Usage::
 
+    python -m nfl_model_publish seasons \\
+        --parquet-dir <dir> [--work out/seasons] \\
+        [--datasets model_pbp pbp_train] (--publish | --dry-run)
+
+    python -m nfl_model_publish bundle \\
+        [--models models] [--decision-out out] \\
+        [--stage-dir build/nfl_model_artifacts] (--publish | --dry-run)
+
     python -m nfl_model_publish artifacts \\
         --models <dir> \\
         [--tag nfl_model_artifacts] \\

@@ -484,8 +484,8 @@ parity path.
   (Ben Baldwin).
 - **Fourth-down / FG / two-point / punt** — the nfl4th decision models.
 - **xPass** — the nflverse dropback model.
-- **Artifacts** — published as `nfl_model_artifacts` (EP / WP / CP) and
-  `nfl_4th_down_models`, bundled in `sportsdataverse`.
+- **Artifacts** — every model published as the `nfl_model_artifacts` bundle
+  (`nfl_4th_down_models` frozen), and bundled in `sportsdataverse`.
 
 ## Why overtime diverged
 

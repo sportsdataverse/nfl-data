@@ -15,7 +15,7 @@ unchanged. "Retrain" = the annual `nfl_model_pipeline.yml` suite (cron
 ## Play-level models → `nfl_model_artifacts`
 
 Every model below publishes to ONE tag, the `nfl_model_artifacts` bundle (`python -m nfl_model_publish
-bundle`, the format of `cfb_model_artifacts`): `MANIFEST.json` + `<model>.ubj` + `<model>.card.json`.
+bundle`, the format of `cfb_model_artifacts`): `MANIFEST.json` + `<model>.ubj` + `<model>.card.json` (punt: `punt_data.parquet`, no card).
 `nfl_4th_down_models` (fd, wp) is frozen as it is until sdv-py's loaders read the bundle; fg, two_pt
 and punt also stay in sdv-py's own package bundle.
 
@@ -88,7 +88,7 @@ gates in `decision_models/validate.py`, measured values in parity.md.
 
 Published to the `nfl_model_artifacts` bundle like every model above. sdv-py reads its own
 copies in its `sportsdataverse/nfl/models/` package data, which
-`nfl_model_publish decision_models-artifacts --bundle-dir` copies out (see
+`nfl_model_publish decision_models-artifacts --bundle-dir` copies out -- it uploads nothing (see
 `DECISION_MODELS_BUNDLE_ARTIFACTS`).
 
 | model | artifact(s) | release tag | training data | fitting script | gates at publish | last retrain | cadence |

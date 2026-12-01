@@ -23,7 +23,7 @@ suites:
   play_level:
     module: model_training.play_level
     gate: "python -m model_training.play_level validate --ep-model ... --wp-model ... (EP r >= 0.98, WP Brier <= 0.20)"
-    publish: "python -m nfl_model_publish artifacts --models models --tag nfl_model_artifacts"
+    publish: "python -m nfl_model_publish bundle --models models --decision-out out --publish"
     models:
       ep:
         stage: python/nfl_model_01_ep.py
@@ -54,7 +54,7 @@ suites:
   decision_models:
     module: model_training.decision_models
     gate: "parity gate runs inside each stage (validate.py corr floors; two_pt is a documented soft gate; --nrounds smoke runs tolerate failures)"
-    publish: "python -m nfl_model_publish decision_models-artifacts --out-dir out  # release-mapped; NEVER the generic 'artifacts'"
+    publish: "python -m nfl_model_publish bundle --models models --decision-out out --publish  # nfl_4th_down_models is frozen"
     notes: >
       model_training.decision_models train-all remains the one-shot suite run
       (shared holdout load, combined report.md); the numbered stages are the
@@ -68,7 +68,7 @@ suites:
       fd:
         stage: python/nfl_model_07_fd.py
         artifact: fd_model.ubj
-        release_tag: nfl_4th_down_models
+        release_tag: nfl_model_artifacts
         features: features/fd_v1.yaml
       two_pt:
         stage: python/nfl_model_08_two_pt.py
@@ -83,7 +83,7 @@ suites:
       wp:
         stage: python/nfl_model_10_wp.py
         artifact: wp_model.ubj
-        release_tag: nfl_4th_down_models
+        release_tag: nfl_model_artifacts
         features: features/wp_v1.yaml
       punt:
         stage: python/nfl_model_11_punt.py

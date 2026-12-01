@@ -173,6 +173,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_repo_dry(se)
 
+    bu = sub.add_parser(
+        "bundle",
+        help="Stage every NFL model (models/manifest.yaml) as the nfl_model_artifacts bundle; upload what changed.",
+    )
+    bu.add_argument("--models", default="models", help="play_level output (<model>.ubj + <model>.json).")
+    bu.add_argument("--decision-out", default="out", help="decision_models output directory.")
+    bu.add_argument("--stage-dir", default="build/nfl_model_artifacts", help="Where the bundle is staged.")
+    bu.add_argument("--tag", default="nfl_model_artifacts", help="GitHub release tag.")
+    bu.add_argument("--publish", action="store_true", help="Upload the changed files (MANIFEST.json last).")
+    _add_repo_dry(bu)
+
     pm = sub.add_parser(
         "pbp-manifest",
         help="The nfl_model_pbp processing-version manifest: stamp, list stale seasons, or gate.",
@@ -357,6 +368,10 @@ def main(argv=None) -> int:
         from .seasons import main as seasons_main
 
         return seasons_main(args)
+    elif args.cmd == "bundle":
+        from .bundle import main as bundle_main
+
+        return bundle_main(args)
     elif args.cmd == "pbp-manifest":
         from . import pbp_manifest as pm
 

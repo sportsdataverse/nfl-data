@@ -14,6 +14,11 @@ unchanged. "Retrain" = the annual `nfl_model_pipeline.yml` suite (cron
 
 ## Play-level models → `nfl_model_artifacts`
 
+Every model below publishes to ONE tag, the `nfl_model_artifacts` bundle (`python -m nfl_model_publish
+bundle`, the format of `cfb_model_artifacts`): `MANIFEST.json` + `<model>.ubj` + `<model>.card.json`.
+`nfl_4th_down_models` (fd, wp) is frozen as it is until sdv-py's loaders read the bundle; fg, two_pt
+and punt also stay in sdv-py's own package bundle.
+
 Trained by `python -m model_training.play_level train` on the nflverse-parity
 `model_pbp` corpus (1999–2025, era-aware). Artifacts last refreshed 2026-06
 (the era-retrain ship, nfl-data#14).
@@ -68,7 +73,7 @@ Trained by `python -m model_training.play_level train` on the nflverse-parity
   rows the first covers — 2025 overtime `wp` MAE 0.024 on `down`-non-null rows
   against 0.083 on `down`-null rows.
 
-## Decision models → `nfl_4th_down_models` / `nfl_model_artifacts`
+## Decision models → `nfl_model_artifacts`
 
 Trained by `python -m model_training.decision_models train-all`; correlation
 gates in `decision_models/validate.py`, measured values in parity.md.
@@ -76,8 +81,8 @@ gates in `decision_models/validate.py`, measured values in parity.md.
 | model | artifact(s) | release tag | training data | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|
 | Expected Pass | `xpass_model.ubj` | `nfl_model_artifacts` | model_pbp 1999–2025, era-aware | `model_training/decision_models` | P(pass) corr **0.9895** (validate threshold 0.99, informational — era-aware divergence) | 2026-06 | annual (Mar 1) |
-| Fourth-Down Yards | `fd_model.ubj` | `nfl_4th_down_models` | model_pbp 1999–2025, era-aware | `model_training/decision_models` | mean-gain corr **0.9856** (informational, era-aware) | 2026-06 | annual (Mar 1) |
-| nfl4th Decision WP | `wp_model.ubj` | `nfl_4th_down_models` | nfl4th `cal_data.rds` 2001–2020 (reproduction, unchanged; window lags the main models) | `model_training/decision_models` | P(win) corr **0.9947**; a missing `cal_data.rds` FAILS the stage / `train-all` (rc 1) — `--allow-skip` / `--allow-missing-cal-data` records `status: SKIPPED` + reason in `models/ledger.jsonl` and report.md instead | 2026-06 | annual (Mar 1) |
+| Fourth-Down Yards | `fd_model.ubj` | `nfl_model_artifacts` (frozen copy on `nfl_4th_down_models`) | model_pbp 1999–2025, era-aware | `model_training/decision_models` | mean-gain corr **0.9856** (informational, era-aware) | 2026-06 | annual (Mar 1) |
+| nfl4th Decision WP | `wp_model.ubj` | `nfl_model_artifacts` (frozen copy on `nfl_4th_down_models`) | nfl4th `cal_data.rds` 2001–2020 (reproduction, unchanged; window lags the main models) | `model_training/decision_models` | P(win) corr **0.9947**; a missing `cal_data.rds` FAILS the stage / `train-all` (rc 1) — `--allow-skip` / `--allow-missing-cal-data` records `status: SKIPPED` + reason in `models/ledger.jsonl` and report.md instead | 2026-06 | annual (Mar 1) |
 
 ## Bundled-in-sdv-py artifacts (no release tag)
 
@@ -87,9 +92,9 @@ Copied into sdv-py's `sportsdataverse/nfl/models/` package data by
 
 | model | artifact(s) | release tag | training data | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|
-| Field Goal | `fg_model.ubj` | — (sdv-py bundle) | model_pbp 1999–2025, era-aware | `model_training/decision_models` | attempted-cells corr **0.971** (freq-wt 0.986) vs GAM grid | 2026-06 | annual (Mar 1) |
-| Two-Point | `two_pt_model.ubj` | — (sdv-py bundle) | model_pbp 2010–2025 | `model_training/decision_models` | **SOFT gate** — P(success) corr **0.806** vs the 0.99 floor (not lowered), recorded `SOFT FAIL` and tolerated by design (vintage drift documented in two_pt.md); labelled `SOFT PASS` / `SOFT FAIL` in CI, the ledger and report.md — never a hard-gate `PASS` | 2026-06 | annual (Mar 1) |
-| Punt Outcome Distribution | `punt_data.parquet` | — (sdv-py bundle) | model_pbp punt outcomes | `model_training/decision_models` | **two** gates: oracle freq-wt TV **0.0652** (≤0.10) + reality freq-wt KS vs the last 3 seasons **0.1466** (≤0.22) and mean-landing gap **+2.48 yd** (≤3.5) — `validate_punt_holdout` | 2026-06 | annual (Mar 1) |
+| Field Goal | `fg_model.ubj` | `nfl_model_artifacts` (also in the sdv-py bundle) | model_pbp 1999–2025, era-aware | `model_training/decision_models` | attempted-cells corr **0.971** (freq-wt 0.986) vs GAM grid | 2026-06 | annual (Mar 1) |
+| Two-Point | `two_pt_model.ubj` | `nfl_model_artifacts` (also in the sdv-py bundle) | model_pbp 2010–2025 | `model_training/decision_models` | **SOFT gate** — P(success) corr **0.806** vs the 0.99 floor (not lowered), recorded `SOFT FAIL` and tolerated by design (vintage drift documented in two_pt.md); labelled `SOFT PASS` / `SOFT FAIL` in CI, the ledger and report.md — never a hard-gate `PASS` | 2026-06 | annual (Mar 1) |
+| Punt Outcome Distribution | `punt_data.parquet` | `nfl_model_artifacts` (also in the sdv-py bundle) | model_pbp punt outcomes | `model_training/decision_models` | **two** gates: oracle freq-wt TV **0.0652** (≤0.10) + reality freq-wt KS vs the last 3 seasons **0.1466** (≤0.22) and mean-landing gap **+2.48 yd** (≤3.5) — `validate_punt_holdout` | 2026-06 | annual (Mar 1) |
 
 ## Decision surfaces published as data
 

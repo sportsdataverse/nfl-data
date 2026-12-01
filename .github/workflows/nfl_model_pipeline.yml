@@ -226,28 +226,13 @@ jobs:
           merge-multiple: true
           path: nfl-data/python
 
-      - name: Publish play-level artifacts
+      # ONE tag for every NFL model: the nfl_model_artifacts bundle (MANIFEST.json + <model>.ubj +
+      # <model>.card.json), only the files whose sha256 moved, MANIFEST last. nfl_4th_down_models is
+      # frozen (no uploads) until sdv-py's loaders read the bundle.
+      - name: Publish the nfl_model_artifacts bundle
         working-directory: nfl-data/python
         env:
-          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
         run: |
-          if ls models/*.ubj >/dev/null 2>&1; then
-            uv run --no-sync --project .. python -m nfl_model_publish artifacts \
-              --models models \
-              --tag nfl_model_artifacts
-          else
-            echo "no play-level artifacts in this run — skipping"
-          fi
-
-      # Release-mapped routing; NEVER the generic `artifacts` subcommand here.
-      - name: Publish decision-model artifacts (release-mapped)
-        working-directory: nfl-data/python
-        env:
-          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
-        run: |
-          if ls out/* >/dev/null 2>&1; then
-            uv run --no-sync --project .. python -m nfl_model_publish decision_models-artifacts \
-              --out-dir out
-          else
-            echo "no decision-model artifacts in this run — skipping"
-          fi
+          uv run --no-sync --project .. python -m nfl_model_publish bundle \
+            --models models --decision-out out --publish

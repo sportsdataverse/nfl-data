@@ -40,10 +40,16 @@ PKG_FUNCTION: dict[str, str] = {
 
 _RELEASE_BODY = {
     "nfl_model_artifacts": (
-        "NFL model artifacts (EP/WP-spread/WP-naive/CP .ubj) + model cards."
+        "NFL model bundle read by sportsdataverse-py: every NFL model as <model>.ubj + "
+        "<model>.card.json (punt: punt_data.parquet, no card), and MANIFEST.json (the "
+        "cfb_model_artifacts format)."
     ),
     "nfl_model_pbp": (
-        "NFL compiled play-by-play (EP/WP/QBR enriched; Python-built)."
+        "NFL compiled play-by-play (EP/WP/QBR enriched; Python-built), one season per "
+        "model_pbp_{season}, and the play-level training frame nfl_pbp_train_{season}, each as "
+        "parquet + rds + csv.gz. nfl_pbp_train keeps every play-by-play column beside its labels: "
+        "the model outputs (ep, wp, cp, epa, ...) and outcomes (result, final scores) are NOT "
+        "features, and ep / wp / cp are in-sample for the seasons the shipped models were fit on."
     ),
     "nfl_rosters": (
         "SDV-native NFL season rosters (ESPN-sourced; Python-built)."

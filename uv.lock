@@ -1128,7 +1128,7 @@ figures = [
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=1.24" },
-    { name = "polars", specifier = ">=1.0" },
+    { name = "polars", specifier = ">=1.17" },
     { name = "pyarrow", specifier = ">=15.0" },
     { name = "requests", specifier = ">=2.28" },
     { name = "sportsdataverse", git = "https://github.com/sportsdataverse/sportsdataverse-py?rev=main" },

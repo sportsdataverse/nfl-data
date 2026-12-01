@@ -2,9 +2,17 @@
 
 Usage::
 
+    python -m nfl_model_publish seasons \\
+        --parquet-dir <dir> [--work out/seasons] \\
+        [--datasets model_pbp pbp_train] (--publish | --dry-run)
+
+    python -m nfl_model_publish bundle \\
+        [--models models] [--decision-out out] \\
+        [--stage-dir build/nfl_model_artifacts] (--publish | --dry-run)
+
     python -m nfl_model_publish artifacts \\
         --models <dir> \\
-        [--tag nfl_model_artifacts] \\
+        --tag <a release other than nfl_model_artifacts> \\
         [--repo sportsdataverse/sportsdataverse-data] \\
         [--dry-run]
 
@@ -126,7 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser(
-        "artifacts", help="Upload NFL model artifacts (.ubj + cards) to a release."
+        "artifacts",
+        help="Upload .ubj + cards to a release OTHER than nfl_model_artifacts (models publish with `bundle`).",
     )
     a.add_argument(
         "--models", required=True, help="Directory containing *.ubj model files."
@@ -150,6 +159,39 @@ def build_parser() -> argparse.ArgumentParser:
         "only after the season's stages 06-08 finish).",
     )
     _add_repo_dry(pbp)
+
+    se = sub.add_parser(
+        "seasons",
+        help="Per season: model_pbp + nfl_pbp_train as parquet + rds + csv.gz; upload what changed.",
+    )
+    se.add_argument(
+        "--parquet-dir", required=True, help="Directory containing model_pbp_*.parquet files."
+    )
+    se.add_argument(
+        "--work", default="out/seasons", help="Where {model_pbp,pbp_train}/<name>.* are written."
+    )
+    se.add_argument(
+        "--datasets",
+        nargs="+",
+        choices=["model_pbp", "pbp_train"],
+        default=["model_pbp", "pbp_train"],
+    )
+    se.add_argument("--tag", default="nfl_model_pbp", help="GitHub release tag.")
+    se.add_argument(
+        "--publish", action="store_true", help="Upload the changed files (parquet last)."
+    )
+    _add_repo_dry(se)
+
+    bu = sub.add_parser(
+        "bundle",
+        help="Stage every NFL model (models/manifest.yaml) as the nfl_model_artifacts bundle; upload what changed.",
+    )
+    bu.add_argument("--models", default="models", help="play_level output (<model>.ubj + <model>.json).")
+    bu.add_argument("--decision-out", default="out", help="decision_models output directory.")
+    bu.add_argument("--stage-dir", default="build/nfl_model_artifacts", help="Where the bundle is staged.")
+    bu.add_argument("--tag", default="nfl_model_artifacts", help="GitHub release tag.")
+    bu.add_argument("--publish", action="store_true", help="Upload the changed files (MANIFEST.json last).")
+    _add_repo_dry(bu)
 
     pm = sub.add_parser(
         "pbp-manifest",
@@ -270,7 +312,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     t7 = sub.add_parser(
         "decision_models-artifacts",
-        help="Route the self-trained decision_models NFL model suite to releases + bundle.",
+        help="Train (--train) the decision_models suite, report digests and copy two_pt / fg / punt to "
+        "--bundle-dir for sdv-py; uploads nothing (publish with `bundle`).",
     )
     t7.add_argument(
         "--out-dir",
@@ -316,6 +359,10 @@ def _print_result(res: dict, repo: str, dry_run: bool) -> None:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "artifacts":
+        if args.tag == "nfl_model_artifacts":  # its uploads would not be in the bundle's MANIFEST.json
+            print("artifacts: models publish to nfl_model_artifacts with `nfl_model_publish bundle`; "
+                  "pass --tag for any other release")
+            return 1
         res = upload_artifacts(args.models, args.tag, args.repo, dry_run=args.dry_run)
         _print_result(res, args.repo, args.dry_run)
     elif args.cmd == "pbp":
@@ -331,6 +378,14 @@ def main(argv=None) -> int:
             from .pbp_manifest import publish_manifest
 
             publish_manifest(args.parquet_dir, args.tag, args.repo, dry_run=args.dry_run)
+    elif args.cmd == "seasons":
+        from .seasons import main as seasons_main
+
+        return seasons_main(args)
+    elif args.cmd == "bundle":
+        from .bundle import main as bundle_main
+
+        return bundle_main(args)
     elif args.cmd == "pbp-manifest":
         from . import pbp_manifest as pm
 

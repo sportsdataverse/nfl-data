@@ -16,7 +16,8 @@ MANIFEST = ROOT / "models" / "manifest.yaml"
 REGISTRY = ROOT / "models" / "REGISTRY.md"
 STAGES_DIR = ROOT / "python"
 
-KNOWN_TAGS = {"nfl_model_artifacts", "nfl_4th_down_models"}
+# every model publishes to the one nfl_model_artifacts bundle (nfl_4th_down_models is frozen)
+KNOWN_TAGS = {"nfl_model_artifacts"}
 
 # Registry rows for artifacts NOT trained in this repo (honest TODO rows) --
 # excluded from the reverse check deliberately; adding one here is a decision.

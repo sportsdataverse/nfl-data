@@ -258,3 +258,25 @@ class TestPuntBuilder:
         sums = out.group_by("yardline_100").agg(pl.col("pct").sum().alias("s"))
         assert np.allclose(sums["s"].to_numpy(), 1.0, atol=1e-6)
         assert (tmp_path / "punt.parquet").exists()
+
+
+@pytest.mark.parametrize(
+    "train, frame, features, model_type",
+    [
+        (train_xpass, lambda: _bin_frame(XPASS_FEATURES), XPASS_FEATURES, "xpass"),
+        (train_fd, _fd_frame, FD_FEATURES, "fd"),
+        (train_two_pt, lambda: _bin_frame(TWO_PT_FEATURES), TWO_PT_FEATURES, "two_pt"),
+        (train_fg, lambda: _bin_frame(FG_FEATURES), FG_FEATURES, "fg"),
+        (train_wp, lambda: _bin_frame(WP_FEATURES), WP_FEATURES, "wp"),
+    ],
+)
+def test_every_trainer_saves_a_card_with_its_contract(tmp_path: Path, train, frame, features, model_type):
+    """The nfl_model_artifacts bundle ships this card; without it the bundle falls back to a derived one."""
+    import json
+
+    df = frame()
+    train(df, nrounds=5, output_path=tmp_path / "m.ubj", seasons=range(2006, 2026), source="sdv")
+    card = json.loads((tmp_path / "m.json").read_text(encoding="utf-8"))
+    assert card["model_type"] == model_type and card["features"] == list(features)
+    assert card["training_seasons"] == [2006, 2025] and card["n_training_rows"] == df.height
+    assert card["source"] == "sdv" and card["hyperparameters"]["nrounds"] == 5

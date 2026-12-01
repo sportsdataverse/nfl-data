@@ -38,8 +38,8 @@ flowchart TB;
         direction TB;
         B0[python -m native_pbp build]-->B1[nfl_model_01_ep ... 05_xyac - scripts/nfl_models.sh];
         B1[nfl_model_01_ep ... 05_xyac - scripts/nfl_models.sh]-->B2[nfl_model_06_xpass ... 11_punt];
-        B2[nfl_model_06_xpass ... 11_punt]-->B3[python -m nfl_model_publish pbp / artifacts];
-        B3[python -m nfl_model_publish pbp / artifacts]-->B4[python -m nfl_ratings_weekly];
+        B2[nfl_model_06_xpass ... 11_punt]-->B3[python -m nfl_model_publish seasons / bundle];
+        B3[python -m nfl_model_publish seasons / bundle]-->B4[python -m nfl_ratings_weekly];
     end;
 
     subgraph C[sportsdataverse-data Releases];
@@ -539,4 +539,5 @@ Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `s
 - `python/nfl_model_10_wp.py`
 - `python/nfl_model_11_punt.py`
 
-Model release tags published from here: `nfl_4th_down_models`, `nfl_model_artifacts`, `nfl_model_pbp`
+Model release tags published from here: `nfl_model_artifacts` (every model, one bundle), `nfl_model_pbp`;
+`nfl_4th_down_models` is frozen until sdv-py's loaders read the bundle

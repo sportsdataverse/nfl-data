@@ -166,14 +166,19 @@ jobs:
       # the nfl-data repo has been granted explicit permission — set up
       # SDV_GH_TOKEN in repository secrets for reliable operation.
       - name: Publish model_pbp to sportsdataverse-data
+        id: publish_model_pbp
         working-directory: nfl-data/python
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        # model_pbp_<season> as parquet + rds + csv.gz, only the files whose sha256 moved, parquet
+        # last; then the season's manifest row. The training frame publishes in the LAST step, so a
+        # failure there cannot skip the summaries / curves / defense vs position below.
         run: |
-          uv run --no-sync python -m nfl_data_03_pbp_publish \
-            --parquet-dir out/model_pbp \
-            --tag nfl_model_pbp \
+          uv run --no-sync python -m nfl_model_publish seasons --datasets model_pbp \
+            --parquet-dir out/model_pbp --work out/seasons --publish \
             --repo sportsdataverse/sportsdataverse-data
+          uv run --no-sync python -m nfl_model_publish pbp-manifest \
+            --parquet-dir out/model_pbp --repo sportsdataverse/sportsdataverse-data
 
       # ── 12. Season summaries (team grid, leaderboards, percentiles) ───────
       # Reads the model_pbp parquets just built (no re-download) and publishes
@@ -226,3 +231,16 @@ jobs:
             --pbp-dir out/model_pbp \
             --out out/nfl_defense_vs_position \
             --publish
+
+      # ── 15. Training frame (nfl_pbp_train_<season>, parquet + rds + csv.gz) ──
+      # Last, so a failure here marks the run red without costing the steps above.
+      - name: Publish the training frame
+        # only beside a model_pbp that published: never a new frame next to yesterday's pbp
+        if: ${{ !cancelled() && steps.publish_model_pbp.outcome == 'success' }}
+        working-directory: nfl-data/python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python -m nfl_model_publish seasons --datasets pbp_train \
+            --parquet-dir out/model_pbp --work out/seasons --publish \
+            --repo sportsdataverse/sportsdataverse-data

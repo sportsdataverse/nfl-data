@@ -30,7 +30,8 @@ def main(argv: list[str] | None = None) -> int:
 
         df = prepare_xpass_data(make_model_mutations(load_training_pbp(XPASS_SEASONS, source=args.source)))
         print(f"[xpass] training on {df.height:,} rows...")
-        model = train_xpass(df, nrounds=args.nrounds, output_path=out_dir / "xpass_model.ubj")
+        model = train_xpass(df, nrounds=args.nrounds, output_path=out_dir / "xpass_model.ubj",
+                            seasons=XPASS_SEASONS, source=args.source)
         hold = prepare_xpass_data(make_model_mutations(load_training_pbp(HOLDOUT_SEASONS, source=args.source)))
         return V.validate_xpass(model, hold)
 

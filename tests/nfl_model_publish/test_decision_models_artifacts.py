@@ -55,8 +55,8 @@ def test_plan_routes_uploads_and_bundle(tmp_path: Path):
     up = {u["name"]: u["tag"] for u in plan["uploads"]}
     assert up == {
         "xpass_model.ubj": "nfl_model_artifacts",
-        "fd_model.ubj": "nfl_4th_down_models",
-        "wp_model.ubj": "nfl_4th_down_models",
+        "fd_model.ubj": "nfl_model_artifacts",
+        "wp_model.ubj": "nfl_model_artifacts",
     }
     bundle = {b["name"] for b in plan["bundle"]}
     assert bundle == set(DECISION_MODELS_BUNDLE_ARTIFACTS)
@@ -97,9 +97,9 @@ def test_dry_run_uploads_nothing_and_no_copy(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# real routing — release create + uploads + bundle copy
+# no uploads: the nfl_model_artifacts bundle is the one publisher
 # ---------------------------------------------------------------------------
-def test_uploads_route_to_correct_releases(tmp_path: Path):
+def test_never_uploads_or_creates_a_release(tmp_path: Path):
     out = _seed(tmp_path / "out")
     calls = []
     res = publish_decision_models_artifacts(
@@ -109,48 +109,11 @@ def test_uploads_route_to_correct_releases(tmp_path: Path):
         bundle_dir=None,
         dry_run=False,
         runner=lambda args: calls.append(args),
-        exists_check=lambda tag, repo: False,  # both releases missing
+        exists_check=_boom,
     )
-    # two distinct releases created
-    created = {c[2] for c in calls if c[:2] == ["release", "create"]}
-    assert created == {"nfl_model_artifacts", "nfl_4th_down_models"}
-    assert set(res["created_releases"]) == created
-    # uploads target the mapped tag
-    up_calls = [
-        c
-        for c in calls
-        if c[:2] == ["release", "upload"]
-        and not Path(c[3]).name.startswith(SIDECARS)
-    ]
-    by_name = {Path(c[3]).name: c[2] for c in up_calls}
-    assert by_name == {
-        "xpass_model.ubj": "nfl_model_artifacts",
-        "fd_model.ubj": "nfl_4th_down_models",
-        "wp_model.ubj": "nfl_4th_down_models",
-    }
-    assert all(u["uploaded"] for u in res["uploads"])
-
-
-def test_skips_create_when_release_present(tmp_path: Path):
-    out = _seed(tmp_path / "out")
-    calls = []
-    res = publish_decision_models_artifacts(
-        out,
-        "owner/repo",
-        train=False,
-        dry_run=False,
-        runner=lambda args: calls.append(args),
-        exists_check=lambda tag, repo: True,  # all exist
-    )
-    assert res["created_releases"] == []
-    assert all(c[:2] != ["release", "create"] for c in calls)
-    # 3 uploads, no creates
-    assert len([
-        c
-        for c in calls
-        if c[:2] == ["release", "upload"]
-        and not Path(c[3]).name.startswith(SIDECARS)
-    ]) == 3
+    assert calls == [] and res["created_releases"] == []
+    assert not any(u["uploaded"] for u in res["uploads"])
+    assert {u["tag"] for u in res["uploads"]} == {"nfl_model_artifacts"}
 
 
 def test_bundle_copied_out(tmp_path: Path):

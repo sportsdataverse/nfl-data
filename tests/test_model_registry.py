@@ -63,4 +63,4 @@ def test_bundle_artifacts_marked_tagless():
     rows = _table_rows()
     for artifact in DECISION_MODELS_BUNDLE_ARTIFACTS:
         row = next(r for r in rows if artifact in r)
-        assert "sdv-py bundle" in row, f"{artifact}: bundle row must say it has no release tag"
+        assert "sdv-py bundle" in row, f"{artifact}: row must say sdv-py also bundles it"

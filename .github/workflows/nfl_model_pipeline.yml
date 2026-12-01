@@ -15,10 +15,9 @@
 # not run in 12 months is an unknown, not an asset. Publish stays opt-in: an
 # unattended run must not overwrite released models.
 #
-# Publishing routes decision models through `decision_models-artifacts`
-# (DECISION_MODELS_RELEASE_MAP: fd + nfl4th WP -> nfl_4th_down_models, rest ->
-# nfl_model_artifacts). Do NOT replace it with the generic `artifacts`
-# subcommand — that would put every file on one tag.
+# Publishing is ONE step, `nfl_model_publish bundle`: every model (models/manifest.yaml) goes to the
+# nfl_model_artifacts bundle with its card and MANIFEST.json. nfl_4th_down_models is frozen; neither
+# the generic `artifacts` nor `decision_models-artifacts` uploads from this workflow.
 
 name: NFL Model Pipeline
 
@@ -219,35 +218,24 @@ jobs:
         working-directory: nfl-data
         run: uv sync --frozen
 
+      # Each stage artifact is rooted at nfl-data/ (the least common ancestor of python/models,
+      # python/out and models/ledger.jsonl), so it unpacks into nfl-data, not nfl-data/python:
+      # downloaded into python/ the models landed in python/python/ and the bundle found none.
       - name: Download stage artifacts
         uses: actions/download-artifact@v6
         with:
           pattern: nfl-model-*
           merge-multiple: true
-          path: nfl-data/python
+          path: nfl-data
 
-      - name: Publish play-level artifacts
+      # ONE tag for every NFL model: the nfl_model_artifacts bundle (MANIFEST.json + <model>.ubj +
+      # <model>.card.json; punt: punt_data.parquet, no card), only the files whose sha256 moved,
+      # MANIFEST last. nfl_4th_down_models is
+      # frozen (no uploads) until sdv-py's loaders read the bundle.
+      - name: Publish the nfl_model_artifacts bundle
         working-directory: nfl-data/python
         env:
-          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
         run: |
-          if ls models/*.ubj >/dev/null 2>&1; then
-            uv run --no-sync --project .. python -m nfl_model_publish artifacts \
-              --models models \
-              --tag nfl_model_artifacts
-          else
-            echo "no play-level artifacts in this run — skipping"
-          fi
-
-      # Release-mapped routing; NEVER the generic `artifacts` subcommand here.
-      - name: Publish decision-model artifacts (release-mapped)
-        working-directory: nfl-data/python
-        env:
-          GITHUB_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
-        run: |
-          if ls out/* >/dev/null 2>&1; then
-            uv run --no-sync --project .. python -m nfl_model_publish decision_models-artifacts \
-              --out-dir out
-          else
-            echo "no decision-model artifacts in this run — skipping"
-          fi
+          uv run --no-sync --project .. python -m nfl_model_publish bundle \
+            --models models --decision-out out --publish

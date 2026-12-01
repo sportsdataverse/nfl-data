@@ -1,18 +1,15 @@
-"""Publish path for the self-trained decision_models NFL model suite.
+"""Train / plan / sdv-py copy path for the self-trained decision_models NFL model suite.
 
-Mirrors :mod:`nfl_model_publish.artifacts` but routes the *Python-native*
-decision_models artifacts to their correct destinations:
+Release uploads moved to ``python -m nfl_model_publish bundle``: every NFL model, these included,
+publishes to the one ``nfl_model_artifacts`` bundle with its MANIFEST.json. This command uploads
+NOTHING -- a side upload would put a booster on the tag that the bundle's MANIFEST does not describe,
+and fd / wp used to go to ``nfl_4th_down_models``, which is now frozen. It still:
 
-- **Uploaded to releases** (the repoint mechanism):
-    - ``xpass_model.ubj`` -> ``nfl_model_artifacts``
-    - ``fd_model.ubj`` + ``wp_model.ubj`` -> ``nfl_4th_down_models``
-- **Copied out for the sdv-py bundle** (sdv-py commits these to
-  ``sportsdataverse/nfl/models/``; not uploaded to any release):
-    - ``two_pt_model.ubj``, ``fg_model.ubj``, ``punt_data.parquet``
+- trains the suite into ``--out-dir`` (``--train``) and reports each artifact's digest;
+- copies ``two_pt_model.ubj``, ``fg_model.ubj`` and ``punt_data.parquet`` to ``--bundle-dir`` for
+  sdv-py to commit under ``sportsdataverse/nfl/models/`` (they are in the release bundle too).
 
-The artifacts come from ``model_training.decision_models`` — either trained
-fresh (``train-all``) or read from an existing ``out/`` directory. ``--dry-run``
-plans the uploads + copies without touching the network or the bundle dir.
+``--dry-run`` plans the copy without touching the bundle dir.
 """
 from __future__ import annotations
 
@@ -20,12 +17,6 @@ import hashlib
 import shutil
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
-
-from sportsdataverse.release import upload_release_sidecars
-
-from nfl_model_publish.artifacts import PKG_FUNCTION
-
-from .artifacts import _RELEASE_BODY, _gh_release_exists, _gh_runner
 
 __all__ = [
     "DECISION_MODELS_RELEASE_MAP",
@@ -35,13 +26,12 @@ __all__ = [
     "publish_decision_models_artifacts",
 ]
 
-# Release-tagged artifacts: {filename: release tag}. xpass joins the EP/WP/CP
-# model_artifacts release; fd + wp join the 4th-down models release (the same
-# split nfl4th uses: dropback model with the core models, go/wp with 4th-down).
+# Released artifacts: {filename: release tag}. All of them publish through the nfl_model_artifacts
+# bundle (``nfl_model_publish bundle``); fd + wp used to go to nfl_4th_down_models, now frozen.
 DECISION_MODELS_RELEASE_MAP: Dict[str, str] = {
     "xpass_model.ubj": "nfl_model_artifacts",
-    "fd_model.ubj": "nfl_4th_down_models",
-    "wp_model.ubj": "nfl_4th_down_models",
+    "fd_model.ubj": "nfl_model_artifacts",
+    "wp_model.ubj": "nfl_model_artifacts",
 }
 
 # Bundled-in-sdv-py artifacts: copied to the bundle dir, never uploaded. sdv-py
@@ -52,15 +42,6 @@ DECISION_MODELS_BUNDLE_ARTIFACTS: tuple[str, ...] = (
     "fg_model.ubj",
     "punt_data.parquet",
 )
-
-# Release-notes body for the 4th-down models release (artifacts.py owns the rest).
-_DECISION_MODELS_RELEASE_BODY: Dict[str, str] = {
-    "nfl_4th_down_models": (
-        "NFL 4th-down decision models (go-for-it gain `fd_model` + win-probability "
-        "`wp_model` .ubj; Python-native decision_models retrain)."
-    ),
-}
-
 
 def artifact_digest(path: Path) -> Dict[str, object]:
     """Return ``{name, path, size_bytes, sha256}`` for an artifact file.
@@ -183,8 +164,7 @@ def publish_decision_models_artifacts(
         FileNotFoundError: If ``train`` is False and required artifacts are absent.
     """
     out_dir = Path(out_dir)
-    run = runner or _gh_runner
-    exists = exists_check or _gh_release_exists
+    del runner, exists_check  # kept in the signature for old callers; nothing calls gh here
 
     _ensure_out_dir(
         out_dir,
@@ -205,35 +185,12 @@ def publish_decision_models_artifacts(
             f"Pass train=True (--train) to build them first."
         )
 
-    # Ensure each distinct release exists, then upload its artifacts.
+    # Nothing uploads from here: `nfl_model_publish bundle` publishes these with the MANIFEST.
     created_releases: List[str] = []
-    tags = sorted({str(u["tag"]) for u in uploads})
-    body_map = {**_RELEASE_BODY, **_DECISION_MODELS_RELEASE_BODY}
-    if dry_run:
-        for tag in tags:
-            print(f"[dry-run] would ensure release {repo}:{tag} exists")
-    else:
-        for tag in tags:
-            if not exists(tag, repo):
-                body = body_map.get(tag, f"{tag} (auto-created by nfl_model_publish).")
-                run(["release", "create", tag, "--repo", repo, "--title", tag, "--notes", body])
-                created_releases.append(tag)
-
-    stamped: set[str] = set()
     for u in uploads:
-        tag, path = str(u["tag"]), str(u["path"])
-        if dry_run:
-            print(f"[dry-run] would upload {u['name']} -> {repo}:{tag}")
-            u["uploaded"] = False
-            continue
-        run(["release", "upload", tag, path, "--repo", repo, "--clobber"])
-        u["uploaded"] = True
-        stamped.add(tag)
-
-    # stamp LAST so each tag's timestamp describes a finished upload, and only
-    # for tags something actually uploaded to
-    for tag in sorted(stamped):
-        upload_release_sidecars(tag, runner=run, pkg_function=PKG_FUNCTION.get(tag), repo=repo)
+        u["uploaded"] = False
+    if uploads:
+        print("release uploads: none from here -- publish with `python -m nfl_model_publish bundle`")
 
     # Copy the sdv-py bundle artifacts out (sdv-py commits them; never uploaded).
     for b in bundle:

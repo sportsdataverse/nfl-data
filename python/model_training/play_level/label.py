@@ -211,7 +211,7 @@ def compute_winner(df: pl.DataFrame) -> pl.DataFrame:
     ).select(["game_id", "winner"])
 
     # Join winner back onto play-level frame
-    df = df.join(game_results, on="game_id", how="left")
+    df = df.join(game_results, on="game_id", how="left", maintain_order="left")
 
     # wp_label: 1.0 if posteam won, 0.0 if posteam lost, null if tie
     df = df.with_columns(
@@ -258,6 +258,41 @@ def _add_ep_sample_weights(df: pl.DataFrame) -> pl.DataFrame:
         .alias("weight")
     )
     return df.drop(["_dsd", "_absdiff", "_dsd_w", "_sd_w", "_total_w"])
+
+
+#: Revision of :func:`build_training_frame`, stamped into every published ``nfl_pbp_train`` parquet.
+#: Bump it with any change to the labels or ``make_model_mutations``: neither moves sdv-py's version
+#: nor ``SCHEMA_REV``, so without it a republished frame would carry the old stamp.
+TRAINING_FRAME_REV = 1
+
+
+def build_training_frame(df: pl.DataFrame) -> pl.DataFrame:
+    """The play-level training frame: ingested PBP with both labels and ``make_model_mutations()``.
+
+    Every builder below starts here -- ``build_ep_training_set`` labels Next_Score_Half,
+    ``build_wp_training_set`` the winner, and all of them apply ``make_model_mutations()`` -- then
+    filters and selects its own rows and features. Each builder run on this frame returns what it
+    returns on the ingested PBP (``tests/test_pbp_train_frame.py``), so the frame is published per
+    season as ``nfl_pbp_train_{season}``. Two steps stay inside the builders because they cannot be
+    per-season columns: the EP sample ``weight`` is normalised over the whole multi-season EP set,
+    and EP maps the roof nflfastR's way (``nflfastr_roof=True``; the frame carries the default
+    mapping WP / CP / xYAC train on).
+
+    Rows keep the ingest order (``compute_winner`` joins with ``maintain_order="left"``; the ``_row``
+    sort guards it). The frame also carries every ingest column, model outputs and outcomes included
+    (``ep``, ``wp``, ``cp``, ``epa``, ``result``, final scores): they are not features, and the model
+    outputs are in-sample for any season the shipped models were fit on.
+
+    Args:
+        df: Ingested PBP (nflverse dtypes), one or more seasons.
+
+    Returns:
+        ``df`` plus ``next_score_drive`` / ``next_score_half`` / ``next_score_class``,
+        ``winner`` / ``wp_label`` and the mutation columns (home, roof, era, down one-hots).
+    """
+    out = compute_winner(compute_next_score_half(df.with_row_index("_row")))
+    # the labellers' scratch columns all start with "_" (``_row`` included)
+    return make_model_mutations(out.sort("_row")).drop(c for c in out.columns if c.startswith("_"))
 
 
 def build_ep_training_set(df: pl.DataFrame, *, era: str = "nflfastr5") -> pl.DataFrame:

@@ -89,7 +89,7 @@ jobs:
           NUM="${STAGE:10:2}"
           MODEL="${STAGE:13}"
           SELECTED=true
-          if [ -n "${STAGES}" ]; then
+          if [ -n "${STAGES//[[:space:]]/}" ]; then  # blank = all, as bundle --stages reads it
             SELECTED=false
             for want in ${STAGES}; do
               if [ "${want}" = "${NUM}" ] || [ "${want}" = "${MODEL}" ] || [ "${want}" = "${STAGE}" ]; then
@@ -231,11 +231,14 @@ jobs:
       # ONE tag for every NFL model: the nfl_model_artifacts bundle (MANIFEST.json + <model>.ubj +
       # <model>.card.json; punt: punt_data.parquet, no card), only the files whose sha256 moved,
       # MANIFEST last. nfl_4th_down_models is
-      # frozen (no uploads) until sdv-py's loaders read the bundle.
+      # frozen (no uploads) until sdv-py's loaders read the bundle. --stages passes the selection on
+      # (empty = every stage): a selected stage that wrote no artifact fails here instead of
+      # keeping the last publish's entry. Env-passed, never ${{ }}-interpolated into the script.
       - name: Publish the nfl_model_artifacts bundle
         working-directory: nfl-data/python
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          STAGES: ${{ inputs.stages }}
         run: |
           uv run --no-sync --project .. python -m nfl_model_publish bundle \
-            --models models --decision-out out --publish
+            --models models --decision-out out --stages "${STAGES}" --publish

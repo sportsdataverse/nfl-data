@@ -259,6 +259,22 @@ def run_cp_pipeline(
     cp_df = _build_cp(df)
     output_path = models_dir / "cp_model.ubj"
     _train_cp(cp_df, output_path)
+    from .constants import CP_FEATURES, CP_HYPERPARAMS
+    from .label import CP_FIRST_SEASON
+    from .model_card import write_model_card
+
+    # stage 04 runs this, not run_full_pipeline: without its own card a card left by an earlier run
+    # (another booster's sha256) would sit beside the new booster and the bundle would refuse it
+    write_model_card(
+        output_path,
+        model_type="cp",
+        features=CP_FEATURES,
+        label="complete_pass",
+        seasons=[s for s in seasons if s >= CP_FIRST_SEASON],
+        n_rows=cp_df.height,
+        hyperparams=CP_HYPERPARAMS,
+        source="nflverse",
+    )
     return output_path
 
 

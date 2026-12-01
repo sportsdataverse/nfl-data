@@ -85,6 +85,20 @@ two_pt/fg/punt_data also stay in sdv-py's package bundle `sportsdataverse/nfl/mo
 framework: `docs/models/parity.md`. Retrains run from `.github/workflows/nfl_model_pipeline.yml` (annual 1 March cron + dispatch; publishing is an explicit opt-in input, off by default). "#14" = the era-aware 1999–2025 retrain
 (`721fa97`, merged 2026-06-24).
 
+The publish job passes its `stages` selection to `bundle --stages` (empty = all): a selected stage
+with no artifact fails the publish. Every trainer's card records `booster_sha256`, and the bundle
+refuses a card without it or whose hash (or feature list) is not the booster's. **Recovering a bundle
+publish that died part way:** changed models upload before MANIFEST.json, so a run that stopped after
+some uploads leaves the tag with the new models and the old MANIFEST entries, and every later publish
+that does not stage them is refused by the drift check ("MANIFEST entries kept from the last publish
+no longer match"). Re-run the failed publish job (its `nfl-model-*` artifacts are kept 30 days): it
+re-stages the same files, skips the ones already up and lands MANIFEST.json last. Locally, stage the
+same set (every artifact that run had). Do not delete an uploaded model from the tag; a kept entry
+whose asset is gone is refused too. If the run died replacing MANIFEST.json itself (`--clobber`
+deletes it first), the tag has no MANIFEST and all 11 artifacts must be staged: download them from the
+tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which carry no
+`booster_sha256`), and publish (see the `bundle.py` docstring).
+
 | model | artifact(s) | release tag | training data (seasons/source) | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|
 | EP (18-feat, 7-class softprob) | `ep_model.ubj` + card `.json` | `nfl_model_artifacts` (also bundled in sdv-py) | 1999–2025 nflfastR-parity PBP, 1,195,636 plays, era0..4 one-hot | `python/model_training/play_level/` | parity r≥0.98 vs nflfastR `ep` (r 0.996) + LOSO calibration | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |

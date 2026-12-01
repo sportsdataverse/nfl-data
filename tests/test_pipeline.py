@@ -164,6 +164,23 @@ class TestRunCpPipeline:
         result = run_cp_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path, download=False)
         assert result == tmp_path / "cp_model.ubj"
 
+    def test_writes_its_card_with_the_booster_sha(self, tmp_path, monkeypatch):
+        """Stage 04 runs run_cp_pipeline alone: it must write cp_model.json, or a card left by another run
+        (another booster's sha256) sits beside the new booster and the bundle refuses it."""
+        import hashlib
+        import json
+
+        monkeypatch.setattr(pipeline_mod, "_load_pbp", lambda seasons, data_dir: _raw_pbp())
+        monkeypatch.setattr(pipeline_mod, "_build_cp", lambda df: _cp_frame())
+        monkeypatch.setattr(pipeline_mod, "_train_cp", lambda df, output_path: output_path.write_bytes(b"booster"))
+        (tmp_path / "cp_model.json").write_text('{"booster_sha256": "stale"}', encoding="utf-8")
+
+        run_cp_pipeline([2005, 2024], data_dir=tmp_path, models_dir=tmp_path, download=False)
+        card = json.loads((tmp_path / "cp_model.json").read_text(encoding="utf-8"))
+        assert card["model_type"] == "cp" and card["label"] == "complete_pass"
+        assert card["booster_sha256"] == hashlib.sha256(b"booster").hexdigest()
+        assert card["training_seasons"] == [2024, 2024]  # the CP_FIRST_SEASON (2009) floor applies
+
 
 # ---------------------------------------------------------------------------
 # run_full_pipeline

@@ -11,6 +11,28 @@ Every trainer writes a ``<model>.json`` card beside its booster; a booster stage
 artifact trained before the decision trainers wrote cards) gets a card derived from it here that says
 so. ``nfl_4th_down_models`` is frozen as it is until sdv-py's loaders read this bundle.
 
+``--stages`` names the pipeline stages that ran (the ``nfl_model_pipeline.yml`` selectors: a number,
+a model name or a stage name; ``""`` is every stage): each one's artifact must be staged, so a stage
+that wrote nothing fails the publish instead of silently keeping the old MANIFEST entry. A trainer's
+card must record ``booster_sha256`` (every trainer writes it after saving the booster) and it must be
+the booster's: a card without it, or with another booster's, is from another run and is refused.
+
+Recovery from a publish that died part way. Changed files upload in staging order and MANIFEST.json
+last, so a run that stopped after uploading some models leaves the tag holding them while the
+published MANIFEST still lists their old sha256; every later run that does not stage them is refused
+by the drift check ("MANIFEST entries kept from the last publish no longer match"). Re-run the failed
+publish job (its ``nfl-model-*`` artifacts are kept 30 days): it re-stages exactly the same files, the
+ones already up are skipped, and MANIFEST.json lands last and matches the tag. Locally, stage the same
+set (every artifact the failed run had) with ``bundle --models ... --decision-out ... --publish``. Do
+not delete an uploaded model from the tag: a kept entry whose asset is gone is refused as well. If the
+run died while replacing MANIFEST.json itself (``--clobber`` deletes the old asset first), the tag has
+no MANIFEST and every model must be staged: download the tag's ``<model>.ubj`` (into ``--models`` for
+play_level, ``--decision-out`` for decision models, with ``punt_data.parquet``) and each
+``<model>.card.json`` beside it renamed ``<model>.json`` (leave out a card with no ``booster_sha256``:
+the bundle derived it, and derives it again), then publish. A card refused as stale there was left
+behind when the run died between its booster's upload and its own: take that one from the failed
+run's artifacts.
+
     python -m nfl_model_publish bundle --models models --decision-out out --dry-run
 """
 
@@ -41,6 +63,31 @@ def bundle_models(manifest: Path = MODEL_MANIFEST) -> dict[str, list[str]]:
     """``{suite: [artifact, ...]}`` from ``models/manifest.yaml`` -- every model the bundle carries."""
     suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
     return {s: [m["artifact"] for m in spec["models"].values()] for s, spec in suites.items()}
+
+
+def stage_artifacts(selectors, manifest: Path = MODEL_MANIFEST) -> list[str]:
+    """The artifacts of the stages ``selectors`` names, matched as the pipeline's matrix matches them.
+
+    A selector is a stage number (``01``), a model name (``fg``) or a stage name
+    (``nfl_model_09_fg``); an empty list is every stage.
+
+    Raises:
+        ValueError: a selector names no stage.
+    """
+    suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
+    stages = {
+        Path(m["stage"]).stem: m["artifact"] for s in suites.values() for m in s["models"].values()
+    }
+    if not selectors:
+        return list(stages.values())
+
+    def hit(sel: str, stem: str) -> bool:  # nfl_model_09_fg: "nfl_model_09_fg", "09" or "fg"
+        return sel in (stem, stem[10:12], stem[13:])
+
+    unknown = [sel for sel in selectors if not any(hit(sel, st) for st in stages)]
+    if unknown:
+        raise ValueError(f"no model stage matches {unknown}")
+    return [art for st, art in stages.items() if any(hit(sel, st) for sel in selectors)]
 
 
 def _ep_class_contract() -> dict:
@@ -83,19 +130,21 @@ def _derived_card(path: Path, entry: dict) -> dict:
 
 
 def stage_bundle(
-    models_dir, decision_dir, out_dir, prior: dict | None = None
+    models_dir, decision_dir, out_dir, prior: dict | None = None, required=()
 ) -> tuple[list[Path], list[str]]:
     """Copy every model in ``models/manifest.yaml`` into ``out_dir`` and write MANIFEST.json.
 
     ``prior`` is the published MANIFEST (or ``None``): entries for assets this run did not stage
     are kept as they are, and ``generated`` / ``model_version`` move only when an asset entry did,
     so an unchanged bundle stages a byte-identical MANIFEST. A prior entry for a model no longer
-    in ``models/manifest.yaml`` is dropped. Returns ``(files to upload, MANIFEST last; artifacts
-    not found)``.
+    in ``models/manifest.yaml`` is dropped. ``required`` lists artifacts this run must have
+    produced (:func:`stage_artifacts` of the stages that ran). Returns ``(files to upload, MANIFEST
+    last; artifacts not found)``.
 
     Raises:
         FileNotFoundError: a model is neither in this run nor in the published MANIFEST, so the
-            bundle would not carry it.
+            bundle would not carry it; or a ``required`` artifact was not found.
+        ValueError: a trainer's card belongs to another booster (features or ``booster_sha256``).
     """
     src = {"play_level": Path(models_dir), "decision_models": Path(decision_dir)}
     out = Path(out_dir)
@@ -122,13 +171,19 @@ def stage_bundle(
                 trainer_card = f.with_suffix(".json")
                 if trainer_card.is_file():
                     # a card left over from an earlier run must not ship beside a new booster
-                    card_feats = json.loads(trainer_card.read_text(encoding="utf-8")).get(
-                        "features"
-                    )
+                    card_json = json.loads(trainer_card.read_text(encoding="utf-8"))
+                    card_feats = card_json.get("features")
                     if card_feats and entry["features"] and card_feats != entry["features"]:
                         raise ValueError(
                             f"{trainer_card.name} lists features {card_feats}, but {name} was fit on "
                             f"{entry['features']}: a stale card from another run"
+                        )
+                    card_sha = card_json.get("booster_sha256") or ""
+                    if card_sha != entry["sha256"]:
+                        raise ValueError(
+                            f"{trainer_card.name} records booster sha256 {card_sha[:12] or 'none'}, but "
+                            f"{name} is {entry['sha256'][:12]}: a stale card from another run (retrain, "
+                            "or delete the card to ship one derived from the booster)"
                         )
                     shutil.copyfile(trainer_card, card)
                 else:
@@ -143,6 +198,11 @@ def stage_bundle(
             else:
                 staged.append(dst)
             assets[name] = entry
+    unbuilt = [n for n in required if n in missing]
+    if unbuilt:  # a selected stage that wrote nothing must not ship the old entry as if it had
+        raise FileNotFoundError(
+            f"the stages that ran produced no {unbuilt} under {models_dir} or {decision_dir}"
+        )
     if not staged:  # e.g. artifacts unpacked one level too deep: nothing to publish is an error
         raise FileNotFoundError(f"no model found under {models_dir} or {decision_dir}")
     absent = [n for n in missing if n not in assets]
@@ -242,8 +302,9 @@ def publish_bundle(
 
 def main(args) -> int:
     """``nfl_model_publish bundle``: stage the bundle, then (``--publish`` / ``--dry-run``) upload it."""
+    required = stage_artifacts(args.stages.split()) if args.stages is not None else ()
     prior = fetch_manifest(args.tag, args.repo) if (args.publish or args.dry_run) else None
-    files, missing = stage_bundle(args.models, args.decision_out, args.stage_dir, prior)
+    files, missing = stage_bundle(args.models, args.decision_out, args.stage_dir, prior, required)
     for name in missing:
         print(f"  missing {name} (not trained in this run; its MANIFEST entry, if any, is kept)")
     print(f"bundle: {len(files)} file(s) staged in {args.stage_dir}")

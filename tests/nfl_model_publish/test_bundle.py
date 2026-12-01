@@ -18,13 +18,18 @@ def sources(tmp_path):
     play.mkdir()
     decision.mkdir()
     shutil.copyfile(SDV_MODELS / "wp_naive.ubj", play / "wp_naive.ubj")
-    (play / "wp_naive.json").write_text('{"model_type": "wp_naive"}', encoding="utf-8")
+    (play / "wp_naive.json").write_text(_card(play / "wp_naive.ubj"), encoding="utf-8")
     for name in ("fg_model.ubj", "two_pt_model.ubj", "punt_data.parquet"):
         shutil.copyfile(SDV_MODELS / name, decision / name)
     return play, decision, tmp_path / "stage"
 
 
 STAGED = {"wp_naive.ubj", "fg_model.ubj", "two_pt_model.ubj", "punt_data.parquet"}
+
+
+def _card(booster: Path) -> str:
+    """A trainer card for ``booster``: it records the booster's sha256, as every trainer's does."""
+    return json.dumps({"model_type": booster.stem, "booster_sha256": sha256(booster)[7:]})
 
 
 def _published():
@@ -98,9 +103,7 @@ def test_stage_writes_models_cards_and_a_manifest_read_from_the_files(sources):
     assert fg["card"] == "fg_model.card.json" and fg["n_features"] == len(fg["features"]) > 0
     assert "card" not in m["assets"]["punt_data.parquet"]
     # the trainer's card ships as is; a decision model's is derived and says so
-    assert (stage / "wp_naive.card.json").read_text(
-        encoding="utf-8"
-    ) == '{"model_type": "wp_naive"}'
+    assert (stage / "wp_naive.card.json").read_text(encoding="utf-8") == _card(play / "wp_naive.ubj")
     derived = json.loads((stage / "fg_model.card.json").read_text(encoding="utf-8"))
     assert (
         "derived from the booster" in derived["card_source"]
@@ -208,3 +211,66 @@ def test_the_pipeline_unpacks_stage_artifacts_where_the_bundle_reads_them():
     assert down["with"]["path"] == root == "nfl-data"
     publish = next(s for s in jobs["publish"]["steps"] if "nfl_model_publish bundle" in s.get("run", ""))
     assert publish["working-directory"] == "nfl-data/python"
+
+
+def test_stage_selectors_resolve_as_the_pipeline_matrix_matches_them():
+    got = bundle.stage_artifacts(["01", "fg", "nfl_model_11_punt"])
+    assert got == ["ep_model.ubj", "fg_model.ubj", "punt_data.parquet"]
+    assert bundle.stage_artifacts([]) == [n for ns in bundle.bundle_models().values() for n in ns]
+    with pytest.raises(ValueError, match="nope"):
+        bundle.stage_artifacts(["01", "nope"])
+
+
+def test_a_selected_stage_without_its_artifact_fails(sources):
+    """ep_model.ubj is in the published MANIFEST, so without the requirement its old entry is kept."""
+    play, decision, stage = sources
+    bundle.stage_bundle(play, decision, stage, _published(), required=["fg_model.ubj"])
+    with pytest.raises(FileNotFoundError, match="ep_model.ubj"):
+        bundle.stage_bundle(play, decision, stage, _published(), required=bundle.stage_artifacts(["01", "fg"]))
+
+
+def test_a_card_written_for_another_booster_is_refused(sources):
+    play, decision, stage = sources
+    card = play / "wp_naive.json"
+    card.write_text(json.dumps({"booster_sha256": sha256(play / "wp_naive.ubj")[7:]}), encoding="utf-8")
+    bundle.stage_bundle(play, decision, stage, _published())  # its own booster's card ships
+    for stale in ({"booster_sha256": "0" * 64}, {"model_type": "wp_naive"}, {"booster_sha256": None}):
+        card.write_text(json.dumps(stale), encoding="utf-8")  # another booster's, or none recorded
+        with pytest.raises(ValueError, match="stale card"):
+            bundle.stage_bundle(play, decision, stage, _published())
+
+
+def test_the_bundle_command_requires_the_stages_it_is_given(sources):
+    """--stages reaches stage_bundle: ep (stage 01) is not in this run, fg is; omitted, nothing is required."""
+    from nfl_model_publish.cli import main
+
+    play, decision, stage = sources
+    argv = ["bundle", "--models", str(play), "--decision-out", str(decision), "--stage-dir", str(stage)]
+    with pytest.raises(FileNotFoundError, match=r"produced no \['ep_model.ubj'\]"):
+        main([*argv, "--stages", "01 fg"])
+    with pytest.raises(FileNotFoundError, match="produced no .*ep_model.ubj"):
+        main([*argv, "--stages", " "])  # blank = every stage, as the pipeline's selector reads it
+    with pytest.raises(FileNotFoundError, match="not in this run"):  # omitted: only the bundle-wide check
+        main(argv)
+
+
+def test_a_trainer_card_records_the_booster_it_was_saved_beside(tmp_path):
+    import xgboost as xgb
+    from model_training.decision_models.trainer import _save
+
+    bst = xgb.Booster()
+    bst.load_model(str(SDV_MODELS / "fg_model.ubj"))
+    out = tmp_path / "fg_model.ubj"
+    _save(bst, out, "fg", bst.feature_names, {"objective": "binary:logistic"}, 10, [2020], "test")
+    card = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+    assert card["booster_sha256"] == sha256(out)[7:]
+
+
+def test_the_publish_job_requires_the_selected_stages():
+    import yaml
+
+    wf = Path(__file__).parents[2] / ".github" / "workflows" / "nfl_model_pipeline.yml"
+    steps = yaml.safe_load(wf.read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
+    publish = next(s for s in steps if "nfl_model_publish bundle" in s.get("run", ""))
+    assert publish["env"]["STAGES"] == "${{ inputs.stages }}"
+    assert '--stages "${STAGES}"' in publish["run"]

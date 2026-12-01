@@ -189,6 +189,12 @@ def build_parser() -> argparse.ArgumentParser:
     bu.add_argument("--models", default="models", help="play_level output (<model>.ubj + <model>.json).")
     bu.add_argument("--decision-out", default="out", help="decision_models output directory.")
     bu.add_argument("--stage-dir", default="build/nfl_model_artifacts", help="Where the bundle is staged.")
+    bu.add_argument(
+        "--stages",
+        default=None,
+        help='The stages that ran (pipeline selectors, space-separated; "" = all): each must have '
+        "written its artifact. Omitted: none required.",
+    )
     bu.add_argument("--tag", default="nfl_model_artifacts", help="GitHub release tag.")
     bu.add_argument("--publish", action="store_true", help="Upload the changed files (MANIFEST.json last).")
     _add_repo_dry(bu)

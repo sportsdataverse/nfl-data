@@ -53,7 +53,8 @@ def _save(model: Booster, output_path, model_type, features, hyperparams, n_rows
     """Save the booster and its card (``<model>.json``, the play_level card format) when a path is given.
 
     The ``nfl_model_artifacts`` bundle ships the card as ``<model>.card.json``; without one it has to
-    derive a thin card from the booster.
+    derive a thin card from the booster. The booster is saved first, so the card records its sha256
+    (``booster_sha256``), which the bundle checks against the file it ships.
     """
     if output_path is None:
         return

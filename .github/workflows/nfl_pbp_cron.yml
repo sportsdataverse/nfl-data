@@ -169,10 +169,11 @@ jobs:
         working-directory: nfl-data/python
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
-        # model_pbp_<season> and the training frame nfl_pbp_train_<season>, each as parquet + rds +
-        # csv.gz, only the files whose sha256 moved, parquet last; then the season's manifest row.
+        # model_pbp_<season> as parquet + rds + csv.gz, only the files whose sha256 moved, parquet
+        # last; then the season's manifest row. The training frame publishes in the LAST step, so a
+        # failure there cannot skip the summaries / curves / defense vs position below.
         run: |
-          uv run --no-sync python -m nfl_model_publish seasons \
+          uv run --no-sync python -m nfl_model_publish seasons --datasets model_pbp \
             --parquet-dir out/model_pbp --work out/seasons --publish \
             --repo sportsdataverse/sportsdataverse-data
           uv run --no-sync python -m nfl_model_publish pbp-manifest \
@@ -229,3 +230,15 @@ jobs:
             --pbp-dir out/model_pbp \
             --out out/nfl_defense_vs_position \
             --publish
+
+      # ── 15. Training frame (nfl_pbp_train_<season>, parquet + rds + csv.gz) ──
+      # Last, so a failure here marks the run red without costing the steps above.
+      - name: Publish the training frame
+        if: ${{ !cancelled() && steps.model_pbp.outcome == 'success' }}
+        working-directory: nfl-data/python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python -m nfl_model_publish seasons --datasets pbp_train \
+            --parquet-dir out/model_pbp --work out/seasons --publish \
+            --repo sportsdataverse/sportsdataverse-data

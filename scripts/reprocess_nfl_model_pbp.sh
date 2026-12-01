@@ -42,6 +42,10 @@ exec > >(tee -a "$LOG") 2>&1
 ts() { date -u '+%F %T'; }
 fail() { echo "[$(ts)Z] FAIL: $*"; echo "EXIT=1"; exit 1; }
 py() { (cd python && "$PY" -m "$@"); }
+# same rows, columns and values (a rebuild of unchanged data differs only in its build-time stamp)
+same_data() {
+  [ -f "$2" ] && "$PY" -c 'import sys, polars as pl; sys.exit(0 if pl.read_parquet(sys.argv[1]).equals(pl.read_parquet(sys.argv[2])) else 1)' "$1" "$2"
+}
 REPO=sportsdataverse/sportsdataverse-data
 CUR=$(date -u +%Y); [ "$((10#$(date -u +%m)))" -lt 3 ] && CUR=$((CUR - 1))
 
@@ -82,10 +86,13 @@ for Y in $LIST; do
     d=nfl/$(basename "$(dirname "$f")" | sed 's/^nfl_//'); mkdir -p "$d"; cp "$f" "$d/"
   done
   # the repo carries the parquets only (rds / csv.gz ship on the release); a season with no
-  # game yet has a model_pbp but no training frame
+  # game yet has a model_pbp but no training frame. Unchanged data keeps the committed blob
+  # (its stamp may be older; the release manifest is the authority), so FORCE=1 adds no git weight.
   for f in "$W"/seasons/*/*_"$Y".parquet; do
     [ -f "$f" ] || continue
-    d=nfl/$(basename "$(dirname "$f")"); { mkdir -p "$d" && cp "$f" "$d/"; } || fail "$Y: copying $f"
+    d=nfl/$(basename "$(dirname "$f")")
+    same_data "$f" "$d/$(basename "$f")" && continue
+    { mkdir -p "$d" && cp "$f" "$d/"; } || fail "$Y: copying $f"
   done
   git add -- nfl/*/*_"$Y".parquet ':!nfl/espn' 9>&-
   if git diff --cached --quiet 9>&-; then

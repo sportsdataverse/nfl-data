@@ -148,8 +148,10 @@ def build_season(parquet: Path, work: Path, datasets=tuple(STEMS)) -> dict[str, 
                 df,
                 work / ds,
                 f"{STEMS[ds]}_{season}",
+                # no generated_at_utc: without a wall-clock stamp the frame's bytes move only with its
+                # data, so an unchanged rebuild sha-skips on the release and leaves git alone
                 metadata={
-                    **meta,
+                    **{k: v for k, v in meta.items() if k != "generated_at_utc"},
                     "dataset": "nfl_pbp_train",
                     "training_frame_rev": str(_frame_rev()),
                 },

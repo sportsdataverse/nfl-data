@@ -42,9 +42,10 @@ exec > >(tee -a "$LOG") 2>&1
 ts() { date -u '+%F %T'; }
 fail() { echo "[$(ts)Z] FAIL: $*"; echo "EXIT=1"; exit 1; }
 py() { (cd python && "$PY" -m "$@"); }
-# same rows, columns and values (a rebuild of unchanged data differs only in its build-time stamp)
+# same schema (dtypes included: `equals` alone treats Int64 / Int32 / Float64 as equal), rows and
+# values; a rebuild of unchanged data differs only in its build-time stamp
 same_data() {
-  [ -f "$2" ] && "$PY" -c 'import sys, polars as pl; sys.exit(0 if pl.read_parquet(sys.argv[1]).equals(pl.read_parquet(sys.argv[2])) else 1)' "$1" "$2"
+  [ -f "$2" ] && "$PY" -c 'import sys, polars as pl; a, b = (pl.read_parquet(p) for p in sys.argv[1:3]); sys.exit(0 if a.schema == b.schema and a.equals(b) else 1)' "$1" "$2"
 }
 REPO=sportsdataverse/sportsdataverse-data
 CUR=$(date -u +%Y); [ "$((10#$(date -u +%m)))" -lt 3 ] && CUR=$((CUR - 1))

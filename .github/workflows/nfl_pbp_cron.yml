@@ -166,6 +166,7 @@ jobs:
       # the nfl-data repo has been granted explicit permission — set up
       # SDV_GH_TOKEN in repository secrets for reliable operation.
       - name: Publish model_pbp to sportsdataverse-data
+        id: publish_model_pbp
         working-directory: nfl-data/python
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
@@ -234,7 +235,8 @@ jobs:
       # ── 15. Training frame (nfl_pbp_train_<season>, parquet + rds + csv.gz) ──
       # Last, so a failure here marks the run red without costing the steps above.
       - name: Publish the training frame
-        if: ${{ !cancelled() && steps.model_pbp.outcome == 'success' }}
+        # only beside a model_pbp that published: never a new frame next to yesterday's pbp
+        if: ${{ !cancelled() && steps.publish_model_pbp.outcome == 'success' }}
         working-directory: nfl-data/python
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}

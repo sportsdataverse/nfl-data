@@ -211,7 +211,7 @@ def compute_winner(df: pl.DataFrame) -> pl.DataFrame:
     ).select(["game_id", "winner"])
 
     # Join winner back onto play-level frame
-    df = df.join(game_results, on="game_id", how="left")
+    df = df.join(game_results, on="game_id", how="left", maintain_order="left")
 
     # wp_label: 1.0 if posteam won, 0.0 if posteam lost, null if tie
     df = df.with_columns(

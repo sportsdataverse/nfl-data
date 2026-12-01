@@ -20,10 +20,10 @@ def test_every_builder_returns_the_same_set_on_the_frame():
     for build in (L.build_ep_training_set, L.build_cp_training_set, L.build_xyac_training_set):
         assert_frame_equal(build(raw), build(frame))
     for variant in ("spread", "naive"):
-        # the WP builder's own joins do not keep row order, so compare the rows as a set
+        # row for row: the WP builder's joins keep their input order (maintain_order="left")
         a, b = (L.build_wp_training_set(d, variant=variant) for d in (raw, frame))
         assert a.height > 0
-        assert_frame_equal(a.sort(a.columns), b.sort(b.columns))
+        assert_frame_equal(a, b)
 
 
 def test_frame_keeps_ingest_rows_and_adds_labels_and_mutations():

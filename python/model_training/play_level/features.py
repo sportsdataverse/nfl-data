@@ -170,7 +170,7 @@ def _add_receive_2h_ko(df: pl.DataFrame) -> pl.DataFrame:
         .group_by("game_id")
         .agg(pl.col("defteam").first().alias("first_defteam"))
     )
-    df = df.join(first_defteam, on="game_id", how="left")
+    df = df.join(first_defteam, on="game_id", how="left", maintain_order="left")
     df = df.with_columns(
         pl.when((pl.col("qtr") <= 2) & (pl.col("posteam") == pl.col("first_defteam")))
         .then(pl.lit(1.0))

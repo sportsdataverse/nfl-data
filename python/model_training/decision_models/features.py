@@ -303,7 +303,7 @@ def prepare_wp_data(df: pl.DataFrame) -> pl.DataFrame:
         .group_by("game_id")
         .agg(pl.col("defteam").first().alias("_first_defteam"))
     )
-    out = out.join(first_defteam, on="game_id", how="left")
+    out = out.join(first_defteam, on="game_id", how="left", maintain_order="left")
     out = out.with_columns(
         pl.when((pl.col("qtr") <= 2) & (pl.col("home_team") == pl.col("_first_defteam")))
         .then(pl.lit(1))

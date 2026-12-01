@@ -29,7 +29,9 @@ run died while replacing MANIFEST.json itself (``--clobber`` deletes the old ass
 no MANIFEST and every model must be staged: download the tag's ``<model>.ubj`` (into ``--models`` for
 play_level, ``--decision-out`` for decision models, with ``punt_data.parquet``) and each
 ``<model>.card.json`` beside it renamed ``<model>.json`` (leave out a card with no ``booster_sha256``:
-the bundle derived it, and derives it again), then publish.
+the bundle derived it, and derives it again), then publish. A card refused as stale there was left
+behind when the run died between its booster's upload and its own: take that one from the failed
+run's artifacts.
 
     python -m nfl_model_publish bundle --models models --decision-out out --dry-run
 """

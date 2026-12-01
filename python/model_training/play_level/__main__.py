@@ -87,6 +87,9 @@ def _train_xyac_model(seasons: list[int], args: argparse.Namespace) -> Path:
                          label="label", seasons=seasons, n_rows=xyac_df.height,
                          hyperparams=XYAC_HYPERPARAMS, source=args.source)
     except Exception as exc:  # noqa: BLE001
+        # never leave an earlier run's card beside the new booster (the bundle refuses it): without
+        # one, the bundle derives a card from the booster
+        xyac_path.with_suffix(".json").unlink(missing_ok=True)
         print(f"[train] (xYAC model card skipped: {exc})")
     print(f"[train] xYAC model saved → {xyac_path}")
     return xyac_path

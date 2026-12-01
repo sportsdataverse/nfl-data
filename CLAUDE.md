@@ -85,6 +85,17 @@ two_pt/fg/punt_data also stay in sdv-py's package bundle `sportsdataverse/nfl/mo
 framework: `docs/models/parity.md`. Retrains run from `.github/workflows/nfl_model_pipeline.yml` (annual 1 March cron + dispatch; publishing is an explicit opt-in input, off by default). "#14" = the era-aware 1999–2025 retrain
 (`721fa97`, merged 2026-06-24).
 
+The publish job passes its `stages` selection to `bundle --stages` (empty = all): a selected stage
+with no artifact fails the publish. Every trainer's card records `booster_sha256`, and the bundle
+refuses a card whose hash (or feature list) is not the booster's. **Recovering a bundle publish that
+died part way:** models upload before MANIFEST.json, so a run that stopped after uploading model `X`
+leaves the tag with the new `X` and the old MANIFEST entry, and every later publish that does not
+stage `X` is refused by the drift check ("MANIFEST entries kept from the last publish no longer
+match"). Publish again with `X` staged -- the same file, from the failed run's `nfl-model-*` workflow
+artifact (kept 30 days), via `bundle --models ... --decision-out ... --publish`, or a pipeline
+dispatch whose `stages` include `X`'s stage -- so its entry is read from the file and MANIFEST.json
+lands last. Do not delete `X` from the tag; a kept entry whose asset is gone is refused too.
+
 | model | artifact(s) | release tag | training data (seasons/source) | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|
 | EP (18-feat, 7-class softprob) | `ep_model.ubj` + card `.json` | `nfl_model_artifacts` (also bundled in sdv-py) | 1999–2025 nflfastR-parity PBP, 1,195,636 plays, era0..4 one-hot | `python/model_training/play_level/` | parity r≥0.98 vs nflfastR `ep` (r 0.996) + LOSO calibration | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |

@@ -2,12 +2,13 @@
 
 Matches the cfbfastR rb_eval model-card pattern: a JSON sidecar written next to
 each ``.ubj`` capturing the training contract (features, label, seasons, row
-count, hyperparameters, data source, train date) plus an optional metrics
+count, hyperparameters, data source, train date, the booster's sha256) plus an optional metrics
 snapshot. Lets a consumer audit what a shipped model was trained on without
 loading it.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -41,6 +42,10 @@ def write_model_card(
         metrics: Optional metrics snapshot (e.g. LOSO calibration error, Brier).
         extra: Optional extra keys merged into the card.
 
+    Write it after saving the booster: the card records that file's sha256 (``booster_sha256``,
+    null when there is no file yet), which the ``nfl_model_artifacts`` bundle checks, so a card
+    left over from another run never ships beside a new booster.
+
     Returns:
         Path to the written ``.json`` card.
     """
@@ -63,6 +68,11 @@ def write_model_card(
         "hyperparameters": dict(hyperparams),
         "source": source,
         "trained_date": date.today().isoformat(),
+        "booster_sha256": (
+            hashlib.sha256(Path(model_path).read_bytes()).hexdigest()
+            if Path(model_path).is_file()
+            else None
+        ),
     }
     if metrics:
         card["metrics"] = metrics

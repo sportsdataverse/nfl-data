@@ -45,7 +45,8 @@ bash scripts/espn_nfl_data.sh -s 2002 -e 2026                                # b
 ## Conventions
 
 - **Python `>=3.11`**, uv-packaged (PEP 621 `[project]` + PEP 735 `[dependency-groups]`); CI runs
-  Python 3.12. polars `>=1.0,<2.0`, xgboost `>=2.0`. No `setup.py`.
+  Python 3.12. polars `>=1.17` (the first with `join(maintain_order=)`, which the trainers use; the
+  lock resolves 2.0), xgboost `>=2.0`. No `setup.py`.
 - **sdv-py pin:** `sportsdataverse>=0.0.65` in `pyproject.toml`, BUT both cron workflows then
   `uv pip install "sportsdataverse @ git+...sportsdataverse-py.git@main"` because the producer
   surface (`calculate_xyac`, `build_nfl_rosters`, `build_nfl_players`, etc.) landed on sdv-py `main`

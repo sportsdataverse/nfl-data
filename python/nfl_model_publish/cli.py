@@ -12,7 +12,7 @@ Usage::
 
     python -m nfl_model_publish artifacts \\
         --models <dir> \\
-        [--tag nfl_model_artifacts] \\
+        --tag <a release other than nfl_model_artifacts> \\
         [--repo sportsdataverse/sportsdataverse-data] \\
         [--dry-run]
 
@@ -134,7 +134,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     a = sub.add_parser(
-        "artifacts", help="Upload NFL model artifacts (.ubj + cards) to a release."
+        "artifacts",
+        help="Upload .ubj + cards to a release OTHER than nfl_model_artifacts (models publish with `bundle`).",
     )
     a.add_argument(
         "--models", required=True, help="Directory containing *.ubj model files."
@@ -311,7 +312,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     t7 = sub.add_parser(
         "decision_models-artifacts",
-        help="Route the self-trained decision_models NFL model suite to releases + bundle.",
+        help="Train (--train) the decision_models suite, report digests and copy two_pt / fg / punt to "
+        "--bundle-dir for sdv-py; uploads nothing (publish with `bundle`).",
     )
     t7.add_argument(
         "--out-dir",
@@ -358,8 +360,9 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "artifacts":
         if args.tag == "nfl_model_artifacts":  # its uploads would not be in the bundle's MANIFEST.json
-            print("artifacts: models publish to nfl_model_artifacts with `nfl_model_publish bundle`")
-            return 2
+            print("artifacts: models publish to nfl_model_artifacts with `nfl_model_publish bundle`; "
+                  "pass --tag for any other release")
+            return 1
         res = upload_artifacts(args.models, args.tag, args.repo, dry_run=args.dry_run)
         _print_result(res, args.repo, args.dry_run)
     elif args.cmd == "pbp":

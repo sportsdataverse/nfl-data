@@ -49,13 +49,14 @@ artifacts documented here serve as the parity oracles.
 
 ## Publish
 
+Every model publishes to the one `nfl_model_artifacts` bundle (MANIFEST.json + `<model>.ubj` +
+`<model>.card.json`); `nfl_4th_down_models` is frozen until sdv-py's loaders read the bundle. From
+`python/`:
+
 ```sh
-gh release upload nfl_model_artifacts  xpass_model.ubj \
-  --repo sportsdataverse/sportsdataverse-data --clobber
-gh release upload nfl_4th_down_models  fd_model.ubj wp_model.ubj \
-  --repo sportsdataverse/sportsdataverse-data --clobber
-# two_pt_model.ubj / fg_model_grid.parquet / punt_data.parquet are committed to
-# sdv-py under sportsdataverse/nfl/models/ (shipped in the wheel).
+python -m nfl_model_publish bundle --models models --decision-out out --dry-run   # then --publish
+# two_pt_model.ubj / fg_model.ubj / punt_data.parquet are also committed to sdv-py under
+# sportsdataverse/nfl/models/ (shipped in the wheel): decision_models-artifacts --bundle-dir copies them.
 ```
 
 ## Parity (validated in sdv-py)

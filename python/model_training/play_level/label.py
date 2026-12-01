@@ -260,6 +260,12 @@ def _add_ep_sample_weights(df: pl.DataFrame) -> pl.DataFrame:
     return df.drop(["_dsd", "_absdiff", "_dsd_w", "_sd_w", "_total_w"])
 
 
+#: Revision of :func:`build_training_frame`, stamped into every published ``nfl_pbp_train`` parquet.
+#: Bump it with any change to the labels or ``make_model_mutations``: neither moves sdv-py's version
+#: nor ``SCHEMA_REV``, so without it a republished frame would carry the old stamp.
+TRAINING_FRAME_REV = 1
+
+
 def build_training_frame(df: pl.DataFrame) -> pl.DataFrame:
     """The play-level training frame: ingested PBP with both labels and ``make_model_mutations()``.
 
@@ -272,8 +278,10 @@ def build_training_frame(df: pl.DataFrame) -> pl.DataFrame:
     and EP maps the roof nflfastR's way (``nflfastr_roof=True``; the frame carries the default
     mapping WP / CP / xYAC train on).
 
-    Rows keep the ingest order: ``compute_winner`` is a join, which polars 2 does not promise to
-    keep in order.
+    Rows keep the ingest order (``compute_winner`` joins with ``maintain_order="left"``; the ``_row``
+    sort guards it). The frame also carries every ingest column, model outputs and outcomes included
+    (``ep``, ``wp``, ``cp``, ``epa``, ``result``, final scores): they are not features, and the model
+    outputs are in-sample for any season the shipped models were fit on.
 
     Args:
         df: Ingested PBP (nflverse dtypes), one or more seasons.

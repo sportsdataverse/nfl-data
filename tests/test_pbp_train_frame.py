@@ -44,3 +44,22 @@ def test_frame_keeps_ingest_rows_and_adds_labels_and_mutations():
     # make_model_mutations recomputes `home` (null off a possession); every other column is the ingest's
     same = [c for c in raw.columns if c != "home"]
     assert frame.select(same).equals(raw.select(same))
+
+
+def test_frame_labels_are_right_on_each_row():
+    """The builders recompute every label, so equality of their outputs says nothing about the frame's own
+    label columns -- the ones nfl_pbp_train publishes. Check them row by row, and against real results."""
+    raw = _raw()
+    frame = L.build_training_frame(raw)
+    # aligned row for row with labels computed straight off the ingest (a row shift would fail here)
+    assert frame["next_score_class"].equals(L.compute_next_score_half(raw)["next_score_class"])
+    assert frame["wp_label"].equals(L.compute_winner(raw)["wp_label"])
+    # 2024 week 1: KC beat BAL 27-20; week 18: CIN won 19-17 at PIT
+    won = frame.filter(pl.col("posteam").is_not_null()).group_by("game_id", "posteam").agg(pl.col("wp_label").unique())
+    got = {(r["game_id"], r["posteam"]): r["wp_label"] for r in won.iter_rows(named=True)}
+    assert got == {
+        ("2024_01_BAL_KC", "KC"): [1.0],
+        ("2024_01_BAL_KC", "BAL"): [0.0],
+        ("2024_18_CIN_PIT", "CIN"): [1.0],
+        ("2024_18_CIN_PIT", "PIT"): [0.0],
+    }

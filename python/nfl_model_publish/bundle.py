@@ -121,6 +121,15 @@ def stage_bundle(
                 entry |= booster_entry(dst) | {"card": card.name}
                 trainer_card = f.with_suffix(".json")
                 if trainer_card.is_file():
+                    # a card left over from an earlier run must not ship beside a new booster
+                    card_feats = json.loads(trainer_card.read_text(encoding="utf-8")).get(
+                        "features"
+                    )
+                    if card_feats and entry["features"] and card_feats != entry["features"]:
+                        raise ValueError(
+                            f"{trainer_card.name} lists features {card_feats}, but {name} was fit on "
+                            f"{entry['features']}: a stale card from another run"
+                        )
                     shutil.copyfile(trainer_card, card)
                 else:
                     card.write_text(

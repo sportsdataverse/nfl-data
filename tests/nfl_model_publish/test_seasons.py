@@ -48,6 +48,9 @@ def test_training_frame_carries_the_build_stamp(built):
     meta = pl.read_parquet_metadata(out["pbp_train"][-1])
     assert meta["processing_version"] == pl.read_parquet_metadata(src)["processing_version"]
     assert meta["dataset"] == "nfl_pbp_train"
+    from model_training.play_level.label import TRAINING_FRAME_REV
+
+    assert meta["training_frame_rev"] == str(TRAINING_FRAME_REV)
     assert {"wp_label", "next_score_class", "era4"} <= set(
         pl.read_parquet_schema(out["pbp_train"][-1])
     )

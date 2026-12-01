@@ -149,3 +149,10 @@ def test_an_unchanged_bundle_still_repairs_a_missing_stamp(sources):
     calls.clear()
     bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: {**current, "timestamp.json": "x"})
     assert calls == []  # complete and unchanged: nothing at all
+
+
+def test_a_card_from_another_run_is_refused(sources):
+    play, decision, stage = sources
+    (play / "wp_naive.json").write_text('{"features": ["not", "these"]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="stale card"):
+        bundle.stage_bundle(play, decision, stage, _published())

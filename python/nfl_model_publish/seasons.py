@@ -7,7 +7,11 @@ Two datasets per season, the CFB twin's layout (``cfbfastR-cfb-data`` ``cfb_mode
 * ``nfl_pbp_train_{Y}`` -- the play-level training frame
   (:func:`model_training.play_level.label.build_training_frame` over the season in nflverse
   dtypes, the ``--source sdv`` ingest), so any EP / WP / CP / xYAC fit can be reproduced or
-  audited season by season.
+  audited season by season. It keeps every ingest column: the model outputs (``ep``, ``wp``,
+  ``cp``, ``epa``, ...) and outcomes (``result``, final scores) are NOT features, and the model
+  outputs are in-sample for the seasons the shipped models were fit on. Its parquet carries
+  ``training_frame_rev`` (``label.TRAINING_FRAME_REV``); a label / mutation change bumps it and
+  needs ``FORCE=1`` on the reprocess, since the season stamp does not move.
 
 Nested cells become compact JSON strings, so the three formats share one schema; the rds is
 written natively (``sportsdataverse._rds.write_rds``, no R). Every file is byte-deterministic (both
@@ -61,6 +65,12 @@ def json_cells(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _frame_rev() -> int:
+    from model_training.play_level.label import TRAINING_FRAME_REV
+
+    return TRAINING_FRAME_REV
+
+
 def training_frame(model_pbp: pl.DataFrame) -> pl.DataFrame:
     """``nfl_pbp_train`` for one season: the play-level training frame over the season's model PBP."""
     from model_training.play_level.ingest import to_nflverse_dtypes, validate_pbp
@@ -89,7 +99,7 @@ def write_formats(
     """Write ``{name}.rds``, ``{name}.csv.gz`` and ``{name}.parquet`` (in that order, parquet last).
 
     ``source`` is a parquet already holding exactly ``df``: it is copied, not rewritten, so the
-    bytes stage 03 publishes and the repo commits stay the builder's own.
+    bytes this publishes and the repo commits stay the builder's own.
     """
     from sportsdataverse._rds import write_rds
 
@@ -138,7 +148,11 @@ def build_season(parquet: Path, work: Path, datasets=tuple(STEMS)) -> dict[str, 
                 df,
                 work / ds,
                 f"{STEMS[ds]}_{season}",
-                metadata={**meta, "dataset": "nfl_pbp_train"},
+                metadata={
+                    **meta,
+                    "dataset": "nfl_pbp_train",
+                    "training_frame_rev": str(_frame_rev()),
+                },
             )
     return out
 

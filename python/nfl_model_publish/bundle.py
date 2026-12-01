@@ -88,17 +88,25 @@ def stage_bundle(
 
     ``prior`` is the published MANIFEST (or ``None``): entries for assets this run did not stage
     are kept as they are, and ``generated`` / ``model_version`` move only when an asset entry did,
-    so an unchanged bundle stages a byte-identical MANIFEST. Returns ``(files to upload, MANIFEST
-    last; artifacts not found)``.
+    so an unchanged bundle stages a byte-identical MANIFEST. A prior entry for a model no longer
+    in ``models/manifest.yaml`` is dropped. Returns ``(files to upload, MANIFEST last; artifacts
+    not found)``.
+
+    Raises:
+        FileNotFoundError: a model is neither in this run nor in the published MANIFEST, so the
+            bundle would not carry it.
     """
     src = {"play_level": Path(models_dir), "decision_models": Path(decision_dir)}
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     prior = prior or {}
-    assets = dict(prior.get("assets", {}))
+    models = bundle_models()
+    names_all = [n for ns in models.values() for n in ns]
+    keep = {*names_all, *(f"{Path(n).stem}.card.json" for n in names_all if n.endswith(".ubj"))}
+    assets = {k: v for k, v in prior.get("assets", {}).items() if k in keep}
     staged: list[Path] = []
     missing: list[str] = []
-    for suite, names in bundle_models().items():
+    for suite, names in models.items():
         for name in names:
             f = src[suite] / name
             if not f.is_file():
@@ -125,6 +133,11 @@ def stage_bundle(
             else:
                 staged.append(dst)
             assets[name] = entry
+    absent = [n for n in missing if n not in assets]
+    if absent:
+        raise FileNotFoundError(
+            f"not in this run and not in the published MANIFEST, so the bundle would lack them: {absent}"
+        )
     manifest = {**_BASE, **{k: prior[k] for k in ("generated", "model_version") if k in prior}}
     if assets != prior.get("assets") or "generated" not in manifest:
         today = date.today().isoformat()

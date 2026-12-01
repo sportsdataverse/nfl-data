@@ -81,9 +81,11 @@ for Y in $LIST; do
     [ -f "$f" ] || continue
     d=nfl/$(basename "$(dirname "$f")" | sed 's/^nfl_//'); mkdir -p "$d"; cp "$f" "$d/"
   done
-  # the repo carries the parquets only (rds / csv.gz ship on the release)
-  for d in model_pbp pbp_train; do
-    mkdir -p "nfl/$d"; cp "$W"/seasons/"$d"/*_"$Y".parquet "nfl/$d/" || fail "$Y: no $d parquet"
+  # the repo carries the parquets only (rds / csv.gz ship on the release); a season with no
+  # game yet has a model_pbp but no training frame
+  for f in "$W"/seasons/*/*_"$Y".parquet; do
+    [ -f "$f" ] || continue
+    d=nfl/$(basename "$(dirname "$f")"); mkdir -p "$d"; cp "$f" "$d/"
   done
   git add -- nfl/*/*_"$Y".parquet ':!nfl/espn' 9>&-
   if git diff --cached --quiet 9>&-; then

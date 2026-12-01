@@ -68,16 +68,30 @@ def _missing(files, name):
     return {k: v for k, v in _remote(files).items() if k != name}
 
 
-def test_plan_skips_a_current_set_and_reuploads_parquet_with_any_change(built):
+def test_plan_compares_every_file_and_sends_the_parquet_last(built):
     _, out = built
     files = out["pbp_train"]
     rds, csv, pq = files
     assert seasons.plan(files, _remote(files)) == []
-    # rds / csv bytes move on every write: with the parquet current and every file up, skip them
-    assert seasons.plan(files, _remote(files, stale={rds.name})) == []
-    assert seasons.plan(files, _missing(files, rds.name)) == [rds, pq]  # parquet last
-    assert seasons.plan(files, _remote(files, stale={rds.name, pq.name})) == [rds, pq]
+    # a stale sibling behind a current parquet (another writer of the tag) still goes, parquet after
+    assert seasons.plan(files, _remote(files, stale={rds.name})) == [rds, pq]
+    assert seasons.plan(files, _missing(files, csv.name)) == [csv, pq]
+    assert seasons.plan(files, _remote(files, stale={pq.name})) == [pq]
     assert seasons.plan(files, {}) == [rds, csv, pq]
+
+
+def test_every_format_is_byte_stable_across_writes(built, tmp_path):
+    src, out = built
+    again = seasons.build_season(src, tmp_path / "again")
+    for ds, paths in out.items():
+        assert [seasons.sha256(p) for p in paths] == [seasons.sha256(p) for p in again[ds]], ds
+
+
+def test_training_frame_keeps_model_pbp_id_dtypes(built):
+    src, out = built
+    a, b = pl.read_parquet_schema(src), pl.read_parquet_schema(out["pbp_train"][-1])
+    assert b["play_id"] == a["play_id"] == pl.Int64
+    assert b["down"] == pl.Float64  # a feature keeps the dtype the fit sees
 
 
 def test_publish_uploads_only_changes_parquet_last_then_stamps(built):

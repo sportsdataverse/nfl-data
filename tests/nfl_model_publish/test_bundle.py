@@ -24,6 +24,15 @@ def sources(tmp_path):
     return play, decision, tmp_path / "stage"
 
 
+STAGED = {"wp_naive.ubj", "fg_model.ubj", "two_pt_model.ubj", "punt_data.parquet"}
+
+
+def _published():
+    """A published MANIFEST covering every model this test run does not train."""
+    names = [n for ns in bundle.bundle_models().values() for n in ns if n not in STAGED]
+    return {"assets": {n: {"sha256": "p", "bytes": 1} for n in names}}
+
+
 def test_every_manifest_model_is_in_the_bundle():
     names = [a for arts in bundle.bundle_models().values() for a in arts]
     for want in (
@@ -44,7 +53,7 @@ def test_every_manifest_model_is_in_the_bundle():
 
 def test_stage_writes_models_cards_and_a_manifest_read_from_the_files(sources):
     play, decision, stage = sources
-    staged, missing = bundle.stage_bundle(play, decision, stage)
+    staged, missing = bundle.stage_bundle(play, decision, stage, _published())
     names = [f.name for f in staged]
     assert names[-1] == "MANIFEST.json"
     assert {
@@ -82,22 +91,30 @@ def test_stage_writes_models_cards_and_a_manifest_read_from_the_files(sources):
 
 def test_restaging_an_unchanged_bundle_keeps_the_manifest_bytes(sources):
     play, decision, stage = sources
-    bundle.stage_bundle(play, decision, stage)
+    bundle.stage_bundle(play, decision, stage, _published())
     prior = json.loads((stage / "MANIFEST.json").read_text(encoding="utf-8"))
     prior |= {"generated": "2000-01-01", "model_version": "2000.01.01"}
     bundle.stage_bundle(play, decision, stage, prior)
     again = json.loads((stage / "MANIFEST.json").read_text(encoding="utf-8"))
     assert again["generated"] == "2000-01-01"
-    # an asset kept from the prior manifest (not staged this run) survives
+    # an asset kept from the prior manifest (not staged this run) survives; a dropped model does not
     prior["assets"]["ep_model.ubj"] = {"sha256": "x", "bytes": 1}
+    prior["assets"]["retired_model.ubj"] = {"sha256": "y", "bytes": 2}
     bundle.stage_bundle(play, decision, stage, prior)
     m = json.loads((stage / "MANIFEST.json").read_text(encoding="utf-8"))
     assert m["assets"]["ep_model.ubj"] == {"sha256": "x", "bytes": 1}
+    assert "retired_model.ubj" not in m["assets"]
+
+
+def test_a_model_in_neither_the_run_nor_the_published_manifest_fails(sources):
+    play, decision, stage = sources
+    with pytest.raises(FileNotFoundError, match="ep_model.ubj"):
+        bundle.stage_bundle(play, decision, stage)
 
 
 def test_publish_uploads_only_what_moved_manifest_last(sources):
     play, decision, stage = sources
-    staged, _ = bundle.stage_bundle(play, decision, stage)
+    staged, _ = bundle.stage_bundle(play, decision, stage, _published())
     remote = {f.name: sha256(f) for f in staged if f.name != "fg_model.ubj"}
     remote["MANIFEST.json"] = "sha256:old"
     calls = []
@@ -109,7 +126,7 @@ def test_publish_uploads_only_what_moved_manifest_last(sources):
 
 def test_publish_dry_run_and_missing_release(sources):
     play, decision, stage = sources
-    staged, _ = bundle.stage_bundle(play, decision, stage)
+    staged, _ = bundle.stage_bundle(play, decision, stage, _published())
 
     def boom(_args):
         raise AssertionError("dry run must not call gh")

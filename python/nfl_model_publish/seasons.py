@@ -10,10 +10,10 @@ Two datasets per season, the CFB twin's layout (``cfbfastR-cfb-data`` ``cfb_mode
   audited season by season.
 
 Nested cells become compact JSON strings, so the three formats share one schema; the rds is
-written natively (``sportsdataverse._rds.write_rds``, no R). Only what changed uploads: one
-release listing gives every asset's sha256, a dataset whose parquet matches and whose files are
-all on the tag is skipped whole (rds / csv.gz bytes move every write), and the parquet goes LAST,
-so a matching parquet means the whole set before it landed. The repo commits only the parquets
+written natively (``sportsdataverse._rds.write_rds``, no R). Every file is byte-deterministic (both
+gzips carry ``mtime=0``), so only what changed uploads: one release listing gives every asset's
+sha256, a file whose sha256 matches is skipped, and the parquet goes LAST -- re-sent whenever a
+sibling moves -- so a matching parquet means the whole set before it landed. The repo commits only the parquets
 (``nfl/model_pbp/``, ``nfl/pbp_train/``); ``scripts/reprocess_nfl_model_pbp.sh`` copies them in.
 
     python -m nfl_model_publish seasons --parquet-dir out/model_pbp --work out/seasons --dry-run
@@ -68,7 +68,14 @@ def training_frame(model_pbp: pl.DataFrame) -> pl.DataFrame:
 
     df = to_nflverse_dtypes(model_pbp)
     validate_pbp(df)
-    return build_training_frame(df)
+    # the fit sees nflverse dtypes, but a published join key keeps model_pbp's: play_id and every
+    # *_id stay Int64, so (game_id, play_id) joins the two datasets without a cast
+    ids = [
+        c
+        for c, t in model_pbp.schema.items()
+        if (c == "play_id" or c.endswith("_id")) and t.is_integer()
+    ]
+    return build_training_frame(df).with_columns(pl.col(c).cast(model_pbp.schema[c]) for c in ids)
 
 
 def write_formats(
@@ -88,7 +95,12 @@ def write_formats(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     rds, csv, pq = (out_dir / f"{name}{ext}" for ext in (".rds", ".csv.gz", ".parquet"))
-    write_rds(df, rds, cls=RDS_CLASS)
+    # write_rds's own gzip stamps the write time; gzip it here with mtime=0 so the bytes are stable
+    raw = rds.with_suffix(".rds.raw")
+    write_rds(df, raw, cls=RDS_CLASS, compress=False)
+    with open(raw, "rb") as src, gzip.GzipFile(rds, "wb", mtime=0) as dst:
+        shutil.copyfileobj(src, dst)
+    raw.unlink()
     with gzip.GzipFile(csv, "wb", mtime=0) as fh:
         df.write_csv(fh)
     if source is not None:
@@ -137,11 +149,16 @@ def build_season(parquet: Path, work: Path, datasets=tuple(STEMS)) -> dict[str, 
 def gh_retry(args: list[str]) -> str:
     """Run ``gh``; retry a transient failure with backoff, raise anything else at once."""
     for attempt in range(1, GH_ATTEMPTS + 1):
-        p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=GH_TIMEOUT_S)
-        if p.returncode == 0:
-            return p.stdout
-        if attempt == GH_ATTEMPTS or not _TRANSIENT.search(p.stderr or ""):
-            raise subprocess.CalledProcessError(p.returncode, ["gh", *args], p.stdout, p.stderr)
+        try:
+            p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=GH_TIMEOUT_S)
+        except subprocess.TimeoutExpired:  # a hung upload is worth one more try
+            if attempt == GH_ATTEMPTS:
+                raise
+        else:
+            if p.returncode == 0:
+                return p.stdout
+            if attempt == GH_ATTEMPTS or not _TRANSIENT.search(p.stderr or ""):
+                raise subprocess.CalledProcessError(p.returncode, ["gh", *args], p.stdout, p.stderr)
         time.sleep(GH_BACKOFF_S * attempt)
     raise AssertionError("unreachable")
 
@@ -170,11 +187,14 @@ def sha256(path: Path) -> str:
 
 
 def plan(files: list[Path], remote: dict[str, str]) -> list[Path]:
-    """The files of ONE dataset-season that must upload (parquet last); ``[]`` when all are current."""
-    pq = files[-1]
-    if remote.get(pq.name) == sha256(pq) and all(f.name in remote for f in files):
-        return []
-    return [f for f in files if f is pq or remote.get(f.name) != sha256(f)]
+    """The files of ONE dataset-season that must upload, parquet last; ``[]`` when all are current.
+
+    Every file is compared on its own, so another writer of the tag (stage 03's ``pbp``) cannot leave
+    a stale rds / csv.gz behind a matching parquet; the parquet is re-sent whenever a sibling moves.
+    """
+    *siblings, pq = files
+    todo = [f for f in siblings if remote.get(f.name) != sha256(f)]
+    return [*todo, pq] if todo or remote.get(pq.name) != sha256(pq) else []
 
 
 def publish(
@@ -236,12 +256,12 @@ def main(args) -> int:
         print(f"seasons: no model_pbp_*.parquet under {args.parquet_dir}")
         return 1
     for pq in parquets:
-        built = build_season(pq, Path(args.work), tuple(args.datasets))
-        rows = {
-            ds: pl.scan_parquet(paths[-1]).select(pl.len()).collect().item()
-            for ds, paths in built.items()
-        }
-        print(f"{pq.stem}: {rows}")
-        if args.publish or args.dry_run:
-            publish(list(built.values()), tag=args.tag, repo=args.repo, dry_run=args.dry_run)
+        # one dataset at a time: model_pbp is up before the training frame is even built, so a
+        # training-frame failure never holds back the play-by-play
+        for ds in args.datasets:
+            for name, paths in build_season(pq, Path(args.work), (ds,)).items():
+                rows = pl.scan_parquet(paths[-1]).select(pl.len()).collect().item()
+                print(f"{pq.stem} {name}: {rows:,} rows")
+                if args.publish or args.dry_run:
+                    publish([paths], tag=args.tag, repo=args.repo, dry_run=args.dry_run)
     return 0

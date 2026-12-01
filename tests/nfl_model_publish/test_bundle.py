@@ -33,6 +33,25 @@ def _published():
     return {"assets": {n: {"sha256": "p", "bytes": 1} for n in names}}
 
 
+def _tag(staged, *, stale=()):
+    """The release's digests: the published (kept) assets as they are, plus ``staged`` files."""
+    remote = {n: "sha256:p" for n in _published()["assets"]}
+    remote |= {f.name: ("sha256:old" if f.name in stale else sha256(f)) for f in staged}
+    return remote
+
+
+@pytest.fixture()
+def full_sources(tmp_path):
+    """Every bundle model present, as real boosters: sdv-py's where it ships one, else its two_pt booster."""
+    play, decision = tmp_path / "models", tmp_path / "out"
+    for suite, d in (("play_level", play), ("decision_models", decision)):
+        d.mkdir()
+        for name in bundle.bundle_models()[suite]:
+            src = SDV_MODELS / name
+            shutil.copyfile(src if src.is_file() else SDV_MODELS / "two_pt_model.ubj", d / name)
+    return play, decision, tmp_path / "stage"
+
+
 def test_every_manifest_model_is_in_the_bundle():
     names = [a for arts in bundle.bundle_models().values() for a in arts]
     for want in (
@@ -115,18 +134,33 @@ def test_a_model_in_neither_the_run_nor_the_published_manifest_fails(sources):
 def test_publish_uploads_only_what_moved_manifest_last(sources):
     play, decision, stage = sources
     staged, _ = bundle.stage_bundle(play, decision, stage, _published())
-    remote = {f.name: sha256(f) for f in staged if f.name != "fg_model.ubj"}
-    remote["MANIFEST.json"] = "sha256:old"
     calls = []
+    remote = _tag([f for f in staged if f.name != "fg_model.ubj"], stale={"MANIFEST.json"})
     moved = bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: remote)
     assert moved == ["fg_model.ubj", "MANIFEST.json"]
     uploads = [Path(c[3]).name for c in calls if c[:2] == ["release", "upload"]]
     assert uploads[:2] == ["fg_model.ubj", "MANIFEST.json"]
 
 
-def test_publish_dry_run_and_missing_release(sources):
+def test_a_kept_entry_that_no_longer_matches_the_tag_is_refused(sources):
     play, decision, stage = sources
     staged, _ = bundle.stage_bundle(play, decision, stage, _published())
+    remote = _tag(staged) | {"ep_model.ubj": "sha256:replaced-by-another-writer"}
+    with pytest.raises(RuntimeError, match="ep_model.ubj"):
+        bundle.publish_bundle(staged, dry_run=True, run=None, digests=lambda t, r: remote)
+
+
+def test_a_run_with_no_model_is_refused(tmp_path):
+    (tmp_path / "m").mkdir()
+    (tmp_path / "o").mkdir()
+    with pytest.raises(FileNotFoundError, match="no model found"):
+        bundle.stage_bundle(tmp_path / "m", tmp_path / "o", tmp_path / "stage", _published())
+
+
+def test_publish_dry_run_and_missing_release(full_sources):
+    play, decision, stage = full_sources
+    staged, missing = bundle.stage_bundle(play, decision, stage)
+    assert missing == []
 
     def boom(_args):
         raise AssertionError("dry run must not call gh")
@@ -142,12 +176,12 @@ def test_publish_dry_run_and_missing_release(sources):
 def test_an_unchanged_bundle_still_repairs_a_missing_stamp(sources):
     play, decision, stage = sources
     staged, _ = bundle.stage_bundle(play, decision, stage, _published())
-    current = {f.name: sha256(f) for f in staged}
     calls = []
-    assert bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: current) == []
+    assert bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: _tag(staged)) == []
     assert any(Path(c[3]).name.startswith("timestamp.") for c in calls)  # stamp only, no data
     calls.clear()
-    bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: {**current, "timestamp.json": "x"})
+    stamped = _tag(staged) | {"timestamp.json": "x"}
+    bundle.publish_bundle(staged, run=calls.append, digests=lambda t, r: stamped)
     assert calls == []  # complete and unchanged: nothing at all
 
 
@@ -156,3 +190,21 @@ def test_a_card_from_another_run_is_refused(sources):
     (play / "wp_naive.json").write_text('{"features": ["not", "these"]}', encoding="utf-8")
     with pytest.raises(ValueError, match="stale card"):
         bundle.stage_bundle(play, decision, stage, _published())
+
+
+def test_the_pipeline_unpacks_stage_artifacts_where_the_bundle_reads_them():
+    """upload-artifact roots an artifact at the paths' common ancestor; download must unpack it there,
+    or `bundle --models models --decision-out out` (run from nfl-data/python) finds no model."""
+    import os
+
+    import yaml
+
+    wf = Path(__file__).parents[2] / ".github" / "workflows" / "nfl_model_pipeline.yml"
+    jobs = yaml.safe_load(wf.read_text(encoding="utf-8"))["jobs"]
+    up = next(s for s in jobs["stage"]["steps"] if "upload-artifact" in s.get("uses", ""))
+    down = next(s for s in jobs["publish"]["steps"] if "download-artifact" in s.get("uses", ""))
+    paths = [p.split("*")[0].rstrip("/") for p in up["with"]["path"].split()]
+    root = os.path.commonpath(paths).replace("\\", "/")
+    assert down["with"]["path"] == root == "nfl-data"
+    publish = next(s for s in jobs["publish"]["steps"] if "nfl_model_publish bundle" in s.get("run", ""))
+    assert publish["working-directory"] == "nfl-data/python"

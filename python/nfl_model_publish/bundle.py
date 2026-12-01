@@ -143,6 +143,8 @@ def stage_bundle(
             else:
                 staged.append(dst)
             assets[name] = entry
+    if not staged:  # e.g. artifacts unpacked one level too deep: nothing to publish is an error
+        raise FileNotFoundError(f"no model found under {models_dir} or {decision_dir}")
     absent = [n for n in missing if n not in assets]
     if absent:
         raise FileNotFoundError(
@@ -211,6 +213,17 @@ def publish_bundle(
                 ]
             )
         remote = {}
+    # an entry carried from the published MANIFEST must still describe the file on the tag (another
+    # writer may have replaced it); otherwise the MANIFEST would advertise a hash the tag does not hold
+    staged = {f.name for f in files}
+    kept = json.loads(files[-1].read_text(encoding="utf-8"))["assets"]
+    drift = [
+        n for n, e in kept.items() if n not in staged and remote.get(n) != "sha256:" + e["sha256"]
+    ]
+    if drift:
+        raise RuntimeError(
+            f"MANIFEST entries kept from the last publish no longer match {tag}: {drift}"
+        )
     todo = [f for f in files if remote.get(f.name) != sha256(f)]
     for f in files:
         verb = ("would upload" if dry_run else "upload") if f in todo else "skip   "

@@ -357,6 +357,9 @@ def _print_result(res: dict, repo: str, dry_run: bool) -> None:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "artifacts":
+        if args.tag == "nfl_model_artifacts":  # its uploads would not be in the bundle's MANIFEST.json
+            print("artifacts: models publish to nfl_model_artifacts with `nfl_model_publish bundle`")
+            return 2
         res = upload_artifacts(args.models, args.tag, args.repo, dry_run=args.dry_run)
         _print_result(res, args.repo, args.dry_run)
     elif args.cmd == "pbp":

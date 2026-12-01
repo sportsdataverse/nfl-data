@@ -218,12 +218,15 @@ jobs:
         working-directory: nfl-data
         run: uv sync --frozen
 
+      # Each stage artifact is rooted at nfl-data/ (the least common ancestor of python/models,
+      # python/out and models/ledger.jsonl), so it unpacks into nfl-data, not nfl-data/python:
+      # downloaded into python/ the models landed in python/python/ and the bundle found none.
       - name: Download stage artifacts
         uses: actions/download-artifact@v6
         with:
           pattern: nfl-model-*
           merge-multiple: true
-          path: nfl-data/python
+          path: nfl-data
 
       # ONE tag for every NFL model: the nfl_model_artifacts bundle (MANIFEST.json + <model>.ubj +
       # <model>.card.json; punt: punt_data.parquet, no card), only the files whose sha256 moved,

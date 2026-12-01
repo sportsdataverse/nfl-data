@@ -85,7 +85,7 @@ for Y in $LIST; do
   # game yet has a model_pbp but no training frame
   for f in "$W"/seasons/*/*_"$Y".parquet; do
     [ -f "$f" ] || continue
-    d=nfl/$(basename "$(dirname "$f")"); mkdir -p "$d"; cp "$f" "$d/"
+    d=nfl/$(basename "$(dirname "$f")"); { mkdir -p "$d" && cp "$f" "$d/"; } || fail "$Y: copying $f"
   done
   git add -- nfl/*/*_"$Y".parquet ':!nfl/espn' 9>&-
   if git diff --cached --quiet 9>&-; then

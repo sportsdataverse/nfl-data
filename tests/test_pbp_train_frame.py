@@ -63,3 +63,24 @@ def test_frame_labels_are_right_on_each_row():
         ("2024_18_CIN_PIT", "CIN"): [1.0],
         ("2024_18_CIN_PIT", "PIT"): [0.0],
     }
+
+
+def test_next_score_class_matches_how_each_real_drive_ended():
+    """An oracle the labeller does not use: the drive summary (``fixed_drive_result`` and the drive's
+    last play id). Every play of a drive the possession team finished with a touchdown, up to the
+    extra point that ends the drive, must carry Touchdown; through a made field goal, Field_Goal."""
+    from model_training.play_level.constants import EP_CLASS_ORDER
+
+    frame = L.build_training_frame(_raw()).filter(pl.col("posteam").is_not_null())
+    td, fg = EP_CLASS_ORDER.index("Touchdown"), EP_CLASS_ORDER.index("Field_Goal")
+    on_td_drive = (pl.col("fixed_drive_result") == "Touchdown") & (pl.col("play_id") < pl.col("drive_play_id_ended"))
+    on_fg_drive = (pl.col("fixed_drive_result") == "Field goal") & (pl.col("play_id") <= pl.col("drive_play_id_ended"))
+    tds, fgs = frame.filter(on_td_drive), frame.filter(on_fg_drive)
+    # KC 27-20 BAL: 3 + 2 TD drives, 2 + 2 field goals; CIN 19-17 at PIT: 1 + 2 TDs, 4 + 1 field goals
+    assert tds.select("game_id", "fixed_drive").n_unique() == 8 and tds.height > 80
+    assert fgs.select("game_id", "fixed_drive").n_unique() == 9
+    assert tds["next_score_class"].unique().to_list() == [td]
+    assert fgs["next_score_class"].unique().to_list() == [fg]
+    # 2024_01_BAL_KC opened with Derrick Henry's 5-yard TD run for BAL (play 391)
+    henry = frame.filter(pl.col("game_id") == "2024_01_BAL_KC", pl.col("play_id") == 391)
+    assert henry["posteam"].item() == "BAL" and henry["next_score_class"].item() == td

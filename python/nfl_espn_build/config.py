@@ -93,7 +93,13 @@ from importlib import metadata
 #:     Re-locked to sdv-py main 604fcff052 (#1382): on the Shield path (nfl_model_pbp) a postseason overtime
 #:     holds three timeouts a pair of periods and the count never goes negative; no espn_nfl_* column moves.
 #:     Same rev: the new sha moves the stamp.
-SCHEMA_REV = 14
+#: 15: the lock moves to sdv-py main ebb2538070 (0.2.0). On a non-play row, nfl_model_pbp's home_wp /
+#:     vegas_home_wp / wpa / vegas_wpa and *_wp_post take their team from the row wp is filled from (#1450,
+#:     nflfastR #606): measured against 604fcff0, 2025 moves wpa on 158 rows, home_wp on 100, *_wp_post on 58,
+#:     and no column outside the wp / wpa family. The shape moves too: 1999-2025 (604fcff0) lack
+#:     kickoff_short_of_landing_zone / kickoff_landing_zone_touchback / kickoff_end_zone_touchback, which the
+#:     2026 builds since #1443 carry. Every 14 final must rebuild, espn_nfl_* included (one rev covers both).
+SCHEMA_REV = 15
 
 
 @functools.lru_cache(maxsize=1)

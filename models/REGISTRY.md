@@ -16,8 +16,9 @@ unchanged. "Retrain" = the annual `nfl_model_pipeline.yml` suite (cron
 
 Every model below publishes to ONE tag, the `nfl_model_artifacts` bundle (`python -m nfl_model_publish
 bundle`, the format of `cfb_model_artifacts`): `MANIFEST.json` + `<model>.ubj` + `<model>.card.json` (punt: `punt_data.parquet`, no card).
-`nfl_4th_down_models` (fd, wp) is frozen as it is until sdv-py's loaders read the bundle; fg, two_pt
-and punt also stay in sdv-py's own package bundle.
+`nfl_4th_down_models` (fd, wp) is frozen as it is, for sdv-py versions released before they read the bundle
+(sdv-py reads fd and wp from `nfl_model_artifacts` since the R1/R2 refit); fg, two_pt and punt also stay in sdv-py's
+own package bundle.
 
 Trained by `python -m model_training.play_level train` on the nflverse-parity
 `model_pbp` corpus (1999–2025, era-aware). Artifacts last refreshed 2026-06
@@ -81,8 +82,8 @@ gates in `decision_models/validate.py`, measured values in parity.md.
 | model | artifact(s) | release tag | training data | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|
 | Expected Pass | `xpass_model.ubj` | `nfl_model_artifacts` | model_pbp 1999–2025, era-aware | `model_training/decision_models` | P(pass) corr **0.9895** (validate threshold 0.99, informational — era-aware divergence) | 2026-06 | annual (Mar 1) |
-| Fourth-Down Yards | `fd_model.ubj` | `nfl_model_artifacts` (frozen copy on `nfl_4th_down_models`) | model_pbp 1999–2025, era-aware | `model_training/decision_models` | mean-gain corr **0.9856** (informational, era-aware) | 2026-06 | annual (Mar 1) |
-| nfl4th Decision WP | `wp_model.ubj` | `nfl_model_artifacts` (frozen copy on `nfl_4th_down_models`) | nfl4th `cal_data.rds` 2001–2020 (reproduction, unchanged; window lags the main models) | `model_training/decision_models` | P(win) corr **0.9947**; a missing `cal_data.rds` FAILS the stage / `train-all` (rc 1) — `--allow-skip` / `--allow-missing-cal-data` records `status: SKIPPED` + reason in `models/ledger.jsonl` and report.md instead | 2026-06 | annual (Mar 1) |
+| Fourth-Down Yards | `fd_model.ubj` (sha256 `a14f3e1e…`) | `nfl_model_artifacts` (the previous fit, `74020522…`, stays frozen on `nfl_4th_down_models`) | nflverse pbp 1999–2021 + 2024–2025 (2022–2023 held out), 167,257 rows, era-aware | `decision_models/refit_gate.py run` (registration R1, `models/fourth_down/PREREG_fd_wp_refit_r1.md`) | **non-inferiority vs the previous booster** on 2022–2023 (511 games): Brier diff +0.000142, 97.5% upper **0.000187** < 0.0005; cal_err diff upper **0.00272** < 0.005 (`fd_wp_refit_r1.gate.json`; the previous booster was trained on those seasons). Mean-gain corr vs the nfl4th oracle stays informational | 2026-12-03 (R1) | annual (Mar 1) + dispatch; a refit ships only through a new registration |
+| nfl4th Decision WP | `wp_model.ubj` (sha256 `912dacb9…`) | `nfl_model_artifacts` (the previous `cal_data` fit, `56444fc0…`, stays frozen on `nfl_4th_down_models`) | nflverse pbp 1999–2021 + 2024–2025 in `cal_data`'s shape (regular season, a down, its six play types; `refit_gate.wp_rows`), 936,740 rows. The previous fit read `cal_data.rds`, whose rows span 1999–2019, not 2001–2020 | `decision_models/refit_gate.py run` (R1), then `wp-r2` (R2, `PREREG_wp_refit_r2.md`) | R1 on 2022–2023 (541 games) **did not pass**: Brier upper 0.000985 > 0.0005. Owner decision: R2 on the 179 frozen 2026 regular-season games, which neither booster saw: Brier diff **−0.00107**, upper **−0.00014** < 0.0005; cal_err upper **0.0037** < 0.005: **pass** (`wp_refit_r2.gate.json`). `train-all` still fits the `cal_data` recipe (`--allow-missing-cal-data`); its output is not this artifact | 2026-12-03 (R1 fit, R2 gate) | as fd; the R1 recipe is not yet the `train-all` default |
 
 ## Also bundled in sdv-py
 

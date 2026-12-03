@@ -2,10 +2,11 @@
 
 Provenance + reproduction for the NFL model artifacts that power
 sportsdataverse-py's `xpass` enrichment and its nfl4th fourth-down decision
-surface (`sportsdataverse/nfl/nfl_fourth_down.py`). These are **faithful ports
-of the published nflverse models** — not retrained here.
+surface (`sportsdataverse/nfl/nfl_fourth_down.py`). The table below is the
+**original conversion** of the published nflverse models, kept as the parity
+oracles. The live artifacts are retrained here (see "Live artifacts").
 
-## Artifacts
+## Artifacts (the original conversion, now the parity oracles)
 
 | Artifact | Source object | Algorithm | sdv-py tier | Published to |
 |---|---|---|---|---|
@@ -43,15 +44,25 @@ gh release download model_archive --repo nflverse/nfl4th \
   --pattern 'fd_model.ubj' --pattern 'two_pt_model.ubj' --pattern 'wp_model.ubj'
 ```
 
-Since the era-aware retrain (#14), the live published artifacts are the
-Python-native `model_training/decision_models` retrains; the converted
-artifacts documented here serve as the parity oracles.
+## Live artifacts
+
+The converted artifacts above are the parity oracles, not what sdv-py scores with:
+
+- **xpass, two_pt, fg, punt:** the era-aware `model_training/decision_models` retrain (#14, 2026-06-24).
+- **fd_model.ubj:** retrained, not a port. The #14 fit (1999-2025, sha256 `74020522…`) was refit under
+  registration R1 (`models/fourth_down/PREREG_fd_wp_refit_r1.md`, 2026-12-03) on 1999-2021 + 2024-2025 and
+  gated non-inferior to it on 2022-2023 (`fd_wp_refit_r1.gate.json`). The refit (`a14f3e1e…`) is on
+  `nfl_model_artifacts`.
+- **wp_model.ubj:** the `cal_data.rds` fit (rows 1999-2019, `56444fc0…`) was replaced by the R1 refit on
+  nflverse pbp (`912dacb9…`). It did not pass R1 on 2022-2023; on the owner's decision it was scored once more
+  under R2 (`PREREG_wp_refit_r2.md`) on the 179 completed 2026 regular-season games and passed
+  (`wp_refit_r2.gate.json`).
+- `nfl_4th_down_models` keeps the previous fd and WP, unchanged, for sdv-py versions that read it.
 
 ## Publish
 
 Every model publishes to the one `nfl_model_artifacts` bundle (MANIFEST.json + `<model>.ubj` +
-`<model>.card.json`); `nfl_4th_down_models` is frozen until sdv-py's loaders read the bundle. From
-`python/`:
+`<model>.card.json`); `nfl_4th_down_models` is frozen. From `python/`:
 
 ```sh
 python -m nfl_model_publish bundle --models models --decision-out out --dry-run   # then --publish

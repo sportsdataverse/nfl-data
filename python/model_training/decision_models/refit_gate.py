@@ -12,6 +12,13 @@ registered one (the 27 nflverse pbp files, the two shipped boosters, the pre-reg
 
     python -m model_training.decision_models.refit_gate run --pbp-dir <nflverse pbp dir> \\
         --shipped-fd fd_model.ubj --shipped-wp wp_model.ubj --artifact-dir <dir for the refits>
+
+Registration R2 (``PREREG_wp_refit_r2.md``): ``wp-r2`` scores the R1 WP candidate, as fit, against the shipped
+WP on the frozen 2026 regular-season games (``wp_refit_r2_games.json``), under the same rule and the same
+one-look guards.
+
+    python -m model_training.decision_models.refit_gate wp-r2 --pbp-2026 play_by_play_2026.parquet \\
+        --shipped-wp wp_model.ubj --candidate-wp <the R1 wp_model.ubj>
 """
 
 from __future__ import annotations

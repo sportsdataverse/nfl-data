@@ -30,7 +30,8 @@ PY=.venv/bin/python; OUT=nfl/espn; CACHE=.cache/nfl_espn_final
 command -v flock >/dev/null || flock() { :; }  # no git_pull sweep lock off the droplet
 RAW=${NFL_RAW_DIR:-../nfl-raw}; WORKERS=${ESPN_NFL_WORKERS:-4}
 mkdir -p logs; LOG="logs/reprocess_espn_nfl_$(date -u +%Y%m%d).log"
-export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 PYTHONPATH=python
+# A model sdv-py cannot fetch raises instead of warning and publishing null fourth-down columns under a valid stamp.
+export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 PYTHONPATH=python SDV_PY_MODELS_STRICT=1
 export GIT_CONFIG_PARAMETERS="'gc.auto=0'"
 exec > >(tee -a "$LOG") 2>&1
 ts() { date -u '+%F %T'; }

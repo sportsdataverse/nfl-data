@@ -1,0 +1,65 @@
+{
+  "prereg": "PREREG_wp_refit_r2.md",
+  "status": "complete",
+  "rule": "non-inferiority vs the shipped WP: upper 97.5 pct of mean(Brier_R1 - Brier_A) < 0.0005 and of (cal_err_R1 - cal_err_A) < 0.005; game-clustered bootstrap B=2000, seed 0",
+  "inputs_sha256": {
+    "pbp_2026": "5421e13e5396cceea5cb28b196f4e34d17bfdab53382460f627fc7fd551f6b27",
+    "games": "e5611cf0c73c45c6f394d56bcfb306407dbc3732c8624f744553867ae399d7db",
+    "shipped_wp": "56444fc03114dccd9f01fae791408b8eac6636503614b5310359c1a3ae74da1f",
+    "candidate_wp": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
+    "prereg": "b1f617825bdddc8a4cfb53f4ac60a68c008d0cb1452c3f3cecfcaadb2c4935c8"
+  },
+  "code": {
+    "head": "00ff8326695b82dc3de222a57cf3ec863b4279ba",
+    "decision_models_dirty": false
+  },
+  "started_utc": "2026-12-03T07:27:13.233987+00:00",
+  "run_utc": "2026-12-03T07:27:15.298484+00:00",
+  "n_games_frozen": 179,
+  "n_ties": 1,
+  "missing_games": [],
+  "n_plays": 25566,
+  "n_games": 178,
+  "plays_by_week": {
+    "1": 2247,
+    "2": 2250,
+    "3": 2347,
+    "4": 2366,
+    "5": 2017,
+    "6": 2095,
+    "7": 1953,
+    "8": 2005,
+    "9": 2166,
+    "10": 2007,
+    "11": 1839,
+    "12": 2274
+  },
+  "event_rate": 0.5090745521395603,
+  "arms": {
+    "A": {
+      "sha256": "56444fc03114dccd9f01fae791408b8eac6636503614b5310359c1a3ae74da1f",
+      "brier": 0.1573260782288298,
+      "cal_err": 0.03557263553156539,
+      "logloss": 0.47712336761109875,
+      "mean_p": 0.539290189743042
+    },
+    "R1": {
+      "sha256": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
+      "brier": 0.1562543900334399,
+      "cal_err": 0.03434835328170227,
+      "logloss": 0.4744731754996045,
+      "mean_p": 0.538507878780365
+    }
+  },
+  "paired": {
+    "R1-A": {
+      "brier_diff": -0.001071688195389874,
+      "brier_diff_lo": -0.001995342314188448,
+      "brier_diff_hi": -0.00013973610946841567,
+      "cal_err_diff": -0.0012242822498631165,
+      "cal_err_diff_lo": -0.006006345310942857,
+      "cal_err_diff_hi": 0.0037042964342586795
+    }
+  },
+  "passed": true
+}

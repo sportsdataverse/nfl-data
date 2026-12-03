@@ -1,0 +1,145 @@
+{
+  "prereg": "PREREG_fd_wp_refit_r1.md",
+  "status": "complete",
+  "rule": "per model, non-inferiority vs the shipped booster: upper 97.5 pct of mean(Brier_R1 - Brier_A) < 0.0005 and of (cal_err_R1 - cal_err_A) < 0.005; game-clustered bootstrap B=2000, seed 0",
+  "inputs_sha256": {
+    "pbp_1999": "dcf640fd18e4cdea03dba14c733bbcbd89796f100c509249b6ba5e3cff9e904c",
+    "pbp_2000": "595c3b0eefeb91afd6f08c629669823b31e63c34304c98faed09adf4fbd54706",
+    "pbp_2001": "59744592891e1725c7a273614be24fbd4366d6a56862bfbf52024b35a9510879",
+    "pbp_2002": "7cfad162c45427842240620921ea426da4bd5a32d18a7f3406b7f739a7242914",
+    "pbp_2003": "91359ac9f33fa64e35a2ab6bf78647c4c1114f1cf1d88db1b6cecf54afdd3343",
+    "pbp_2004": "ed20c84ae8eb7910a6a25fa3f355672f1b599f12376d980b134a521c570604ce",
+    "pbp_2005": "dd7ebebadfc5ef6e82f716bb9166af15c1afb3d63de50b23d1467ba1ace61961",
+    "pbp_2006": "362337403148a1c572bf514e6d40e493a74b31141e94982b7f1a95e1b073022f",
+    "pbp_2007": "3d9c577060c5cb444c7325e0002417f9a3906043afc9be7f73e47fc6b5dec93d",
+    "pbp_2008": "52533ee2d92f3cc3cb89b5ef9b091d584f338c16a0527681df5787d296fc917a",
+    "pbp_2009": "85545c8bb5f636f362a15ec0569dcec6194b4ef3527949772140ae3ae4869758",
+    "pbp_2010": "3a1da7777f977004aed57e5411923a8acc4faca2a8ca128e62ccf62d0532362a",
+    "pbp_2011": "16d5d0e11149d584ddb06c335f9fba33c1d64d7e677176ae910c5ae32d6ed962",
+    "pbp_2012": "e6f2018c4bd53e0dae2a685c13ed858a3aa730b190cf0668fed1f04db4a1b33c",
+    "pbp_2013": "6f3a05653e679c57aa08b24389ea1d8bb6a435d8de0651d3d39d9e86125eac49",
+    "pbp_2014": "c328019809a5b28c473c1c2cd7b5822a9cf0eb7d0548f2adfa8c6c5c2abc259f",
+    "pbp_2015": "88e7e4aa8284ce74bcd7dac513ea1f6cfcd37c5dbe70597328ebc5006f7c86b7",
+    "pbp_2016": "38d95978904775106a5687e35595049da688df73b820c7f654631aacc28edf2a",
+    "pbp_2017": "0d7f3508ce655da12672c92341159e058640f80b3d8f0c8b1b649b77e4b520e2",
+    "pbp_2018": "f7094b6b7e823a7fbd77702200a96596ca8ae838764eb43237df2b4f2f3006dc",
+    "pbp_2019": "c336c366cdbc64eed18ada671a8dbe916051ea975f87ca2c454827633ed5353d",
+    "pbp_2020": "05542194fdf3eed4b99d52847bba784bea3bea77448efa3b3acd6b640b5ab554",
+    "pbp_2021": "525f86e44e53ca39d51931816b464e76a3522491e295af957dc397ad458aa4e4",
+    "pbp_2022": "4c5cb1a1659ee858fcef2fbe33f5cbf5de6c9a3e4d2cd9ed89209092ff0b4d63",
+    "pbp_2023": "110cff7521eb00d6c93b9b9fce34676687158b069e917b93943518fd8b0db053",
+    "pbp_2024": "01c6467c21672ef192dcd1cff42604be378dcda4fa7476f3d0f7c0e509775a3f",
+    "pbp_2025": "4137176d4fd558c95a9d857509452ac22c1b3d043a963471aff5fb66c666c7ce",
+    "shipped_fd": "74020522809537e67a01e058215631c00fd4379d0c4e7db51386ccc5eec05f9d",
+    "shipped_wp": "56444fc03114dccd9f01fae791408b8eac6636503614b5310359c1a3ae74da1f",
+    "prereg": "2aa6754dc81c608630af73aa73d80f1e74ee261eadf47f47f34b2320652aee71"
+  },
+  "code": {
+    "head": "49fafaed48598e63cd88bd4443dd44bf9298c6cf",
+    "decision_models_dirty": false
+  },
+  "started_utc": "2026-12-03T04:52:28.967160+00:00",
+  "train_seasons": [
+    1999,
+    2000,
+    2001,
+    2002,
+    2003,
+    2004,
+    2005,
+    2006,
+    2007,
+    2008,
+    2009,
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2024,
+    2025
+  ],
+  "holdout_seasons": [
+    2022,
+    2023
+  ],
+  "models": {
+    "fd": {
+      "n_plays": 14816,
+      "n_games": 511,
+      "below_floor": false,
+      "event_rate": 0.43878239740820735,
+      "n_training_rows": 167257,
+      "arms": {
+        "A": {
+          "sha256": "74020522809537e67a01e058215631c00fd4379d0c4e7db51386ccc5eec05f9d",
+          "brier": 0.2170467111274597,
+          "cal_err": 0.00930750539956805,
+          "logloss": 2.8819282054901123,
+          "mean_p": 0.4430585503578186
+        },
+        "R1": {
+          "sha256": "a14f3e1e71fbed464efa2eb49c3ba1cddaa4591266f14ba956ac903a2c9f0052",
+          "brier": 0.21718852386990972,
+          "cal_err": 0.009226511879049687,
+          "logloss": 2.8938841819763184,
+          "mean_p": 0.4427075684070587
+        }
+      },
+      "paired": {
+        "R1-A": {
+          "brier_diff": 0.00014181274245001667,
+          "brier_diff_lo": 9.501589522441562e-05,
+          "brier_diff_hi": 0.0001868117007207593,
+          "cal_err_diff": -8.099352051836248e-05,
+          "cal_err_diff_lo": -0.002160649125507077,
+          "cal_err_diff_hi": 0.0027215284993159315
+        }
+      },
+      "passed": true
+    },
+    "wp": {
+      "n_plays": 78042,
+      "n_games": 541,
+      "below_floor": false,
+      "event_rate": 0.5567130519463879,
+      "n_training_rows": 936740,
+      "arms": {
+        "A": {
+          "sha256": "56444fc03114dccd9f01fae791408b8eac6636503614b5310359c1a3ae74da1f",
+          "brier": 0.16185489047527024,
+          "cal_err": 0.020765741523794873,
+          "logloss": 0.4876463322148592,
+          "mean_p": 0.5486915111541748
+        },
+        "R1": {
+          "sha256": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
+          "brier": 0.16221221092167887,
+          "cal_err": 0.021592860254734624,
+          "logloss": 0.4884295231040041,
+          "mean_p": 0.5471822023391724
+        }
+      },
+      "paired": {
+        "R1-A": {
+          "brier_diff": 0.00035732044640859737,
+          "brier_diff_lo": -0.00020486903194937941,
+          "brier_diff_hi": 0.0009845032177126587,
+          "cal_err_diff": 0.0008271187309397514,
+          "cal_err_diff_lo": -0.004092282691550673,
+          "cal_err_diff_hi": 0.004970398073528972
+        }
+      },
+      "passed": false
+    }
+  },
+  "run_utc": "2026-12-03T04:52:31.718629+00:00",
+  "passed": false
+}

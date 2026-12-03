@@ -16,8 +16,8 @@ unchanged. "Retrain" = the annual `nfl_model_pipeline.yml` suite (cron
 
 Every model below publishes to ONE tag, the `nfl_model_artifacts` bundle (`python -m nfl_model_publish
 bundle`, the format of `cfb_model_artifacts`): `MANIFEST.json` + `<model>.ubj` + `<model>.card.json` (punt: `punt_data.parquet`, no card).
-`nfl_4th_down_models` (fd, wp) is frozen as it is, for sdv-py versions released before they read the bundle
-(sdv-py reads fd and wp from `nfl_model_artifacts` since the R1/R2 refit); fg, two_pt and punt also stay in sdv-py's
+`nfl_4th_down_models` (fd, wp) is frozen as it is. The R1/R2 refits of fd and wp are on `nfl_model_artifacts`;
+sdv-py still reads the frozen pair until its repoint to the bundle lands. fg, two_pt and punt also stay in sdv-py's
 own package bundle.
 
 Trained by `python -m model_training.play_level train` on the nflverse-parity

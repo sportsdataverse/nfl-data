@@ -57,7 +57,8 @@ The converted artifacts above are the parity oracles, not what sdv-py scores wit
   nflverse pbp (`912dacb9…`). It did not pass R1 on 2022-2023; on the owner's decision it was scored once more
   under R2 (`PREREG_wp_refit_r2.md`) on the 179 completed 2026 regular-season games and passed
   (`wp_refit_r2.gate.json`).
-- `nfl_4th_down_models` keeps the previous fd and WP, unchanged, for sdv-py versions that read it.
+- `nfl_4th_down_models` keeps the previous fd and WP, unchanged. sdv-py reads that pair until its repoint to
+  `nfl_model_artifacts` lands, and older sdv-py versions always will.
 
 ## Publish
 

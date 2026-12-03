@@ -429,3 +429,23 @@ def test_r2_a_missing_frozen_game_does_not_pass(r2, monkeypatch):
     assert G.run_r2(**kwargs) == 3
     rec = json.loads((out_dir / G.GATE_R2).read_text(encoding="utf-8"))
     assert rec["missing_games"] == [games[0]] and rec["passed"] is False
+
+
+def test_run_refuses_an_artifact_dir_that_holds_the_shipped_boosters(synthetic):
+    """A refit saved over a shipped input would be scored against itself under arm A's hash."""
+    kwargs, out_dir, _, _ = synthetic
+    shared = kwargs["shipped_fd"].parent
+    shipped = shared / G.MODEL_FILES["fd"]
+    shipped.write_bytes(kwargs["shipped_fd"].read_bytes())
+    before = shipped.read_bytes()
+    assert G.run(**{**kwargs, "shipped_fd": shipped, "artifact_dir": shared}) == 2
+    assert not (out_dir / G.GATE).exists()
+    assert shipped.read_bytes() == before
+
+
+def test_a_claimed_record_is_never_overwritten(tmp_path):
+    """Two runs that both pass the exists() check: only the first creates the record."""
+    gate = tmp_path / "g.json"
+    assert G._claim(gate, {"run": 1}) is True
+    assert G._claim(gate, {"run": 2}) is False
+    assert json.loads(gate.read_text(encoding="utf-8")) == {"run": 1}

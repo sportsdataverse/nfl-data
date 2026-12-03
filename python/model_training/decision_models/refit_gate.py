@@ -312,6 +312,21 @@ def _write(path: Path, record: dict) -> None:
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
+def _claim(path: Path, record: dict) -> bool:
+    """Create the gate record exclusively (``O_EXCL``): ``False`` when another run already holds it.
+
+    The ``exists()`` check before hashing the inputs is only a fast refusal; two runs that both pass it
+    race here, and exactly one creates the file.
+    """
+    try:
+        with open(path, "x", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(record, indent=2) + "\n")
+    except FileExistsError:
+        print(f"{path} was claimed by another run")
+        return False
+    return True
+
+
 def _score(
     model: str, booster: xgb.Booster, frame: pl.DataFrame
 ) -> Tuple[np.ndarray, np.ndarray, dict]:
@@ -388,19 +403,29 @@ def run(
             sorted(k for k in exp if got.get(k) != exp[k]),
         )
         return 2
+    # a refit is saved into artifact_dir before arm A is loaded: it must not land on a shipped input
+    clash = sorted(
+        m
+        for m, path in shipped.items()
+        if (artifact_dir / MODEL_FILES[m]).resolve() == path.resolve()
+    )
+    if clash:
+        print(
+            f"--artifact-dir would overwrite the shipped booster(s) {clash}: choose another directory"
+        )
+        return 2
     code = _code_commit()
     # claim the one look before reading the holdout: a run that dies part-way leaves this record, and the
     # guard above refuses a second attempt (an interrupted look is still a look)
-    _write(
-        gate,
-        {
-            "prereg": PREREG,
-            "status": "started",
-            "started_utc": datetime.now(timezone.utc).isoformat(),
-            "inputs_sha256": got,
-            "code": code,
-        },
-    )
+    started = {
+        "prereg": PREREG,
+        "status": "started",
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "inputs_sha256": got,
+        "code": code,
+    }
+    if not _claim(gate, started):
+        return 2
 
     _log("look claimed; reading the holdout")
     hold = build_frames(Path(pbp_dir), HOLDOUT_SEASONS)
@@ -529,16 +554,15 @@ def run_r2(pbp_2026: Path, shipped_wp: Path, candidate_wp: Path, out_dir: Path) 
         )
         return 2
     code = _code_commit()
-    _write(
-        gate,
-        {
-            "prereg": PREREG_R2,
-            "status": "started",
-            "started_utc": datetime.now(timezone.utc).isoformat(),
-            "inputs_sha256": got,
-            "code": code,
-        },
-    )
+    started = {
+        "prereg": PREREG_R2,
+        "status": "started",
+        "started_utc": datetime.now(timezone.utc).isoformat(),
+        "inputs_sha256": got,
+        "code": code,
+    }
+    if not _claim(gate, started):
+        return 2
     _log("R2 look claimed; scoring the frozen 2026 games")
 
     games = json.loads((out_dir / GAMES_R2).read_text(encoding="utf-8"))["game_ids"]

@@ -99,7 +99,15 @@ from importlib import metadata
 #:     and no column outside the wp / wpa family. The shape moves too: 1999-2025 (604fcff0) lack
 #:     kickoff_short_of_landing_zone / kickoff_landing_zone_touchback / kickoff_end_zone_touchback, which the
 #:     2026 builds since #1443 carry. Every 14 final must rebuild, espn_nfl_* included (one rev covers both).
-SCHEMA_REV = 15
+#: 16: the lock moves to sdv-py main 09ceb8da45 (0.2.0). nfl_model_pbp's fourth-down pair reads fd_model /
+#:     wp_model from the nfl_model_artifacts release instead of the frozen nfl_4th_down_models tag (#1469,
+#:     #1470): measured against ebb25380, 2025 keeps its 46631 rows and shape and moves go_boost /
+#:     go_wp / wp_succeed / first_down_prob on all 4290 fourth downs (go_boost by 0.43 mean, 3.46 max),
+#:     make_fg_wp / fg_wp / wp_fail / miss_fg_wp on ~4200, punt_wp on 3081, the *_wp_diff trio on
+#:     1709-3584, and fourth_down_recommendation on 279 (go 2008 -> 2122), no column outside that family.
+#:     The rest since ebb25380 (game story, the site.api 403 retry #1476, other leagues) reaches no column
+#:     this repo builds. Every 15 final must rebuild, espn_nfl_* included (one rev covers both).
+SCHEMA_REV = 16
 
 
 @functools.lru_cache(maxsize=1)

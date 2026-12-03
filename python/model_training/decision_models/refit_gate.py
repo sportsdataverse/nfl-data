@@ -129,6 +129,8 @@ def read_season(path: Path) -> pl.DataFrame:
     """One nflverse pbp season, read as sdv-py ``load_nfl_pbp(source="nflverse")`` reads it."""
     try:
         return pl.read_parquet(path)
+    except (KeyboardInterrupt, SystemExit):
+        raise
     except BaseException:  # noqa: BLE001 -- polars' arrow import panics on R vctrs metadata (pyo3 PanicException)
         import pyarrow.parquet as pq
 

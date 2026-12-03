@@ -9,6 +9,8 @@ All functions accept and return polars DataFrames.
 
 from __future__ import annotations
 
+from typing import Sequence
+
 import polars as pl
 
 # Reuse the canonical mutation engine from play_level — DO NOT re-implement.
@@ -100,7 +102,7 @@ def prepare_xpass_data(df: pl.DataFrame) -> pl.DataFrame:
 # ---------------------------------------------------------------------------
 # fd_model (go-for-it gain distribution)
 # ---------------------------------------------------------------------------
-def prepare_fd_data(df: pl.DataFrame) -> pl.DataFrame:
+def prepare_fd_data(df: pl.DataFrame, *, keep: Sequence[str] = ()) -> pl.DataFrame:
     """Build the fd (go-for-it yards-gained) training frame.
 
     Filter (_go_for_it_and_2pt_models.R): ``down in {3,4}``, no kneels,
@@ -112,9 +114,11 @@ def prepare_fd_data(df: pl.DataFrame) -> pl.DataFrame:
 
     Args:
         df: Raw nflverse PBP (already passed through ``make_model_mutations``).
+        keep: Input columns to carry through after ``label`` (e.g. ``("game_id",)`` to
+            cluster a holdout by game). The default output is unchanged.
 
     Returns:
-        Frame with ``FD_FEATURES`` columns + ``label`` (Int32, 0..75).
+        Frame with ``FD_FEATURES`` columns + ``label`` (Int32, 0..75), then ``keep``.
     """
     out = df.filter(
         # nflverse down is Float64; polars 2.0 is_in will not coerce it against an int list
@@ -148,7 +152,7 @@ def prepare_fd_data(df: pl.DataFrame) -> pl.DataFrame:
         | (pl.col("first_down_penalty").fill_null(0) == 1)
     )
     out = out.with_columns((pl.col("_yards_gained") + 10).cast(pl.Int32).alias("label"))
-    return out.select([*FD_FEATURES, "label"])
+    return out.select([*FD_FEATURES, "label", *keep])
 
 
 # ---------------------------------------------------------------------------
@@ -229,7 +233,7 @@ def prepare_fg_data(df: pl.DataFrame) -> pl.DataFrame:
 # ---------------------------------------------------------------------------
 # wp_model (home-perspective win probability — the nfl4th wp_model contract)
 # ---------------------------------------------------------------------------
-def prepare_wp_data(df: pl.DataFrame) -> pl.DataFrame:
+def prepare_wp_data(df: pl.DataFrame, *, keep: Sequence[str] = ()) -> pl.DataFrame:
     """Build the wp (home-perspective win-probability) training frame.
 
     Faithful port of ``nfl4th`` ``R/apply_win_prob.R`` (the recipe that produces
@@ -254,9 +258,10 @@ def prepare_wp_data(df: pl.DataFrame) -> pl.DataFrame:
     Args:
         df: ``cal_data.rds`` rows. Must carry ``Winner``, ``ep``, ``play_type``,
             ``game_id``, ``defteam``, ``home_team``, ``posteam``, ``spread_line``.
+        keep: Input columns to carry through after ``label``. The default output is unchanged.
 
     Returns:
-        Frame with ``WP_FEATURES`` columns + ``label`` (0/1).
+        Frame with ``WP_FEATURES`` columns + ``label`` (0/1), then ``keep``.
     """
     is_home = pl.col("posteam") == pl.col("home_team")
     out = df.filter(
@@ -311,4 +316,4 @@ def prepare_wp_data(df: pl.DataFrame) -> pl.DataFrame:
         .alias("home_receive_2h_ko")
     )
     out = out.with_columns((pl.col("home_team") == pl.col("Winner")).cast(pl.Int32).alias("label"))
-    return out.select([*WP_FEATURES, "label"])
+    return out.select([*WP_FEATURES, "label", *keep])

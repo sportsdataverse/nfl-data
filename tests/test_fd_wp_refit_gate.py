@@ -323,3 +323,109 @@ def test_a_model_below_its_floor_does_not_pass(synthetic, monkeypatch):
     assert rec["models"]["wp"]["below_floor"] is True
     assert rec["models"]["wp"]["passed"] is False
     assert rec["passed"] is False
+
+
+# --- registration R2: the R1 WP candidate on the frozen 2026 games ------------------------------
+
+
+def test_r2_prereg_and_game_list_are_the_committed_files():
+    d = ROOT / "models" / "fourth_down"
+    assert G.text_sha256(d / G.PREREG_R2) == G.PREREG_R2_SHA256
+    assert G.sha256(d / G.GAMES_R2) == G.GAMES_R2_SHA256
+    games = json.loads((d / G.GAMES_R2).read_text(encoding="utf-8"))
+    assert games["n_games"] == len(games["game_ids"]) == len(set(games["game_ids"])) == 179
+    assert all(g.startswith("2026_") for g in games["game_ids"])
+
+
+def test_r2_candidate_is_the_r1_wp_refit():
+    rec = json.loads((ROOT / "models" / "fourth_down" / G.GATE).read_text(encoding="utf-8"))
+    assert rec["models"]["wp"]["arms"]["R1"]["sha256"] == G.R1_WP_SHA256
+    assert rec["models"]["wp"]["arms"]["A"]["sha256"] == G.SHIPPED_SHA256["wp"]
+
+
+@pytest.fixture
+def r2(tmp_path, monkeypatch):
+    out_dir = tmp_path / "models"
+    out_dir.mkdir()
+    frame = _frames([2026], n_games=30)["wp"].with_columns(pl.lit(5).alias("week"))
+    games = frame["game_id"].unique().sort().to_list()
+    (out_dir / G.GAMES_R2).write_text(json.dumps({"game_ids": games}), encoding="utf-8")
+    paths = {}
+    for arm, seed in (("A", 1), ("R1", 2)):
+        train = _frames([2019], n_games=30, seed=seed)["wp"]
+        b = train_wp(train.select([*WP_FEATURES, "label"]), nrounds=2)
+        paths[arm] = tmp_path / f"wp_{arm}.ubj"
+        b.save_model(str(paths[arm]))
+    monkeypatch.setattr(G, "_inputs_r2", lambda *a, **k: G._expected_r2())
+    monkeypatch.setattr(
+        G, "read_season", lambda p: pl.DataFrame({"game_id": games, "result": [3] * len(games)})
+    )
+    monkeypatch.setattr(
+        G,
+        "wp_rows",
+        lambda pbp, keep=(): frame.filter(pl.col("game_id").is_in(pbp["game_id"].to_list())),
+    )
+    kwargs = dict(
+        pbp_2026=tmp_path / "pbp.parquet",
+        shipped_wp=paths["A"],
+        candidate_wp=paths["R1"],
+        out_dir=out_dir,
+    )
+    return kwargs, out_dir, games
+
+
+def test_r2_writes_a_complete_record_once(r2):
+    kwargs, out_dir, games = r2
+    rc = G.run_r2(**kwargs)
+    rec = json.loads((out_dir / G.GATE_R2).read_text(encoding="utf-8"))
+    assert rec["status"] == "complete" and rec["missing_games"] == []
+    assert rec["n_games"] == rec["n_games_frozen"] == len(games)
+    assert rec["passed"] == G.decide(rec["paired"]["R1-A"]) and (rc == 0) == rec["passed"]
+    before = (out_dir / G.GATE_R2).read_bytes()
+    assert G.run_r2(**kwargs) == 2
+    assert (out_dir / G.GATE_R2).read_bytes() == before
+
+
+def test_r2_refuses_unregistered_inputs(tmp_path):
+    out_dir = tmp_path / "models"
+    out_dir.mkdir()
+    for name in (G.GAMES_R2, G.PREREG_R2):
+        (out_dir / name).write_text("x", encoding="utf-8")
+    files = []
+    for name in ("pbp.parquet", "a.ubj", "r.ubj"):
+        (tmp_path / name).write_bytes(b"x")
+        files.append(tmp_path / name)
+    assert G.run_r2(*files, out_dir) == 2
+    assert not (out_dir / G.GATE_R2).exists()
+
+
+def test_r2_claims_the_look_before_scoring(r2, monkeypatch):
+    kwargs, out_dir, _ = r2
+
+    def boom(p):
+        raise RuntimeError("died reading 2026")
+
+    monkeypatch.setattr(G, "read_season", boom)
+    with pytest.raises(RuntimeError):
+        G.run_r2(**kwargs)
+    assert json.loads((out_dir / G.GATE_R2).read_text(encoding="utf-8"))["status"] == "started"
+    assert G.run_r2(**kwargs) == 2
+
+
+def test_r2_identical_arms_pass(r2):
+    """Positive control: a candidate equal to the shipped booster is non-inferior."""
+    kwargs, out_dir, _ = r2
+    assert G.run_r2(**{**kwargs, "candidate_wp": kwargs["shipped_wp"]}) == 0
+
+
+def test_r2_a_missing_frozen_game_does_not_pass(r2, monkeypatch):
+    """Identical arms would pass (the control above); a frozen game absent from the frame must still fail."""
+    kwargs, out_dir, games = r2
+    kwargs = {**kwargs, "candidate_wp": kwargs["shipped_wp"]}
+    real = G.wp_rows
+    monkeypatch.setattr(
+        G, "wp_rows", lambda pbp, keep=(): real(pbp, keep).filter(pl.col("game_id") != games[0])
+    )
+    assert G.run_r2(**kwargs) == 3
+    rec = json.loads((out_dir / G.GATE_R2).read_text(encoding="utf-8"))
+    assert rec["missing_games"] == [games[0]] and rec["passed"] is False

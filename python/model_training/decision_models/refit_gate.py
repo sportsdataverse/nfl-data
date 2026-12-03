@@ -44,6 +44,7 @@ __all__ = [
     "p_first_down",
     "paired",
     "run",
+    "run_r2",
     "wp_rows",
     "wp_source_rows",
 ]
@@ -469,6 +470,120 @@ def run(
     return 0 if passed_all else 3
 
 
+# --- registration R2 (PREREG_wp_refit_r2.md): the R1 WP candidate against the shipped WP on 2026 -------------
+PREREG_R2 = "PREREG_wp_refit_r2.md"
+#: sha256 of PREREG_wp_refit_r2.md as committed (2a04d24b), LF line endings.
+PREREG_R2_SHA256 = "b1f617825bdddc8a4cfb53f4ac60a68c008d0cb1452c3f3cecfcaadb2c4935c8"
+GATE_R2 = "wp_refit_r2.gate.json"
+GAMES_R2 = "wp_refit_r2_games.json"
+GAMES_R2_SHA256 = "e5611cf0c73c45c6f394d56bcfb306407dbc3732c8624f744553867ae399d7db"
+PBP_2026_SHA256 = "5421e13e5396cceea5cb28b196f4e34d17bfdab53382460f627fc7fd551f6b27"
+#: the R1 WP candidate (fd_wp_refit_r1.gate.json models.wp.arms.R1.sha256), scored as fit
+R1_WP_SHA256 = "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c"
+
+
+def _expected_r2() -> Dict[str, str]:
+    return {
+        "pbp_2026": PBP_2026_SHA256,
+        "games": GAMES_R2_SHA256,
+        "shipped_wp": SHIPPED_SHA256["wp"],
+        "candidate_wp": R1_WP_SHA256,
+        "prereg": PREREG_R2_SHA256,
+    }
+
+
+def _inputs_r2(
+    pbp_2026: Path, shipped_wp: Path, candidate_wp: Path, out_dir: Path
+) -> Dict[str, str]:
+    return {
+        "pbp_2026": sha256(pbp_2026),
+        "games": sha256(out_dir / GAMES_R2),
+        "shipped_wp": sha256(shipped_wp),
+        "candidate_wp": sha256(candidate_wp),
+        "prereg": text_sha256(out_dir / PREREG_R2),
+    }
+
+
+def run_r2(pbp_2026: Path, shipped_wp: Path, candidate_wp: Path, out_dir: Path) -> int:
+    """R2's one look: 0 when the R1 WP candidate passes on the frozen 2026 games, 3 when not, 2 when refused."""
+    out_dir = Path(out_dir)
+    gate = out_dir / GATE_R2
+    if gate.exists():
+        print(f"{gate} exists: R2 has run; another look needs a new pre-registration")
+        return 2
+    got, exp = (
+        _inputs_r2(Path(pbp_2026), Path(shipped_wp), Path(candidate_wp), out_dir),
+        _expected_r2(),
+    )
+    if got != exp:
+        print(
+            "inputs differ from the R2 pre-registration:",
+            sorted(k for k in exp if got.get(k) != exp[k]),
+        )
+        return 2
+    code = _code_commit()
+    _write(
+        gate,
+        {
+            "prereg": PREREG_R2,
+            "status": "started",
+            "started_utc": datetime.now(timezone.utc).isoformat(),
+            "inputs_sha256": got,
+            "code": code,
+        },
+    )
+    _log("R2 look claimed; scoring the frozen 2026 games")
+
+    games = json.loads((out_dir / GAMES_R2).read_text(encoding="utf-8"))["game_ids"]
+    pbp = read_season(Path(pbp_2026)).filter(pl.col("game_id").is_in(games))
+    frame = wp_rows(pbp, keep=("game_id", "season", "week"))
+    if frame["label"].null_count():
+        raise ValueError(f"R2 frame has {frame['label'].null_count()} null labels")
+    ties = set(pbp.filter(pl.col("result") == 0)["game_id"].unique().to_list())
+    missing = sorted(set(games) - ties - set(frame["game_id"].unique().to_list()))
+    boosters = {}
+    for arm, path in (("A", shipped_wp), ("R1", candidate_wp)):
+        boosters[arm] = xgb.Booster()
+        boosters[arm].load_model(str(path))
+    p_a, event, stats_a = _score("wp", boosters["A"], frame)
+    p_r, _, stats_r = _score("wp", boosters["R1"], frame)
+    pair = paired(event, p_r, p_a, frame["game_id"].to_numpy())
+    passed = not missing and decide(pair)
+    record = {
+        "prereg": PREREG_R2,
+        "status": "complete",
+        "rule": f"non-inferiority vs the shipped WP: upper {UPPER_PCT} pct of mean(Brier_R1 - Brier_A) < {BRIER_MARGIN} "
+        f"and of (cal_err_R1 - cal_err_A) < {CAL_MARGIN}; game-clustered bootstrap B={N_BOOT}, seed {SEED}",
+        "inputs_sha256": got,
+        "code": code,
+        "started_utc": json.loads(gate.read_text(encoding="utf-8"))["started_utc"],
+        "run_utc": datetime.now(timezone.utc).isoformat(),
+        "n_games_frozen": len(games),
+        "n_ties": len(ties),
+        "missing_games": missing,
+        "n_plays": frame.height,
+        "n_games": int(frame["game_id"].n_unique()),
+        "plays_by_week": {
+            str(k): v for k, v in frame.group_by("week").len().sort("week").iter_rows()
+        },
+        "event_rate": float(event.mean()),
+        "arms": {
+            "A": {"sha256": SHIPPED_SHA256["wp"], **stats_a},
+            "R1": {"sha256": R1_WP_SHA256, **stats_r},
+        },
+        "paired": {"R1-A": pair},
+        "passed": passed,
+    }
+    _write(gate, record)
+    print(
+        json.dumps(
+            {k: record[k] for k in ("n_plays", "n_games", "missing_games", "paired", "passed")},
+            indent=2,
+        )
+    )
+    return 0 if passed else 3
+
+
 def main(argv=None) -> int:
     root = Path(__file__).resolve().parents[3]
     ap = argparse.ArgumentParser(prog="refit_gate")
@@ -491,7 +606,21 @@ def main(argv=None) -> int:
         required=True,
         help="where the refits and their cards are written",
     )
+    r2 = sub.add_parser(
+        "wp-r2",
+        help="R2: score the R1 WP candidate against the shipped WP on the frozen 2026 games, once",
+    )
+    r2.add_argument(
+        "--pbp-2026", type=Path, required=True, help="the pinned play_by_play_2026.parquet"
+    )
+    r2.add_argument("--shipped-wp", type=Path, required=True)
+    r2.add_argument(
+        "--candidate-wp", type=Path, required=True, help="the R1 WP candidate (912dacb9...)"
+    )
+    r2.add_argument("--out-dir", type=Path, default=root / "models" / "fourth_down")
     a = ap.parse_args(argv)
+    if a.cmd == "wp-r2":
+        return run_r2(a.pbp_2026, a.shipped_wp, a.candidate_wp, a.out_dir)
     return run(a.pbp_dir, a.shipped_fd, a.shipped_wp, a.out_dir, a.artifact_dir)
 
 

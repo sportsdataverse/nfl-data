@@ -107,6 +107,9 @@ from importlib import metadata
 #:     1709-3584, and fourth_down_recommendation on 279 (go 2008 -> 2122), no column outside that family.
 #:     The rest since ebb25380 (game story, the site.api 403 retry #1476, other leagues) reaches no column
 #:     this repo builds. Every 15 final must rebuild, espn_nfl_* included (one rev covers both).
+#:     The models are fetched at run time from a mutable release, so neither the lock nor this rev pins
+#:     them: rev 16 means fd_model.ubj sha256:a14f3e1e71fb... and wp_model.ubj sha256:912dacb9d8c1...
+#:     (nfl_model_artifacts, uploaded 2026-12-03 07:36Z). Replacing either asset needs a new rev.
 SCHEMA_REV = 16
 
 

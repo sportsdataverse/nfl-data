@@ -36,7 +36,8 @@ PY=$PWD/.venv/bin/python; RAW=.cache/nfl_raw; WORK=out/reprocess_model_pbp
 [ -x "$PY" ] || PY=${PY%/bin/python}/Scripts/python.exe  # a Windows venv (a local run)
 command -v flock >/dev/null || flock() { :; }  # no git_pull sweep lock off the droplet
 mkdir -p logs; LOG="logs/reprocess_nfl_model_pbp_$(date -u +%Y%m%d).log"
-export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8
+# A model sdv-py cannot fetch raises instead of warning and publishing null fourth-down columns under a valid stamp.
+export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 SDV_PY_MODELS_STRICT=1
 export GIT_CONFIG_PARAMETERS="'gc.auto=0'"
 exec > >(tee -a "$LOG") 2>&1
 ts() { date -u '+%F %T'; }

@@ -507,6 +507,65 @@ attached after the conference percentiles and `nfl_league_averages` are built, a
 `league_averages` excludes them by name; no trainer or feature set in this repo reads
 the summaries tables.
 
+## Adjusted-EPA ledger
+
+`nfl_team_adjustment_ledger` lays `nfl_team_summaries`' `net_adj_epa` (Adj EPA/Play) out game
+by game: one row per team per regular-season game, 1999–. It is the NFL twin of the college
+`cfb_team_adjustment_ledger`. Stage 10 runs sdv-py's `cfb_adjusted_epa_ledger` on the play
+frame stage 06 hands `cfb_adjusted_epa(method="current")` (`prepare_plays`, REG only), so the
+fit, plays and penalty are the summaries' own. sdv-py's `nfl_adjusted_epa_ledger` is the same
+fit behind an nflverse / ESPN column mapping; stage 10 skips the mapping because the ledger
+has to see exactly stage 06's plays.
+
+A team's season value is the mean of its per-game adjusted offensive EPA minus the mean of its
+adjusted defensive EPA. Each game's adjusted value is its raw EPA plus a schedule term, the
+opponent's fitted strengths. So for every team `contribution` sums to `net_adj_epa`, and
+`raw_contribution + schedule_contribution = contribution` on every row. **Gate:** before a
+season is written, each team's contributions must sum to its `net_adj_epa` in that season's
+`nfl_team_summaries` within 1e-9, over the same set of teams. A season that fails is skipped
+and the run exits 1. Stage 10 reconciles against the published `nfl_team_summaries` asset (the
+one stage 06 uploaded minutes earlier in the cron; `--summaries-dir` swaps in a local copy).
+A week-1 season, where no team has two games and neither table rates anyone, writes nothing
+and is not a failure. Stage 10 reads the nflverse schedule (the fit's neutral-site flags) itself
+and fails the season when that read fails, where stage 06 would fall back to no neutral games. `--check` reads the published ledger and summaries back from the release and re-runs the gate.
+The fitted home-field term is not netted out of a team's own EPA (nor is it in the season
+figure), so each row records its `site` and there is no home term.
+
+| col_name | col_type | col_description |
+| --- | --- | --- |
+| season | Int64 | Season year. |
+| season_type | Int64 | ESPN season-type code; always 2 (regular season), the summaries' span. |
+| week | Int64 | Week. |
+| game_id | Int64 | ESPN event id from nfl-raw's crosswalk; null where the crosswalk has none (some 1999 games). From 2002 every game must have one, or the season fails. |
+| nflverse_game_id | Utf8 | nflverse game id. |
+| team_id | Int64 | ESPN team id (stage 06's key). |
+| pos_team | Utf8 | The team's nflverse abbreviation. |
+| opponent_id | Int64 | The opponent's ESPN team id. |
+| site | Utf8 | `home`, `away` or `neutral`. |
+| off_plays | Int64 | The team's offensive plays in the fit (not garbage time). |
+| def_plays | Int64 | The team's defensive plays in the fit. |
+| raw_off_epa | Float64 | Offensive EPA/play on those plays, unadjusted. Null when the team has no offensive fit play in the game. |
+| raw_def_epa | Float64 | EPA/play allowed on those plays, unadjusted. Null when the team has no defensive fit play in the game. |
+| raw_net_epa | Float64 | `raw_off_epa - raw_def_epa`. |
+| off_strength_faced | Float64 | The opponent's fitted offense, EPA/play (what the defense is credited for facing). |
+| def_strength_faced | Float64 | The opponent's fitted defense, EPA/play allowed. |
+| schedule_adj | Float64 | `off_strength_faced - def_strength_faced`: what the schedule term adds to this game's raw net. Positive = a strong opponent. |
+| adj_off_epa | Float64 | Adjusted offensive EPA/play for the game. |
+| adj_def_epa | Float64 | Adjusted defensive EPA/play for the game. |
+| adj_net_epa | Float64 | `adj_off_epa - adj_def_epa`. |
+| off_weight | Float64 | The game's weight in the season offensive mean: 1 / games with offensive fit plays. |
+| def_weight | Float64 | The game's weight in the season defensive mean. Differs from `off_weight` when a game has fit plays on one side only. |
+| raw_contribution | Float64 | The game's raw part of the season value. |
+| schedule_contribution | Float64 | The game's schedule part. |
+| contribution | Float64 | `raw_contribution + schedule_contribution`; sums to `net_adj_epa` over the team's games. |
+| net_adj_epa | Float64 | The season value, repeated: `nfl_team_summaries.net_adj_epa`. |
+| loo_net_adj_epa | Float64 | The season value refit without this game (every team moves; this is the row's team). Null when the team would keep fewer than two games. Not reconciled: the gate checks `contribution` only. |
+| game_influence | Float64 | `net_adj_epa - loo_net_adj_epa`: how far this game moved the team's season value. |
+
+In-sample and descriptive, like the season figure: the fit uses the whole season. The `epa`
+it adjusts comes from EP models trained on 1999–2025, so those seasons sit inside the EP
+model's training data.
+
 ## Consumers
 
 The packages that read what this repo produces:
@@ -527,6 +586,7 @@ Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `s
 - `python/nfl_data_07_metric_curves.py` — league / team / player rate curves along a continuous axis (`nfl_metric_curves`: FG% by kick distance, completion% and EPA by air-yards bucket, 4th-down conversion by yards to go, success by down × distance; sdv-py `metric_curves` over `nfl_model_pbp`, REG + POST). Team ids are the ESPN team id as in stage 06; player `entity_id` is the ESPN athlete id re-keyed from nflfastR through sdv-py's players master with `gsis_id` kept alongside (no match → `entity_id = gsis_id`, `id_source = "gsis"`). Unlike stage 06, `--publish` uploads only the season files the run wrote
 - `python/nfl_data_08_defense_vs_position.py` — what each defense allowed to QBs, RBs, WRs and TEs (`nfl_defense_vs_position`: EPA/play, success and explosive rate, sack rate, yards per carry, yards per target, each with a percentile among qualifiers where higher is the better defense; sdv-py `defense_vs_position` over `nfl_model_pbp` + the season roster, REG + POST, 1999–). See "Defense vs position". Like stage 07, `--publish` uploads only the season files the run wrote
 - `python/nfl_data_09_paper_index_games.py` — each team's deserved-win share in every scored game (`nfl_paper_index_games`: sdv-py `paper_index_games` over `espn_nfl_pbp`, preseason + REG + POST, 2002–, with `paper_index_span` labelling the seasons inside the fit). Run by `scripts/espn_nfl_data.sh` after the ESPN family build, not by `nfl_pbp_cron.yml`; stage 06 sums the same shares into `deserved_wins` / `luck_wins` / `luck_z` on `nfl_team_summaries`. See "Paper Index: deserved wins and luck". `--publish` uploads only the season files the run wrote
+- `python/nfl_data_10_team_adjustment_ledger.py` — `nfl_team_summaries`' Adj EPA/Play game by game (`nfl_team_adjustment_ledger`: sdv-py `cfb_adjusted_epa_ledger` on stage 06's plays, REG, 1999–, parquet + rds + csv.gz + manifest), gated so each team's games sum to its published `net_adj_epa` within 1e-9. See "Adjusted-EPA ledger". Runs after stage 06 in `nfl_pbp_cron.yml`; `--check` reads the release back
 - `python/nfl_model_01_ep.py`
 - `python/nfl_model_02_wp_spread.py`
 - `python/nfl_model_03_wp_naive.py`

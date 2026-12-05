@@ -43,6 +43,7 @@ PKG_FUNCTION: dict[str, str] = {
     "nfl_players": 'sportsdataverse.nfl.load_nfl_players(source="sdv")',
     "nfl_ratings_weekly": "sportsdataverse.nfl.load_nfl_ratings_weekly()",
     "nfl_rosters": 'sportsdataverse.nfl.load_nfl_rosters(source="sdv")',
+    "nfl_team_adjustment_ledger": "python/nfl_data_10_team_adjustment_ledger.py",
     "nfl_team_stats": 'sportsdataverse.nfl.load_nfl_team_stats(source="sdv")',
 }
 
@@ -123,6 +124,17 @@ _RELEASE_BODY = {
         "TRAIN_SEASONS and HOLDOUT_SEASONS). The regular-season sums are the "
         "deserved_wins / luck_wins / luck_z columns of nfl_team_summaries. Built by "
         "stage 09 with sdv-py paper_index_games from espn_nfl_pbp."
+    ),
+    "nfl_team_adjustment_ledger": (
+        "nfl_team_summaries' opponent-adjusted net EPA per play (net_adj_epa) laid out game by "
+        "game, one file per season from 1999, regular season only, as parquet + rds + csv.gz: one "
+        "row per team per game with the team's raw net EPA/play on the fit's plays, the schedule "
+        "term (the opponent's fitted offense minus its fitted defense), the game's weight and its "
+        "contribution, and how far leaving the game out moves the team (game_influence). A team's "
+        "contributions sum to its net_adj_epa in nfl_team_summaries (checked to 1e-9 before "
+        "upload). team_id / opponent_id are the ESPN team ids; game_id is the ESPN event id (null "
+        "where nfl-raw's crosswalk has none, some 1999 games) with nflverse_game_id alongside. Built by stage 10 with sdv-py "
+        "cfb_adjusted_epa_ledger on stage 06's own plays."
     ),
 }
 

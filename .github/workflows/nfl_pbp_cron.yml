@@ -198,6 +198,27 @@ jobs:
             --out out/nfl_team_summaries \
             --publish
 
+      # ── 12b. Adjusted-EPA ledger (net_adj_epa game by game) ──
+      # Same plays as the summaries; reconciled against the PUBLISHED team_summaries
+      # asset (what stage 06 just uploaded), so the ledger never goes out against a
+      # summaries file the release does not carry. A season that does not add up is
+      # not published. Publishes nfl_team_adjustment_ledger, parquet + rds + csv.gz,
+      # then its manifest row.
+      - name: Build + publish adjusted-EPA ledger
+        # still runs when stage 06 exits 1 on the splits / luck isolation: its tables were uploaded.
+        # Gated on the pbp PUBLISH (not the build): no ledger of pbp the release does not carry.
+        if: ${{ !cancelled() && steps.publish_model_pbp.outcome == 'success' }}
+        working-directory: nfl-data/python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          SEASONS: ${{ steps.seasons.outputs.seasons }}
+        run: |
+          uv run --no-sync python -m nfl_data_10_team_adjustment_ledger \
+            --seasons "$SEASONS" \
+            --pbp-dir out/model_pbp \
+            --out out/nfl_team_adjustment_ledger \
+            --publish
+
       # ── 13. Metric curves (FG% by distance, cmp%/EPA by air yards, 4th-down, down x distance) ──
       # Same model_pbp parquets; publishes nfl_metric_curves. Uploads only the
       # season files this run wrote (never the whole --out directory).

@@ -17,14 +17,13 @@ would upload a one-row manifest over the published one.
 from __future__ import annotations
 
 import json
-import subprocess
 import tempfile
 from pathlib import Path
 
 import polars as pl
 from nfl_espn_build.config import SCHEMA_REV, processing_version
 
-from .artifacts import GH_TIMEOUT_SECONDS
+from .artifacts import GH_TIMEOUT_SECONDS, gh_retry
 
 MANIFEST = "nfl_model_pbp_in_data_repo.csv"
 MANIFEST_SCHEMA: dict[str, type[pl.DataType]] = {
@@ -47,9 +46,7 @@ def parquet_stamp(path: str | Path) -> dict[str, str]:
 
 
 def _gh(args: list[str]) -> str:
-    return subprocess.run(
-        ["gh", *args], check=True, capture_output=True, text=True, timeout=GH_TIMEOUT_SECONDS
-    ).stdout
+    return gh_retry(args, timeout=GH_TIMEOUT_SECONDS)
 
 
 def release_assets(tag: str, repo: str, *, gh=None) -> set[str]:

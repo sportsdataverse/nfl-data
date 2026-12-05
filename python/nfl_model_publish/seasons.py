@@ -31,13 +31,12 @@ import json
 import re
 import shutil
 import subprocess
-import time
 from pathlib import Path
 from typing import Callable
 
 import polars as pl
 
-from .artifacts import _RELEASE_BODY, PKG_FUNCTION
+from .artifacts import _RELEASE_BODY, PKG_FUNCTION, gh_retry
 
 TAG = "nfl_model_pbp"
 #: dataset -> file stem; each dataset lives in ``{work}/{dataset}/{stem}_{season}.*``
@@ -45,11 +44,6 @@ STEMS = {"model_pbp": "model_pbp", "pbp_train": "nfl_pbp_train"}
 #: the frame's R class, as the CFB twin stamps it
 RDS_CLASS = ("data.table", "data.frame")
 _STAMP = ("processing_version", "season", "generated_at_utc")
-GH_ATTEMPTS, GH_BACKOFF_S, GH_TIMEOUT_S = 3, 5.0, 1800
-#: retry only what a repeat can fix: a 5xx or a dropped connection, never a 4xx
-_TRANSIENT = re.compile(
-    r"HTTP 5\d\d|connection (reset|refused)|timed? ?out|unexpected EOF|TLS handshake", re.IGNORECASE
-)
 
 
 def json_cells(df: pl.DataFrame) -> pl.DataFrame:
@@ -160,23 +154,6 @@ def build_season(parquet: Path, work: Path, datasets=tuple(STEMS)) -> dict[str, 
 
 
 # --- release ------------------------------------------------------------------------------
-
-
-def gh_retry(args: list[str]) -> str:
-    """Run ``gh``; retry a transient failure with backoff, raise anything else at once."""
-    for attempt in range(1, GH_ATTEMPTS + 1):
-        try:
-            p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=GH_TIMEOUT_S)
-        except subprocess.TimeoutExpired:  # a hung upload is worth one more try
-            if attempt == GH_ATTEMPTS:
-                raise
-        else:
-            if p.returncode == 0:
-                return p.stdout
-            if attempt == GH_ATTEMPTS or not _TRANSIENT.search(p.stderr or ""):
-                raise subprocess.CalledProcessError(p.returncode, ["gh", *args], p.stdout, p.stderr)
-        time.sleep(GH_BACKOFF_S * attempt)
-    raise AssertionError("unreachable")
 
 
 def release_digests(tag: str, repo: str) -> dict[str, str] | None:

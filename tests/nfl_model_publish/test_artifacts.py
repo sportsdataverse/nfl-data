@@ -2,6 +2,7 @@
 
 Network-free: every test injects runner/exists_check stubs so no gh calls are made.
 """
+
 from __future__ import annotations
 
 import json
@@ -25,6 +26,7 @@ def _data_calls(calls):
         if not (c[:2] == ["release", "upload"] and Path(c[3]).name.startswith(SIDECARS))
     ]
 
+
 def _seed(tmp_path):
     """Create two .ubj models with their .json card sidecars."""
     (tmp_path / "ep.ubj").write_bytes(b"ep-model-bytes")
@@ -41,6 +43,7 @@ def _boom(*_a, **_k):
 # ---------------------------------------------------------------------------
 # plan_uploads
 # ---------------------------------------------------------------------------
+
 
 def test_plan_uploads_lists_models_and_cards(tmp_path):
     files = {p.name for p in plan_uploads(_seed(tmp_path))}
@@ -64,6 +67,7 @@ def test_plan_uploads_empty_dir(tmp_path):
 # dry_run — network-free, exists_check must NOT be called
 # ---------------------------------------------------------------------------
 
+
 def test_dry_run_uploads_nothing(tmp_path):
     calls = []
     res = upload_artifacts(
@@ -83,6 +87,7 @@ def test_dry_run_uploads_nothing(tmp_path):
 # ---------------------------------------------------------------------------
 # create-when-missing — first runner call must be release create
 # ---------------------------------------------------------------------------
+
 
 def test_creates_release_when_missing(tmp_path):
     calls = []
@@ -105,6 +110,7 @@ def test_creates_release_when_missing(tmp_path):
 # skip-when-present — no release create call
 # ---------------------------------------------------------------------------
 
+
 def test_skips_create_when_present(tmp_path):
     calls = []
     res = upload_artifacts(
@@ -125,6 +131,7 @@ def test_skips_create_when_present(tmp_path):
 # return dict contract
 # ---------------------------------------------------------------------------
 
+
 def test_upload_result_keys(tmp_path):
     res = upload_artifacts(
         _seed(tmp_path),
@@ -141,6 +148,7 @@ def test_upload_result_keys(tmp_path):
 # ---------------------------------------------------------------------------
 # pattern mode — flat glob, no card-sidecar pairing
 # ---------------------------------------------------------------------------
+
 
 def test_pattern_uploads_matching_glob(tmp_path):
     (tmp_path / "roster_2022.parquet").write_bytes(b"r22")
@@ -180,6 +188,7 @@ def test_pattern_single_file(tmp_path):
 # playstats subcommand — dry-run dispatch is network-free (mirrors pbp)
 # ---------------------------------------------------------------------------
 
+
 def test_playstats_subcommand_dry_run_matches_glob(tmp_path, capsys):
     from nfl_model_publish.cli import main
 
@@ -196,6 +205,7 @@ def test_playstats_subcommand_dry_run_matches_glob(tmp_path, capsys):
 # ---------------------------------------------------------------------------
 # _parse_seasons
 # ---------------------------------------------------------------------------
+
 
 def test_parse_seasons_range_and_single():
     from nfl_model_publish.cli import _parse_seasons
@@ -214,3 +224,74 @@ def test_parse_seasons_rejects_inverted_and_malformed():
         _parse_seasons("2024:2022")
     with pytest.raises(argparse.ArgumentTypeError):
         _parse_seasons("twenty:twentytwo")
+
+
+# ---------------------------------------------------------------------------
+# gh_retry: a transient GitHub failure must not fail a season after its rebuild
+# ---------------------------------------------------------------------------
+
+
+def _fake_gh(monkeypatch, results):
+    """Replay ``results`` ((returncode, stderr) per call) as ``gh``; return (calls, sleeps)."""
+    import subprocess
+
+    from nfl_model_publish import artifacts
+
+    calls, sleeps, it = [], [], iter(results)
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        rc, err = next(it)
+        return subprocess.CompletedProcess(cmd, rc, "ok" if rc == 0 else "", err)
+
+    monkeypatch.setattr(artifacts.subprocess, "run", run)
+    monkeypatch.setattr(artifacts.time, "sleep", sleeps.append)
+    return calls, sleeps
+
+
+def test_gh_retry_retries_a_5xx_then_succeeds(monkeypatch):
+    from nfl_model_publish.artifacts import GH_BACKOFF_S, gh_retry
+
+    calls, sleeps = _fake_gh(monkeypatch, [(1, "HTTP 502: Server Error"), (1, "HTTP 503"), (0, "")])
+    assert gh_retry(["release", "upload", "t", "f", "--clobber"]) == "ok"
+    assert len(calls) == 3
+    assert sleeps == [GH_BACKOFF_S, 2 * GH_BACKOFF_S]
+
+
+def test_gh_retry_raises_a_4xx_at_once(monkeypatch):
+    import subprocess
+
+    import pytest
+    from nfl_model_publish.artifacts import gh_retry
+
+    calls, sleeps = _fake_gh(monkeypatch, [(1, "HTTP 404: Not Found")])
+    with pytest.raises(subprocess.CalledProcessError):
+        gh_retry(["release", "view", "t"])
+    assert len(calls) == 1 and sleeps == []
+
+
+def test_gh_retry_fails_loudly_after_the_last_try(monkeypatch, capsys):
+    import subprocess
+
+    import pytest
+    from nfl_model_publish.artifacts import GH_ATTEMPTS, gh_retry
+
+    calls, _ = _fake_gh(monkeypatch, [(1, "HTTP 502: Server Error")] * GH_ATTEMPTS)
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        gh_retry(["release", "upload", "t", "f"])
+    assert len(calls) == GH_ATTEMPTS
+    assert "HTTP 502" in e.value.stderr
+    assert f"try {GH_ATTEMPTS}/{GH_ATTEMPTS}" in capsys.readouterr().err
+
+
+def test_default_runners_retry(monkeypatch):
+    """The default runners of stages 06-08 / ESPN publish and of the pbp manifest both retry."""
+    from nfl_model_publish import pbp_manifest
+    from nfl_model_publish.artifacts import _gh_runner
+
+    calls, _ = _fake_gh(monkeypatch, [(1, "HTTP 502"), (0, "")])
+    _gh_runner(["release", "upload", "t", "f", "--clobber"])
+    assert len(calls) == 2
+    calls, _ = _fake_gh(monkeypatch, [(1, "connection reset by peer"), (0, "")])
+    assert pbp_manifest._gh(["release", "view", "t"]) == "ok"
+    assert len(calls) == 2

@@ -6,12 +6,21 @@ Card sidecar naming (from model_training.play_level.model_card):
 """
 from __future__ import annotations
 
+import re
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 from sportsdataverse.release import upload_release_sidecars
 
 GH_TIMEOUT_SECONDS = 300
+#: a GitHub 5xx mid-reprocess failed a whole season after its rebuild (3 times on 2026-12-05)
+GH_ATTEMPTS, GH_BACKOFF_S = 4, 15.0
+#: retry only what a repeat can fix: a 5xx or a dropped connection, never a 4xx
+_TRANSIENT = re.compile(
+    r"HTTP 5\d\d|connection (reset|refused)|timed? ?out|unexpected EOF|TLS handshake", re.IGNORECASE
+)
 
 # Release-notes body used when auto-creating a missing release.
 #: Release sidecar metadata: the loader a consumer reads each tag through.
@@ -150,8 +159,37 @@ def plan_uploads(models_dir) -> list[Path]:
     return out
 
 
+def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
+    """Run ``gh``; retry a transient failure with backoff, raise anything else at once.
+
+    Every upload is ``--clobber``, so a repeat is safe. Each failed try is printed with its
+    stderr, and the last one raises ``CalledProcessError`` (or ``TimeoutExpired``).
+    """
+    for attempt in range(1, GH_ATTEMPTS + 1):
+        try:
+            p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:  # a hung upload is worth another try
+            if attempt == GH_ATTEMPTS:
+                raise
+            why = f"timed out after {timeout}s"
+        else:
+            if p.returncode == 0:
+                return p.stdout
+            why = (p.stderr or "").strip()
+            if attempt == GH_ATTEMPTS or not _TRANSIENT.search(why):
+                print(f"gh {args[:2]} failed (try {attempt}/{GH_ATTEMPTS}): {why}", file=sys.stderr)
+                raise subprocess.CalledProcessError(p.returncode, ["gh", *args], p.stdout, p.stderr)
+        wait = GH_BACKOFF_S * attempt
+        print(
+            f"gh {args[:2]} failed (try {attempt}/{GH_ATTEMPTS}), retrying in {wait:.0f}s: {why}",
+            file=sys.stderr,
+        )
+        time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
 def _gh_runner(args: list) -> None:
-    subprocess.run(["gh", *args], check=True, timeout=GH_TIMEOUT_SECONDS)
+    gh_retry(args, timeout=GH_TIMEOUT_SECONDS)
 
 
 def _gh_release_exists(tag: str, repo: str) -> bool:

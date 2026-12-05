@@ -64,8 +64,8 @@ def load_espn_game_ids(raw_dir: str | None = None) -> pl.DataFrame:
 
     The same crosswalk the ``espn_nfl_*`` family keys on (a local nfl-raw checkout,
     ``$NFL_RAW_DIR``, else raw.githubusercontent.com -- see
-    :func:`nfl_espn_build.ingest.resolve_raw_root`). ESPN's library starts in 2002,
-    so earlier nflverse games have no row. Columns: ``nflverse_game_id`` (Utf8),
+    :func:`nfl_espn_build.ingest.resolve_raw_root`). ESPN's play library starts in 2002,
+    but its event ids reach back to 1999: only the 14 week-1 games of 1999 have no row. Columns: ``nflverse_game_id`` (Utf8),
     ``game_id`` (Int64, the ESPN event id), ``game_date`` (Date, the kickoff's
     US/Eastern calendar day) and ``neutral_site`` (Boolean, ESPN's flag).
 

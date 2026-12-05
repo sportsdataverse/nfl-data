@@ -35,6 +35,7 @@ import datetime as dt
 import io
 import logging
 import sys
+import time
 from pathlib import Path
 
 import polars as pl
@@ -201,19 +202,44 @@ def reconcile(ledger: pl.DataFrame, summaries: pl.DataFrame, *, label: str) -> f
     return float(worst)
 
 
-def _read_url(url: str) -> pl.DataFrame:
+class AssetMissing(FileNotFoundError):
+    """The release has no asset at that URL (HTTP 404)."""
+
+
+def _read_url(url: str, tries: int = 3) -> pl.DataFrame:
+    """A parquet release asset; a dropped connection or a 5xx is retried, a 404 is :class:`AssetMissing`."""
     import requests
 
-    resp = requests.get(url, timeout=300)
-    resp.raise_for_status()
-    return pl.read_parquet(io.BytesIO(resp.content))
+    for attempt in range(tries):
+        try:
+            resp = requests.get(url, timeout=300)
+        except requests.RequestException:
+            if attempt == tries - 1:
+                raise
+        else:
+            if resp.status_code == 404:
+                raise AssetMissing(url)
+            if resp.status_code < 500 or attempt == tries - 1:
+                resp.raise_for_status()
+                return pl.read_parquet(io.BytesIO(resp.content))
+        time.sleep(10 * 2**attempt)
+    raise AssertionError("unreachable")
 
 
-def load_summaries(season: int, summaries_dir: str | None) -> pl.DataFrame:
-    """``team_summaries_{season}.parquet`` from ``summaries_dir`` (must exist), else the release."""
+def load_summaries(season: int, summaries_dir: str | None, repo: str = REPO) -> pl.DataFrame:
+    """``team_summaries_{season}.parquet`` from ``summaries_dir`` (must exist), else ``repo``'s release."""
     if summaries_dir is not None:
         return pl.read_parquet(Path(summaries_dir) / f"team_summaries_{season}.parquet")
-    return _read_url(summaries_url(season))
+    return _read_url(summaries_url(season, repo))
+
+
+def _rates_no_team(season: int, repo: str) -> bool:
+    """True when ``repo`` publishes no summaries for ``season`` or they rate no team (week 1, spring)."""
+    try:
+        summaries = _read_url(summaries_url(season, repo))
+    except AssetMissing:
+        return True
+    return bool(summaries["net_adj_epa"].is_null().all())
 
 
 def load_schedule(season: int) -> pl.DataFrame:
@@ -255,7 +281,9 @@ def check(seasons: list[int], repo: str = REPO) -> list[str]:
     """Read the published assets back as a consumer would and re-run the gate; the problems found.
 
     Per season: the parquet at its download URL has :data:`OUTPUT_SCHEMA` and reconciles with the
-    published ``nfl_team_summaries``, and the tag's manifest row has its row count.
+    published ``nfl_team_summaries``, and the tag's manifest row has its row count. A season with
+    no ledger asset passes only when its published summaries are absent or rate no team, the cases
+    where stage 10 writes nothing (so a span can run to the current season in spring or week 1).
     """
     from nfl_model_publish.pbp_manifest import fetch_manifest
 
@@ -269,7 +297,16 @@ def check(seasons: list[int], repo: str = REPO) -> list[str]:
         manifest = {}
     for season in seasons:
         try:
-            led = _read_url(_asset_url(repo, TAG, f"{STEM}_{season}.parquet"))
+            try:
+                led = _read_url(_asset_url(repo, TAG, f"{STEM}_{season}.parquet"))
+            except AssetMissing:
+                if not _rates_no_team(season, repo):
+                    problems.append(
+                        f"{season}: no ledger asset, but nfl_team_summaries rates teams"
+                    )
+                else:
+                    print(f"{season}: no ledger; the published summaries rate no team (expected)")
+                continue
             if dict(led.schema) != OUTPUT_SCHEMA:
                 problems.append(f"{season}: schema {dict(led.schema)}")
                 continue
@@ -341,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
                 logging.warning("season %s: no scrimmage plays; nothing written", season)
                 continue
             led = build_ledger(plays, season, load_espn_game_ids())
-            summaries = load_summaries(season, args.summaries_dir)
+            summaries = load_summaries(season, args.summaries_dir, args.repo)
             if led.height == 0 and summaries["net_adj_epa"].is_null().all():
                 # week 1: no team has two games, so neither table rates anyone. Not a failure, and
                 # not a pass either: nothing is written until there is something to check.

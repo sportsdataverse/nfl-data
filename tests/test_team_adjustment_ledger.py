@@ -8,6 +8,8 @@ flags come from the pbp's own ``location`` column, and the ESPN game crosswalk i
 
 from __future__ import annotations
 
+import io
+import re
 from pathlib import Path
 
 import polars as pl
@@ -276,3 +278,113 @@ def test_check_reports_schema_drift_and_a_wrong_manifest_count(monkeypatch, ledg
 def test_tag_is_registered_for_release_notes_and_sidecars():
     assert TAG in _RELEASE_BODY and TAG in PKG_FUNCTION
     assert (ROOT / PKG_FUNCTION[TAG]).exists()
+
+
+NL = chr(10)
+
+
+def _command(text: str, start: int) -> tuple[str, int]:
+    """The logical shell command at ``start`` (backslash continuations joined) and where it ends."""
+    parts, pos = [], start
+    while True:
+        end = text.index(NL, pos)
+        line = text[pos:end]
+        parts.append(line.rstrip().rstrip("\\").strip())
+        pos = end + 1
+        if not line.rstrip().endswith("\\"):
+            return " ".join(parts), pos
+
+
+def _at(text: str, pattern: str) -> int:
+    m = re.search(pattern, text, re.M)
+    assert m, pattern
+    return m.start()
+
+
+def test_reprocess_rebuilds_the_ledger_after_the_summaries_and_before_the_manifest_row():
+    # a summaries republish without a ledger rerun leaves `--check` failing; the season's manifest
+    # row is its "done" mark, so the ledger runs between stage 06's publish and that row, and even
+    # when 06 exits 1 after its upload (its status is held until stage 10 has run, as in the cron)
+    text = (ROOT / "scripts" / "reprocess_nfl_model_pbp.sh").read_text(encoding="utf-8")
+    s06 = _at(text, r"^\s*py nfl_data_06_team_summaries ")
+    s08 = _at(text, r"^\s*py nfl_data_08_defense_vs_position ")
+    s10 = _at(text, r'^\s*py nfl_data_10_team_adjustment_ledger --seasons "\$Y"')
+    fail06 = _at(text, r'^\s*\[ "\$s06" = 0 \] \|\| fail ')
+    fail10 = _at(text, r'^\s*\[ "\$s10" = 0 \] \|\| fail ')
+    row = _at(text, r"^\s*py nfl_model_publish pbp-manifest --parquet-dir")
+    assert s06 < s08 < s10 < fail06 < row and s10 < fail10 < row
+
+    for start, status in ((s06, "s06"), (s10, "s10")):
+        call, end = _command(text, start)
+        assert "--publish" in call and '--pbp-dir "$W/model_pbp"' in call
+        assert "||" not in call  # the status is held, never swallowed
+        assert text[end:].lstrip().startswith(f"{status}=$?")
+    ledger_call, _ = _command(text, s10)
+    # reconciled against the release asset stage 06 just uploaded, as in the cron
+    assert "--summaries-dir" not in ledger_call
+
+    gate = _at(text, r"^\s*py nfl_model_publish pbp-manifest --check")
+    final = _at(text, r'^\s*py nfl_data_10_team_adjustment_ledger --seasons "1999:\$CUR" --check')
+    assert gate < final
+    assert "|| fail" in _command(text, final)[0]
+
+
+def test_check_lets_a_season_without_a_ledger_pass_only_when_nothing_is_rated(monkeypatch, season):
+    summaries = season[2]
+    published: dict[str, pl.DataFrame | None] = {}
+
+    def read(url):
+        if "/nfl_team_summaries/" in url:
+            got = published["summaries"]
+            if got is None:
+                raise stage.AssetMissing(url)
+            return got
+        raise stage.AssetMissing(url)  # no ledger asset for the season
+
+    monkeypatch.setattr(stage, "_read_url", read)
+    monkeypatch.setattr(
+        "nfl_model_publish.pbp_manifest.fetch_manifest",
+        lambda tag, repo, name: pl.DataFrame({"season": [YR], "row_count": [544]}),
+    )
+    published["summaries"] = None  # spring: the season has not started
+    assert stage.check([2026]) == []
+    published["summaries"] = summaries.with_columns(pl.lit(None, pl.Float64).alias("net_adj_epa"))
+    assert stage.check([2026]) == []  # week 1: no team rated, stage 10 wrote nothing
+    published["summaries"] = summaries
+    assert stage.check([YR]) == [f"{YR}: no ledger asset, but nfl_team_summaries rates teams"]
+
+
+def test_read_url_retries_transient_failures_and_reports_a_missing_asset(monkeypatch):
+    import requests
+
+    buf = io.BytesIO()
+    pl.DataFrame({"a": [1]}).write_parquet(buf)
+
+    class Resp:
+        def __init__(self, status, content=b""):
+            self.status_code, self.content = status, content
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(str(self.status_code))
+
+    def queue(*outcomes):
+        calls = iter(outcomes)
+
+        def get(url, timeout):
+            got = next(calls)
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        monkeypatch.setattr(requests, "get", get)
+
+    monkeypatch.setattr(stage.time, "sleep", lambda s: None)
+    queue(requests.ConnectionError("reset"), Resp(503), Resp(200, buf.getvalue()))
+    assert stage._read_url("u").to_dict(as_series=False) == {"a": [1]}
+    queue(Resp(404))
+    with pytest.raises(stage.AssetMissing):
+        stage._read_url("u")
+    queue(Resp(503), Resp(503), Resp(503))
+    with pytest.raises(requests.HTTPError):
+        stage._read_url("u")

@@ -296,7 +296,7 @@ still build and publish, and the run exits 1.
 | season | Int64 | Season year (e.g. 2025). |
 | team_id | Int64 | ESPN team id (vendored crosswalk). |
 | opponent_id | Int64 | ESPN team id of the opponent. |
-| game_id | Int64 | ESPN event id, from nfl-raw's `crosswalk/games.json`. Null before 2002, where ESPN has no library. |
+| game_id | Int64 | ESPN event id, from nfl-raw's `crosswalk/games.json`. Null where the crosswalk has no event: the 14 week-1 games of 1999. The crosswalk maps every later game, 2000 and 2001 included. |
 | epa_per_play | Float64 | Mean EPA over the team's scrimmage plays in the game. |
 | success_rate | Float64 | Share of those plays with EPA > 0. |
 | points_for | Int64 | Team's final score. |

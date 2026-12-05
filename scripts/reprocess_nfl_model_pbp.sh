@@ -5,16 +5,24 @@
 #      each as parquet + rds + csv.gz, only the changed files, parquet last (nfl_model_publish seasons),
 #   2. stages 06 (season summaries + percentiles), 07 (metric curves), 08 (defense vs position),
 #      each built into its own per-season dir and published (stage 06 uploads its whole --out dir,
-#      so a shared dir would re-upload every earlier season),
+#      so a shared dir would re-upload every earlier season), then stage 10 (the adjusted-EPA ledger):
+#      it reconciles against the nfl_team_summaries asset 06 just uploaded, as the cron does, and runs
+#      even when 06 exits 1 after its upload (06's isolated splits / luck failures); a season whose
+#      ledger fails (its games do not add up to net_adj_epa, or a read failed) is not published,
 #   3. copy the season's tracked tables and its model_pbp / pbp_train parquets into nfl/<table>/
 #      and commit + push them, one season per commit,
 #      "chore(data): NFL model_pbp + season summaries rebuild (Start: Y End: Y) [skip ci]".
 # A season whose published stamp (nfl_model_pbp_in_data_repo.csv on the tag) already equals the installed
 # processing_version is skipped; FORCE=1 rebuilds it anyway. Its manifest row is written only after stages
-# 06-08 publish and the commit lands, so a season that failed half-way stays stale and the rerun redoes it.
+# 06-08 and 10 publish and the commit lands, so a season that failed half-way stays stale and the rerun redoes it.
 # Then the gate: every PUBLISHED season 1999..current must be in the manifest on the current SCHEMA_REV
 # (nfl_espn_build/config.py), or the chain fails before player-stats / team-stats, which are rebuilt over
 # that whole span (each is one all-seasons asset aggregating the pbp release, so a mixed span mixes shapes).
+# Last, `nfl_data_10 --check` re-reads every published ledger 1999..current against the published summaries
+# and the ledger manifest (a season with no ledger passes only when its summaries rate no team).
+# A failing stage stops the chain before the season's manifest row, so the season stays stale and the rerun
+# redoes it. The ledger and model_pbp manifests are unlocked read-modify-writes: keep a reprocess clear of
+# the 20:00 UTC cron, which writes both.
 # Run AFTER scripts/reprocess_espn_nfl.sh: stage 06's Paper Index luck columns read espn_nfl_pbp.
 #
 #   bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026
@@ -72,13 +80,22 @@ for Y in $LIST; do
   py nfl_model_publish seasons --parquet-dir "$W/model_pbp" --work "$W/seasons" --publish \
     --repo $REPO || fail "$Y model_pbp / pbp_train publish"
 
-  echo "[$(ts)Z] === $Y stages 06-08"
-  py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish \
-    || fail "$Y stage 06"
+  echo "[$(ts)Z] === $Y stages 06-08, 10"
+  # 06 exits 1 AFTER uploading its seven tables when only its isolated splits / luck columns failed,
+  # and the ledger must still follow those summaries: hold 06's status until stage 10 has run
+  py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish
+  s06=$?
   py nfl_data_07_metric_curves --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/curves" --publish \
     || fail "$Y stage 07"
   py nfl_data_08_defense_vs_position --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/dvp" --publish \
     || fail "$Y stage 08"
+  # the ledger lays out the net_adj_epa 06 just published; without this rerun its --check fails whenever
+  # the republish moved net_adj_epa. A week-1 season (no team rated) writes nothing and exits 0.
+  py nfl_data_10_team_adjustment_ledger --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/ledger" \
+    --publish --repo $REPO
+  s10=$?
+  [ "$s06" = 0 ] || fail "$Y stage 06 (stage 10 exited $s10)"
+  [ "$s10" = 0 ] || fail "$Y stage 10 (see the log above; the summaries are already republished)"
 
   echo "[$(ts)Z] === $Y commit"
   exec 9>/tmp/git_pull_sdv.lock
@@ -124,5 +141,8 @@ py nfl_model_publish pbp-manifest --check "1999:$CUR" --repo $REPO \
 echo "[$(ts)Z] === player-stats / team-stats 1999:$CUR"
 py nfl_model_publish player-stats --seasons "1999:$CUR" --out "$PWD/$WORK/player_stats" || fail "player-stats"
 py nfl_model_publish team-stats --seasons "1999:$CUR" --out "$PWD/$WORK/team_stats" || fail "team-stats"
+echo "[$(ts)Z] === ledger check 1999:$CUR"
+py nfl_data_10_team_adjustment_ledger --seasons "1999:$CUR" --check --repo $REPO \
+  || fail "nfl_team_adjustment_ledger does not match the published summaries or its manifest"
 echo "[$(ts)Z] chain done"
 echo "EXIT=0"

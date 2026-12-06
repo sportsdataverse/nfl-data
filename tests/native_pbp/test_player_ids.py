@@ -99,9 +99,9 @@ def test_the_jersey_description_tells_same_name_rushers_apart():
     plain = ["(10:06) (Shotgun) D.Johnson left end to HOU 27 for 7 yards (A.Hitchens)."] * 2 + [
         "(7:02) (Shotgun) D.Johnson right guard to KC 39 for 2 yards (A.Hitchens)."
     ] * 3
-    jersey = ["(10:06) (Shotgun) 25-D.Johnson left end to HOU 27 for 7 yards (53-A.Hitchens)."] * 2 + [
-        "(7:02) (Shotgun) 31-D.Johnson right guard to KC 39 for 2 yards (53-A.Hitchens)."
-    ] * 3
+    jersey = [
+        "(10:06) (Shotgun) 25-D.Johnson left end to HOU 27 for 7 yards (53-A.Hitchens)."
+    ] * 2 + ["(7:02) (Shotgun) 31-D.Johnson right guard to KC 39 for 2 yards (53-A.Hitchens)."] * 3
     ids = ["DUKE"] * 2 + ["DAVID"] * 3
     df = pl.DataFrame(
         {

@@ -92,3 +92,31 @@ def test_build_season_writes_player_columns(tmp_path):
     # appended where build_season puts them: after the build columns, before any enrich column
     i = out.columns.index("series_success") + 1
     assert out.columns[i : i + len(_PLAYER_ID_COLUMNS)] == list(_PLAYER_ID_COLUMNS)
+
+
+def test_the_jersey_description_tells_same_name_rushers_apart():
+    # 2020 HOU: Shield's desc writes "D.Johnson" for both #31 (David) and #25 (Duke); the jersey description does not
+    plain = ["(10:06) (Shotgun) D.Johnson left end to HOU 27 for 7 yards (A.Hitchens)."] * 2 + [
+        "(7:02) (Shotgun) D.Johnson right guard to KC 39 for 2 yards (A.Hitchens)."
+    ] * 3
+    jersey = ["(10:06) (Shotgun) 25-D.Johnson left end to HOU 27 for 7 yards (53-A.Hitchens)."] * 2 + [
+        "(7:02) (Shotgun) 31-D.Johnson right guard to KC 39 for 2 yards (53-A.Hitchens)."
+    ] * 3
+    ids = ["DUKE"] * 2 + ["DAVID"] * 3
+    df = pl.DataFrame(
+        {
+            "game_id": ["2020_01_HOU_KC"] * 5,
+            "play_id": list(range(1, 6)),
+            "season": [2020] * 5,
+            "posteam": ["HOU"] * 5,
+            "home_team": ["KC"] * 5,
+            "desc": plain,
+            "qb_scramble": [0] * 5,
+            "rusher_player_name": ["D.Johnson"] * 5,
+            "rusher_player_id": ids,
+        }
+    )
+    assert _add_player_ids(df)["rusher_id"].unique().to_list() == ["DAVID"]  # one name, one id
+    with_jersey = _add_player_ids(df.with_columns(desc_with_jersey_numbers=pl.Series(jersey)))
+    assert with_jersey["rusher_id"].to_list() == ids
+    assert with_jersey["desc"].to_list() == plain  # the published desc is untouched

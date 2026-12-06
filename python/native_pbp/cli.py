@@ -187,15 +187,22 @@ def _add_player_ids(df: pl.DataFrame) -> pl.DataFrame:
     columns it needs, so none of the columns it would also rewrite (``desc``, ``success``,
     team codes, ...) change here.
 
-    Known difference from nflverse: nflfastR tells 2020 HOU's David Johnson (#31) and Duke
-    Johnson (#25) apart by the jersey number in ``desc``. The Shield ``desc`` carries none, so
-    their 35 carries share one ``rusher_id``.
+    nflfastR tells 2020 HOU's David Johnson (#31) and Duke Johnson (#25) apart by the jersey
+    number in ``desc``. The Shield ``desc`` carries none, so ``clean_nfl_pbp`` reads the build's
+    ``desc_with_jersey_numbers`` (sportsdataverse-py #1579) where present. Against nflverse's ids over
+    1999-2026 that fixes their 35 carries and 3 receiver ids (2006, 2007, 2009), moves one 2010 passer
+    id where neither matches nflverse, and breaks none.
     """
     from sportsdataverse.nfl import clean_nfl_pbp
 
     if df.height == 0:
         return df.with_columns([pl.lit(None, pl.String).alias(c) for c in _PLAYER_ID_COLUMNS])
     src = df.select([c for c in _PLAYER_ID_INPUTS if c in df.columns])
+    # nflfastR tells same-name players apart by the jersey number in desc (2020 HOU's two "D.Johnson" rushers, #25 /
+    # #31). Shield's playDescription has none, so clean_nfl_pbp reads the build's jersey description where it has one
+    # (sportsdataverse-py #1579); a backfilled nflverse row, whose desc already has the numbers, keeps desc.
+    if "desc_with_jersey_numbers" in df.columns:
+        src = src.with_columns(desc=pl.coalesce(df.get_column("desc_with_jersey_numbers"), src.get_column("desc")))
     # clean_nfl_pbp requires epa and home_team (for success / home_opening_kickoff);
     # neither feeds a player column, so nulls do
     src = src.with_columns(epa=pl.lit(None, pl.Float64))

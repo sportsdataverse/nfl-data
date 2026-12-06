@@ -447,6 +447,25 @@ def _add_jersey_numbers(df: pl.DataFrame, jerseys: pl.DataFrame | None) -> pl.Da
     )
 
 
+def _add_sdv_extras(df: pl.DataFrame) -> pl.DataFrame:
+    """The SDV extension columns (sdv-py ``shield_pbp.extras``, #1574) on every row, the backfilled ones too.
+
+    ``build_pbp`` appends them to the Shield games; the 1999-2002 thin games swapped for nflverse rows by
+    :func:`_backfill_thin_games` arrive without them, so they are recomputed on the whole season (a recompute
+    replaces the Shield rows' with the same values). An sdv-py older than #1574 has no such module: the season is
+    then built without them, with a warning that says so.
+    """
+    try:
+        from sportsdataverse.nfl.shield_pbp.extras import add_sdv_extras
+    except ImportError:
+        warnings.warn(
+            "sportsdataverse predates shield_pbp.extras (#1574): model_pbp built without the SDV extension columns",
+            stacklevel=2,
+        )
+        return df
+    return add_sdv_extras(df) if df.height else df
+
+
 def build_season(
     season: int,
     raw_dir: str | Path,
@@ -490,6 +509,7 @@ def build_season(
 
     df = _build_season(season, raw_dir=raw_dir, schedule_lookup=schedule_lookup)
     df = _backfill_thin_games(df, season, raw_dir)
+    df = _add_sdv_extras(df)
     df = _add_player_ids(df)
 
     if enrich and df.height:

@@ -140,27 +140,43 @@ def build_final(
     nflverse_game_id: str | None = None,
     shield_game_id: str | None = None,
     odds_override: dict[str, Any] | None = None,
+    box_only: bool = False,
 ) -> dict[str, Any] | None:
-    """Process one stored game; ``None`` when the game has not completed."""
+    """Process one stored game; ``None`` when the game has not completed.
+
+    ``box_only`` skips the processor for a stub game (plays without text): the
+    final keeps the summary's box score, drives and header, carries no plays,
+    and gets the ``no_plays_frame`` QA verdict, as a truncated feed does.
+    """
     if status_state(summary) != "post":
         return None
-    from sportsdataverse.football.play_participants import (
-        athlete_lookup_from_summary,
-        play_participants_from_items,
-    )
-    from sportsdataverse.nfl import NFLPlayProcess
+    if box_only:
+        result: dict[str, Any] = {k: v for k, v in summary.items() if k != "plays"} | {
+            "week": (summary.get("header") or {}).get("week")
+        }
+        parts = None
+        plays_frame = None
+        odds_source = None
+    else:
+        from sportsdataverse.football.play_participants import (
+            athlete_lookup_from_summary,
+            play_participants_from_items,
+        )
+        from sportsdataverse.nfl import NFLPlayProcess
 
-    parts = play_participants_from_items(
-        plays_items or [], event_id, athlete_lookup=athlete_lookup_from_summary(summary)
-    )
-    proc = NFLPlayProcess(
-        gameId=event_id,
-        participants=parts if parts.height else None,
-        join_participants=False,
-        odds_override=odds_override,
-    )
-    proc.espn_nfl_pbp(summary=summary)
-    result = proc.run_processing_pipeline()
+        parts = play_participants_from_items(
+            plays_items or [], event_id, athlete_lookup=athlete_lookup_from_summary(summary)
+        )
+        proc = NFLPlayProcess(
+            gameId=event_id,
+            participants=parts if parts.height else None,
+            join_participants=False,
+            odds_override=odds_override,
+        )
+        proc.espn_nfl_pbp(summary=summary)
+        result = proc.run_processing_pipeline()
+        plays_frame = proc.plays_frame
+        odds_source = getattr(proc, "odds_source", None)
 
     season_block = result.get("season") or {}
     if not isinstance(season_block, dict):
@@ -178,14 +194,15 @@ def build_final(
         nflverse_game_id=nflverse_game_id,
         shield_game_id=shield_game_id,
         processing_version=processing_version(),
-        odds_source=getattr(proc, "odds_source", None),
+        odds_source=odds_source,
         count=len(result.get("plays") or []),
-        play_participants=parts.to_dicts() if parts.height else [],
+        play_participants=parts.to_dicts() if parts is not None and parts.height else [],
+        box_only=box_only,
     )
     # the report-only QA verdict rides in the final, so every dataset cut --
     # including a `--no-process` rebuild -- reads it instead of re-validating
     final["qa"] = qa_row(
-        proc.plays_frame,
+        plays_frame,
         processing_version=processing_version(),
         summary=final,
         box=final.get("advBoxScore"),
@@ -215,11 +232,19 @@ def read_final(path: Path) -> dict[str, Any] | None:
 
 
 def final_is_current(path: Path) -> bool:
-    """True when a cached final exists and carries the current processing version."""
+    """True when a cached final exists and carries the current processing version.
+
+    A box-only final never is: it costs no processor run to rebuild, and the rebuild
+    re-checks the summary, so a game whose play text arrives later gets processed.
+    """
     if not path.exists():
         return False
     final = read_final(path)
-    return bool(final) and final.get("processing_version") == processing_version()
+    return (
+        bool(final)
+        and final.get("processing_version") == processing_version()
+        and not final.get("box_only")
+    )
 
 
 def summary_has_play_text(summary: dict[str, Any]) -> bool:
@@ -244,14 +269,29 @@ def summary_has_play_text(summary: dict[str, Any]) -> bool:
     return False
 
 
+def summary_has_box_score(summary: dict[str, Any]) -> bool:
+    """Whether a completed game's box score carries team statistics (a box-only final is worth keeping).
+
+    False for a postponed shell (``state`` ``post`` but ``completed`` false, 0-0, empty box)
+    and for an empty event such as ``241106007`` (header season 1988, no statistics).
+    """
+    try:
+        status = summary["header"]["competitions"][0]["status"]["type"]
+    except (KeyError, IndexError, TypeError):
+        return False
+    teams = (summary.get("boxscore") or {}).get("teams") or []
+    return bool(status.get("completed")) and any(t.get("statistics") for t in teams)
+
+
 def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
     """Worker: read, process, cache one event. Returns ``(event_id, status)``.
 
-    ``"stub"`` is a completed game whose plays carry no text (all of 2005, the
-    2004 Pro Bowl, the 2008 AFC Championship): the processor cannot parse it and
-    never will, so it is a warning, not a failure that would hold back the
-    season's other games. Any final an older sdv-py left for it is removed so
-    the game cannot ride into a cut.
+    ``"stub"`` is a completed game whose plays carry no text (all of 2005 but 17
+    games, the 2004 Pro Bowl, the 2008 AFC Championship): the processor cannot
+    parse it and never will, so it gets a box-only final (box score, drives,
+    header; no plays) and a warning, not a failure that would hold back the
+    season's other games. Its game is in team_box / player_box / drives / qa,
+    never in pbp or the play-derived datasets.
 
     ``"partial"`` is a completed game with a truncated play feed (21 games of
     2002-2004 and 2007; ``230907009`` is 17 plays over 4 drives): the processor
@@ -266,21 +306,29 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
         summary = store.summary(season, event_id)
         if summary is None:
             return event_id, "missing"
-        if status_state(summary) == "post" and not summary_has_play_text(summary):
-            log.warning("season %s event %s: stub plays (no text); skipped", season, event_id)
+        stub = status_state(summary) == "post" and not summary_has_play_text(summary)
+        if stub and not summary_has_box_score(summary):
+            # a postponed shell (state "post", completed false, 0-0) or an empty event: nothing to keep
+            log.warning("season %s event %s: stub with no box score; skipped", season, event_id)
             final_path(cache_dir, season, event_id).unlink(missing_ok=True)
             return event_id, "stub"
         final = build_final(
             summary,
-            store.plays(season, event_id),
+            None if stub else store.plays(season, event_id),
             event_id,
             nflverse_game_id=ev.get("game_id"),
             shield_game_id=ev.get("shield_game_id"),
-            odds_override=odds_override_for(season, event_id, ev.get("game_id")),
+            odds_override=None if stub else odds_override_for(season, event_id, ev.get("game_id")),
+            box_only=stub,
         )
         if final is None:
             return event_id, "not_final"
         write_final(final_path(cache_dir, season, event_id), final)
+        if stub:
+            log.warning(
+                "season %s event %s: stub plays (no text); box-only final", season, event_id
+            )
+            return event_id, "stub"
         if final["qa"].get("status") == NO_PLAYS_FRAME:
             log.warning(
                 "season %s event %s: truncated feed (%s plays), no play frame; final kept, QA not run",

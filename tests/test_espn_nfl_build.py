@@ -977,8 +977,10 @@ def _raw_root(tmp_path: Path, summary: dict) -> Path:
     return root
 
 
-def test_stub_plays_are_skipped_not_failed(tmp_path):
-    """A completed game whose plays carry no text is a warning, never a season failure."""
+def test_stub_plays_keep_a_box_only_final(tmp_path, monkeypatch):
+    """A completed game whose plays carry no text (2005) is a warning, never a season failure,
+    and its box score, drives and QA row still reach the per-game cuts; pbp does not."""
+    monkeypatch.setattr(process, "schedule_lines", lambda season: {})
     summary = _fixture_summary()
     for drive in summary["drives"]["previous"]:
         for play in drive["plays"]:
@@ -989,17 +991,59 @@ def test_stub_plays_are_skipped_not_failed(tmp_path):
     assert process.summary_has_play_text(
         {"drives": {"current": [{"plays": [{"text": "Kickoff"}]}]}}
     )
-    # a final an older sdv-py left behind for the stub game is removed, not re-cut
-    stale = process.final_path(tmp_path / "cache", 2025, EVENT)
+    cache = tmp_path / "cache"
+    event_id, status = process._process_one((str(root), 2025, {"espn_event_id": EVENT}, str(cache)))
+    assert (event_id, status) == (EVENT, "stub")
+    (final,) = process.load_season_finals(cache, 2025)
+    assert final["count"] == 0 and not final.get("plays") and final["play_participants"] == []
+    assert final["week"] is not None and final["week"] == summary["header"]["week"]
+    assert final["season"] == 2025 and final["box_only"]
+    assert final["qa"]["status"] == qa.NO_PLAYS_FRAME and final["qa"]["game_id"] == EVENT
+    assert reshapers.reshape_team_box(final).height == 2
+    assert reshapers.reshape_player_box(final).height > 0
+    assert reshapers.reshape_drives(final).height == len(summary["drives"]["previous"])
+    assert reshapers.reshape_pbp(final).height == 0
+    # the box cuts of a box-only final match a processed final's, column for column and dtype for dtype
+    processed = process.build_final(_fixture_summary(), [], EVENT)
+    assert not processed["box_only"] and process.summary_has_box_score(summary)
+    for cut in (reshapers.reshape_team_box, reshapers.reshape_player_box, reshapers.reshape_drives):
+        assert cut(final).schema == cut(processed).schema
+        assert cut(final).equals(cut(processed))
+    # a box-only final is never "current": the next run re-checks the summary for play text
+    assert not process.final_is_current(process.final_path(cache, 2025, EVENT))
+    # every dataset cut tolerates a play-less final (usage box, tendencies, adv blocks)
+    monkeypatch.setattr(
+        tendencies_mod,
+        "coach_games",
+        lambda season: pl.DataFrame(schema=tendencies_mod.COACH_SCHEMA),
+    )
+    usage = build.UsageCache("nfl")
+    for name, spec in REGISTRY.items():
+        if spec.tendencies == "careers" or spec.rolling:
+            continue
+        build.dataset_frame(spec, [final], usage)
+    tally = process.process_season(EspnStore(str(root)), 2025, cache, workers=1, reprocess=True)
+    assert tally.get("stub") == 1 and not tally.get("failed")
+
+
+def test_postponed_stub_keeps_no_final(tmp_path):
+    """A postponed shell (state post, completed false, empty box) never becomes a box-only final."""
+    summary = _fixture_summary()
+    for drive in summary["drives"]["previous"]:
+        for play in drive["plays"]:
+            play.pop("text", None)
+    summary["header"]["competitions"][0]["status"]["type"]["completed"] = False
+    for team in summary["boxscore"]["teams"]:
+        team["statistics"] = []
+    assert not process.summary_has_box_score(summary)
+    root = _raw_root(tmp_path, summary)
+    cache = tmp_path / "cache"
+    stale = process.final_path(cache, 2025, EVENT)
     stale.parent.mkdir(parents=True)
     stale.write_text("{}")
-    event_id, status = process._process_one(
-        (str(root), 2025, {"espn_event_id": EVENT}, str(tmp_path / "cache"))
-    )
+    event_id, status = process._process_one((str(root), 2025, {"espn_event_id": EVENT}, str(cache)))
     assert (event_id, status) == (EVENT, "stub")
-    assert not stale.exists() and process.load_season_finals(tmp_path / "cache", 2025) == []
-    tally = process.process_season(EspnStore(str(root)), 2025, tmp_path / "cache", workers=1)
-    assert tally.get("stub") == 1 and not tally.get("failed")
+    assert not stale.exists() and process.load_season_finals(cache, 2025) == []
 
 
 def test_truncated_feed_is_kept_as_partial_not_failed(tmp_path, monkeypatch):

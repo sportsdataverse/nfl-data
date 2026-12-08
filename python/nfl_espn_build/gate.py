@@ -30,7 +30,7 @@ _TD_DID_NOT_STAND = r"(?i)\btouchdown\b.*\b(nullified|no play)\b"
 #: Completed games a season may skip for having no play text, and games it may keep as truncated feeds (no row carries
 #: game_play_number), at the counts measured on nfl-raw 2026-10-27. A season over either count lost games the gate
 #: cannot otherwise see: the expected set below comes from the same raw library the processor reads.
-_STUB_GAMES = {2005: 251}
+_STUB_GAMES: dict[int, int] = {}
 _STUB_GAMES_DEFAULT = 2
 _PARTIAL_GAMES = {2002: 2, 2003: 12, 2004: 6, 2007: 1}
 #: A try. sdv-py scores it on its own row (6.92 then the try's points), so a game that ends on one ends on a
@@ -48,9 +48,12 @@ def expected_games(raw_dir: str | Path, season: int) -> tuple[set[int], int, int
 
     Replaces the fixed 2005 bound (C-NF-11): ESPN serves no play text for 2005 (17 of 268 games have it, on
     the site API and Core alike, probed 2026-10-27), so a rescrape cannot fill it, and every other season can
-    lose games the same way. A stub game gets a box-only final with no plays (absent from pbp); a truncated ("partial") one is kept.
+    lose games the same way. A feed season (2005) counts its plays after the NFL feed's text fills them, as the
+    processor does. A stub game gets a box-only final with no plays (absent from pbp); a truncated ("partial")
+    one is kept.
     """
     from nfl_espn_build.ingest import EspnStore
+    from nfl_espn_build.nfl_feed import apply_feed_text
     from nfl_espn_build.process import status_state, summary_has_play_text
 
     store = EspnStore(str(Path(raw_dir) / "nfl" / "espn"))
@@ -60,6 +63,7 @@ def expected_games(raw_dir: str | Path, season: int) -> tuple[set[int], int, int
         if summary is None:
             missing += 1  # a crosswalked event the library has no summary for: a scrape gap
         elif status_state(summary) == "post":
+            apply_feed_text(summary, season, ev.get("game_id"))
             if summary_has_play_text(summary):
                 out.add(int(ev["espn_event_id"]))
             else:

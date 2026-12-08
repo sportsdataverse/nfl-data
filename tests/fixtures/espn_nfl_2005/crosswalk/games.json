@@ -1,0 +1,22 @@
+[
+ {
+  "espn_event_id": 250911002,
+  "season": 2005,
+  "season_type": 2,
+  "week": 1,
+  "kickoff_utc": "2005-09-11T17:00Z",
+  "neutral_site": false,
+  "status": "STATUS_FINAL",
+  "home_espn_team_id": "2",
+  "home_espn_abbr": "BUF",
+  "home_name": "Buffalo Bills",
+  "away_espn_team_id": "34",
+  "away_espn_abbr": "HOU",
+  "away_name": "Houston Texans",
+  "game_id": "2005_01_HOU_BUF",
+  "shield_game_id": "10012005-0911-077d-68fc-d00c0ff9884f",
+  "home_nflverse": "BUF",
+  "away_nflverse": "HOU",
+  "match": "date"
+ }
+]

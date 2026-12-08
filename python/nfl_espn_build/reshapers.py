@@ -55,6 +55,9 @@ def reshape_pbp(game: dict[str, Any]) -> pl.DataFrame:
     df = pl.from_dicts(rows, infer_schema_length=None)
     # strict: a non-numeric id fails the build instead of turning into a null
     df = df.with_columns(pl.col(c).cast(pl.Int64) for c in _PBP_INT_IDS if c in df.columns)
+    # where each play's text came from: "nfl_gsis" (nfl_feed, 2005) or ESPN's own
+    src = pl.col("text_source") if "text_source" in df.columns else pl.lit(None, pl.String)
+    df = df.with_columns(src.cast(pl.String).fill_null("espn").alias("text_source"))
     return stamp_identity(df, game, week=True)
 
 

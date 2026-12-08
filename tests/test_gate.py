@@ -81,16 +81,18 @@ def test_a_reversal_into_a_touchdown_keeps_td_play():
 
 
 def test_game_count_matches_the_raw_library():
-    assert _checks(_frame(), 2005, expected=({1}, 251, 0))["games_vs_raw"] == 0
-    assert _checks(_frame(), 2005, expected=({1, 2}, 251, 0))["games_vs_raw"] == 1  # a game the file lost
-    assert _checks(_frame(), 2005, expected=(set(), 251, 0))["games_vs_raw"] == 1  # a game it should not hold
+    assert _checks(_frame(), 2005, expected=({1}, 2, 0))["games_vs_raw"] == 0
+    assert _checks(_frame(), 2005, expected=({1, 2}, 2, 0))["games_vs_raw"] == 1  # a game the file lost
+    assert _checks(_frame(), 2005, expected=(set(), 2, 0))["games_vs_raw"] == 1  # a game it should not hold
 
 
 def test_a_library_that_lost_games_fails_even_when_the_file_matches_it():
     """The expected set comes from the raw library, so a library that lost games is caught by its own counts."""
     counts = _checks(_frame(), 2010, expected=({1}, 40, 0))  # 40 stub games in a season that had none
     assert counts["games_vs_raw"] == 0 and counts["stub_games_over_observed"] == 38
-    assert _checks(_frame(), 2005, expected=({1}, 251, 0))["stub_games_over_observed"] == 0
+    # 2005 has no stub allowance of its own: the NFL feed fills its play text (nfl_feed)
+    assert _checks(_frame(), 2005, expected=({1}, 251, 0))["stub_games_over_observed"] == 249
+    assert _checks(_frame(), 2005, expected=({1}, 2, 0))["stub_games_over_observed"] == 0
     assert _checks(_frame(), 2010, expected=({1}, 0, 3))["raw_summaries_missing"] == 3
 
 

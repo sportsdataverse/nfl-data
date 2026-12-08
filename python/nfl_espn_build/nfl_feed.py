@@ -1,0 +1,204 @@
+"""Play text from the NFL's own feed for ESPN seasons whose plays carry none.
+
+ESPN's 2005 summaries ship stub plays: type, clock, down and distance,
+``statYardage`` and scores, but no ``text`` (all but 17 games, and those carry a
+single text play each). The processor parses players, yards splits, penalties
+and turnovers out of ``text``, so this fills it with the NFL's GSIS play
+description (``desc`` in this repo's ``nfl_model_pbp`` release), the same text
+format ESPN itself carries from 2009 on. ESPN's 2005 ``sequenceNumber`` is the
+GSIS ``play_id``, so plays join exactly on ``(nflverse game_id, play_id)``; the
+few whose ESPN sequence is off are placed by a window fallback (see
+:func:`fill_play_text`). Every filled play is tagged ``text_source = "nfl_gsis"``
+and ``reshape_pbp`` stamps ``"espn"`` on the rest.
+
+Not filled: ``Timeout`` and end-of-period rows (``nfl_model_pbp`` drops the GSIS
+timeout rows, so a 2005 timeout charges no team), and a play ESPN already gave text.
+Dropped: the few 2005 rows with neither a type nor a GSIS match (``sequenceNumber``
+"1" at 0:00 carrying the final score, which the processor would put first and spread
+over the whole game).
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+#: seasons whose ESPN plays get their text from the NFL feed
+FEED_TEXT_SEASONS = frozenset({2005})
+TEXT_SOURCE = "nfl_gsis"
+#: stamped on a feed final; bump it when the fill logic changes so cached feed finals rebuild
+FEED_REV = 1
+#: seconds two clocks may differ and still be one play
+_CLOCK_SLACK = 5
+
+#: ESPN play types with no GSIS play row to take text from
+_NO_FEED_TYPES = frozenset(
+    {"Timeout", "End Period", "End of Half", "End of Game", "Two-minute warning"}
+)
+
+
+def _secs(clock: str | None) -> int | None:
+    try:
+        m, s = str(clock).split(":")
+        return int(m) * 60 + int(s)
+    except (ValueError, AttributeError):
+        return None
+
+
+_LOAD_ERRORS: dict[int, Exception] = {}
+
+
+@functools.lru_cache(maxsize=2)
+def feed_rows(season: int) -> dict[str, dict[int, dict[str, Any]]]:
+    """``{nflverse game_id: {play_id: row}}`` from the published ``nfl_model_pbp`` season, in game order.
+
+    Cached per process (workers are spawned processes). Raises when the season
+    cannot be read, so each game fails rather than building without its text;
+    a failed load is remembered, so the worker's other games fail at once.
+    """
+    from sportsdataverse.nfl import load_nfl_pbp
+
+    if season in _LOAD_ERRORS:
+        raise _LOAD_ERRORS[season]
+    try:
+        df = load_nfl_pbp([int(season)], source="sdv")
+    except Exception as exc:
+        _LOAD_ERRORS[season] = exc
+        raise
+    if not df.height:
+        raise ValueError(f"nfl_model_pbp {season}: no rows")
+    out: dict[str, dict[int, dict[str, Any]]] = {}
+    cols = (
+        "game_id",
+        "play_id",
+        "time",
+        "play_type",
+        "desc",
+        "down",
+        "ydstogo",
+        "yardline_100",
+        "qtr",
+    )
+    for r in df.select(cols).iter_rows(named=True):
+        if r["play_id"] is not None and r["desc"]:
+            out.setdefault(r["game_id"], {})[int(r["play_id"])] = r
+    return out
+
+
+def _drives(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """The summary's drives in game order (``previous`` then ``current``, or a bare list)."""
+    drives = summary.get("drives") or {}
+    if isinstance(drives, dict):
+        groups: list[Any] = list(drives.get("previous") or [])
+        current = drives.get("current")
+        groups += current if isinstance(current, list) else ([current] if current else [])
+    else:
+        groups = list(drives)
+    return [d for d in groups if isinstance(d, dict)]
+
+
+def _drive_plays(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """The summary's drive plays in game order (the list the processor reads)."""
+    return [p for d in _drives(summary) for p in (d.get("plays") or []) if isinstance(p, dict)]
+
+
+def _down(v: Any) -> int | None:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None  # ESPN writes 0 or -1 where GSIS has none (kickoffs, tries)
+
+
+def fill_play_text(summary: dict[str, Any], rows: dict[int, dict[str, Any]]) -> int:
+    """Fill each text-less drive play's ``text`` from its GSIS row, in place. Returns the count filled.
+
+    ``rows`` is one game's GSIS rows in game order. Exact match: ESPN ``sequenceNumber``
+    == GSIS ``play_id``, each row used once. Fallback, for a play left unmatched: the
+    unused GSIS rows between the rows of its nearest matched neighbors, taken when exactly
+    one fits and also has the play's down, distance and spot. Either way the GSIS row is a play
+    whose clock agrees within ``_CLOCK_SLACK`` seconds; a play with no match keeps no
+    text, as before. A play with neither a type nor a match is dropped from its drive.
+    """
+    # timeouts and period ends have no GSIS play row (nfl_model_pbp drops them): never filled
+    plays = [
+        p
+        for p in _drive_plays(summary)
+        if not p.get("text") and (p.get("type") or {}).get("text") not in _NO_FEED_TYPES
+    ]
+
+    def fits(p: dict[str, Any], pid: int, window: bool = False) -> bool:
+        # a GSIS play (a play_type, or a dead-ball penalty's "(MM:SS) ..." text; not "END GAME" or the
+        # captains) at the play's clock: an id that lands on another row shows in the clock.
+        # shortcut: two plays at one clock (a 15:00 kickoff and snap) are told apart by id only
+        r = rows[pid]
+        a, b = _secs((p.get("clock") or {}).get("displayValue")), _secs(r.get("time"))
+        is_play = bool(r.get("play_type")) or str(r.get("desc") or "").startswith("(")
+        ok = is_play and a is not None and b is not None and abs(a - b) <= _CLOCK_SLACK
+        if ok and window:
+            # no id agrees, so the state must: a wide window can hold another play at that clock.
+            # ESPN writes yardsToEndzone 0 at midfield; yardline_100 is the possession side's, as it is
+            start = p.get("start") or {}
+            down = _down(start.get("down"))
+            spot = _down(start.get("yardsToEndzone")) or 50
+            ok = down == _down(r.get("down")) and (
+                down is None
+                or (_down(start.get("distance")), spot)
+                == (_down(r.get("ydstogo")), _down(r.get("yardline_100")))
+            )
+        return ok
+
+    match: dict[int, int] = {}
+    used: set[int] = set()
+    for i, p in enumerate(plays):
+        try:
+            pid = int(p.get("sequenceNumber"))
+        except (TypeError, ValueError):
+            continue
+        if pid in rows and pid not in used and fits(p, pid):
+            match[i] = pid
+            used.add(pid)
+    # GSIS play_ids are not always in game order (a corrected play keeps a later id): window by row order
+    order = {pid: k for k, pid in enumerate(rows)}
+    for i, p in enumerate(plays):
+        if i in match:
+            continue
+        lo = next((order[match[j]] for j in range(i - 1, -1, -1) if j in match), -1)
+        hi = next((order[match[j]] for j in range(i + 1, len(plays)) if j in match), len(order))
+        cands = [
+            pid for pid in rows if lo < order[pid] < hi and pid not in used and fits(p, pid, True)
+        ]
+        if len(cands) == 1:
+            match[i] = cands[0]
+            used.add(cands[0])
+    for i, pid in match.items():
+        plays[i]["text"] = rows[pid]["desc"]
+        plays[i]["text_source"] = TEXT_SOURCE
+        if rows[pid].get("qtr"):  # ESPN's 2005 quarter is off on ~1% of plays; GSIS has it right
+            plays[i]["period"] = {**(plays[i].get("period") or {}), "number": int(rows[pid]["qtr"])}
+    for d in _drives(summary):
+        if d.get("plays"):
+            d["plays"] = [
+                p
+                for p in d["plays"]
+                if not isinstance(p, dict) or (p.get("type") or {}).get("text") or p.get("text")
+            ]
+    return len(match)
+
+
+def apply_feed_text(summary: dict[str, Any], season: int, nflverse_game_id: str | None) -> int:
+    """Fill a feed season's play text in place; 0 for any other season or an unmapped game."""
+    if int(season) not in FEED_TEXT_SEASONS:
+        return 0
+    rows = feed_rows(int(season)).get(nflverse_game_id or "")
+    if not rows:
+        log.warning(
+            "season %s game %s: no nfl_model_pbp rows; play text not filled",
+            season,
+            nflverse_game_id,
+        )
+        return 0
+    return fill_play_text(summary, rows)

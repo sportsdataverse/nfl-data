@@ -30,6 +30,7 @@ from typing import Any
 
 from nfl_espn_build.config import processing_version
 from nfl_espn_build.ingest import EspnStore
+from nfl_espn_build.nfl_feed import FEED_REV, FEED_TEXT_SEASONS, TEXT_SOURCE, apply_feed_text
 from nfl_espn_build.qa import NO_PLAYS_FRAME, qa_row
 
 log = logging.getLogger(__name__)
@@ -236,6 +237,8 @@ def final_is_current(path: Path) -> bool:
 
     A box-only final never is: it costs no processor run to rebuild, and the rebuild
     re-checks the summary, so a game whose play text arrives later gets processed.
+    Nor is a feed-season final whose plays did not get the NFL feed's text, or got it
+    from an older fill (``FEED_REV``).
     """
     if not path.exists():
         return False
@@ -244,6 +247,10 @@ def final_is_current(path: Path) -> bool:
         bool(final)
         and final.get("processing_version") == processing_version()
         and not final.get("box_only")
+        and (
+            final.get("season") not in FEED_TEXT_SEASONS
+            or (final.get("text_source"), final.get("feed_rev")) == (TEXT_SOURCE, FEED_REV)
+        )
     )
 
 
@@ -286,9 +293,12 @@ def summary_has_box_score(summary: dict[str, Any]) -> bool:
 def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
     """Worker: read, process, cache one event. Returns ``(event_id, status)``.
 
-    ``"stub"`` is a completed game whose plays carry no text (all of 2005 but 17
-    games, the 2004 Pro Bowl, the 2008 AFC Championship): the processor cannot
-    parse it and never will, so it gets a box-only final (box score, drives,
+    A feed season's games (2005, :mod:`nfl_espn_build.nfl_feed`) first get their
+    play text from the NFL feed and are then processed like any other game.
+
+    ``"stub"`` is a completed game whose plays still carry no text (the 2003 OAK-TEN
+    and 2014 PHI-WSH games, the 2008 AFC Championship): the processor cannot
+    parse it, so it gets a box-only final (box score, drives,
     header; no plays) and a warning, not a failure that would hold back the
     season's other games. Its game is in team_box / player_box / drives / qa,
     never in pbp or the play-derived datasets.
@@ -306,6 +316,8 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
         summary = store.summary(season, event_id)
         if summary is None:
             return event_id, "missing"
+        # 2005: ESPN's plays carry no text; the NFL feed's play descriptions fill it
+        filled = apply_feed_text(summary, season, ev.get("game_id"))
         stub = status_state(summary) == "post" and not summary_has_play_text(summary)
         if stub and not summary_has_box_score(summary):
             # a postponed shell (state "post", completed false, 0-0) or an empty event: nothing to keep
@@ -323,6 +335,9 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
         )
         if final is None:
             return event_id, "not_final"
+        final.update(
+            text_source=TEXT_SOURCE if filled else "espn", feed_rev=FEED_REV if filled else None
+        )
         write_final(final_path(cache_dir, season, event_id), final)
         if stub:
             log.warning(

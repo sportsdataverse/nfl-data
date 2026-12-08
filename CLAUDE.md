@@ -119,11 +119,16 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
 ## Gotchas
 
 - **ESPN stub plays (2005, the 2004 Pro Bowl, the 2008 AFC Championship).** Those games' plays
-  carry no `text`, in the summary and in the core items alike, so `NFLPlayProcess` cannot parse
-  them and never will. `process_season` tallies them as `stub` (a warning) rather than `failed`,
-  so the season's other games still build and publish. A stub game gets a box-only final (box score,
-  drives, header; no plays; QA `no_plays_frame`), so it is in `team_box`, `player_box`, `drives` and `qa`
-  but never in `pbp` or the play-derived datasets (2005: 268 games in the box cuts, 17 in pbp).
+  carry no `text`, in the summary and in the core items alike. **2005 gets its text from the NFL
+  feed** (`nfl_espn_build/nfl_feed.py`): ESPN's 2005 `sequenceNumber` is the GSIS `play_id`, so each
+  play takes the `desc` of its `nfl_model_pbp` row (clock-checked, with a window fallback; ~99.5% of
+  real plays), is processed like any ESPN game, and carries `text_source = "nfl_gsis"` in `pbp`
+  (every other row, and every other season, `"espn"`). Not filled: timeouts (`nfl_model_pbp` has no
+  timeout rows, so a 2005 timeout charges no team) and the few plays GSIS lacks. A 2005 final
+  without the feed text is never current. The other stub games tally as `stub` (a warning) rather
+  than `failed`, so the season's other games still build and publish: a box-only final (box score,
+  drives, header; no plays; QA `no_plays_frame`), in `team_box`, `player_box`, `drives` and `qa`
+  but never in `pbp` or the play-derived datasets.
   **Truncated feeds** (21 games: 2002 ×2, 2003 ×12 mostly week 1, 2004 ×6, 2007 ×1; e.g.
   `230907009` = 17 plays over 4 drives) are different: sdv-py's corrupt-pbp check (<50 plays)
   returns the raw plays but no `plays_frame`, while the box score is complete. Their final IS

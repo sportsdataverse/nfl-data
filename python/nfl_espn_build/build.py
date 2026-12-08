@@ -17,6 +17,7 @@ change leaves a tag holding pre- and post-change seasons with no boundary.
 from __future__ import annotations
 
 import logging
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -249,34 +250,49 @@ def _upsert_manifest(
     return path
 
 
-def careers_frame(out: str | Path, through: int | None = None) -> pl.DataFrame:
+def careers_frame(
+    out: str | Path, through: int | None = None, written: frozenset[int] = frozenset()
+) -> pl.DataFrame:
     """``coach_careers`` from every ``coach_tendencies`` season parquet under ``out``.
 
-    With ``through``, every coach season from the history floor (2002) to ``through`` is
-    wanted: a missing one is downloaded from the published ``espn_nfl_coach_tendencies`` tag
-    first. A scheduled run in CI writes only the current season, so without this it summed
-    that one season and republished a one-season careers table every night. A season before
-    ``through`` still missing after the download raises, rather than publishing short careers;
-    ``through`` itself may be absent (no final game yet, or its schedule read failed).
+    With ``through`` (the run's last season), every coach season from the history floor (2002)
+    to the later of ``through`` and the latest season on the published
+    ``espn_nfl_coach_tendencies`` tag is wanted, and only those are summed. A season this run
+    ``written`` is read from ``out``; every other one is the tag's copy, downloaded to a
+    temporary directory, because a local file the run did not write may be stale (the
+    git-tracked ``nfl/espn`` copy lags the tag the nightly CI updates). A scheduled run in CI
+    writes only the current season, so without the download it summed that one season and
+    republished a one-season careers table every night; without the tag's latest season, a run
+    over a past range (``-s 2005 -e 2008``) published careers that stopped in 2008. A wanted
+    season still missing raises, rather than publishing short careers; only ``through`` past
+    the tag's latest may be absent (no final game yet, or its schedule read failed).
     """
     spec = REGISTRY["coach_tendencies"]
-    if through is not None:
-        seasons = list(range(_rolling.PBP_FLOOR, through + 1))
-        _rolling.download_missing("coach_tendencies", seasons, out)
+    if through is None:
+        files = sorted((Path(out) / spec.dataset).glob(f"{spec.stem}_*.parquet"))
+        log.info("coach_careers: summing %d coach season file(s)", len(files))
+        return coach_careers(files)
+    latest = max([through, *_rolling.tag_seasons("coach_tendencies")])
+    seasons = list(range(_rolling.PBP_FLOOR, latest + 1))
+    # ignore_cleanup_errors: Windows can still hold a just-read parquet open
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tag_dir:
+        tag = [s for s in seasons if s not in written]
+        _rolling.download_missing("coach_tendencies", tag, tag_dir)
+        paths = {
+            s: _rolling.season_path("coach_tendencies", s, tag_dir if s in tag else out)
+            for s in seasons
+        }
         missing = [
-            s
-            for s in seasons[:-1]
-            if not _rolling.season_path("coach_tendencies", s, out).is_file()
+            s for s in (seasons[:-1] if latest == through else seasons) if not paths[s].is_file()
         ]
         if missing:
             raise RuntimeError(
-                f"coach_careers through {through}: coach_tendencies missing for {missing}; "
+                f"coach_careers through {latest}: coach_tendencies missing for {missing}; "
                 "not publishing short careers"
             )
-    files = sorted((Path(out) / spec.dataset).glob(f"{spec.stem}_*.parquet"))
-    seasons = [f.stem.rsplit("_", 1)[-1] for f in files]
-    log.info("coach_careers: summing %d coach season(s) %s", len(files), seasons)
-    return coach_careers(files)
+        present = [s for s in seasons if paths[s].is_file()]
+        log.info("coach_careers: summing %d coach season(s) %s", len(present), present)
+        return coach_careers([paths[s] for s in present])
 
 
 def write_dataset(df: pl.DataFrame, spec: DatasetSpec, season: int, out: str | Path) -> Path | None:
@@ -362,8 +378,12 @@ def build_season(
     cache_dir: str | Path,
     out: str | Path,
     store: EspnStore | None = None,
+    coach_written: frozenset[int] = frozenset(),
 ) -> dict[str, Path | None]:
-    """Cut every requested dataset for one season from its cached finals."""
+    """Cut every requested dataset for one season from its cached finals.
+
+    ``coach_written``: the ``coach_tendencies`` seasons this run wrote, for ``coach_careers``.
+    """
     finals = load_season_finals(cache_dir, season)
     attach_crosswalk(finals, store, season)
     log.info("season %s: %d cached finals", season, len(finals))
@@ -372,7 +392,7 @@ def build_season(
     for name in datasets:
         spec = REGISTRY[name]
         if spec.tendencies == "careers":
-            df = careers_frame(out, through=season)
+            df = careers_frame(out, through=season, written=coach_written)
         elif spec.rolling:
             # only a pbp this run already WROTE is fresh; listing pbp after rolling_windows
             # (or an empty pbp) must not vouch for the file on disk

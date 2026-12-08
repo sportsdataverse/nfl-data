@@ -14,10 +14,12 @@ schedule's ``espn`` ids do not -- they miss 11 ESPN regular-season games
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 from pathlib import Path
 
 import polars as pl
+from nfl_model_publish.pbp_manifest import release_assets
 
 from nfl_espn_build.config import REGISTRY
 from nfl_espn_build.ingest import EspnStore, resolve_raw_root
@@ -67,6 +69,20 @@ def download_missing(dataset: str, seasons: list[int], out: str | Path) -> None:
             tmp.replace(path)
         else:
             tmp.unlink(missing_ok=True)
+
+
+def tag_seasons(dataset: str) -> list[int]:
+    """The seasons with a ``dataset`` parquet on its published tag.
+
+    A failed listing raises ``RuntimeError``, which the CLI's careers step logs and fails on.
+    """
+    spec = REGISTRY[dataset]
+    name = re.compile(rf"{re.escape(spec.stem)}_(\d{{4}})\.parquet")
+    try:
+        assets = release_assets(spec.tag, DEFAULT_REPO)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        raise RuntimeError(f"could not list the {spec.tag} tag: {exc}") from exc
+    return sorted(int(m[1]) for a in assets if (m := name.fullmatch(a)))
 
 
 def fetch_history(seasons: list[int], out: str | Path) -> None:

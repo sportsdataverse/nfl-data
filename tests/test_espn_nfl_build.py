@@ -67,6 +67,7 @@ def built(tmp_path_factory):
     # is none (its game dates read the fixture crosswalk, no stub needed)
     mp.setattr(rolling, "fetch_history", lambda seasons, out: None)
     mp.setattr(rolling, "PBP_FLOOR", 2025)  # the fixture season is the whole history
+    mp.setattr(rolling, "tag_seasons", lambda dataset: [])  # offline: nothing is published
     root = tmp_path_factory.mktemp("espn_nfl")
     cache, out = root / "cache", root / "out"
     rc = main(
@@ -213,15 +214,93 @@ def test_careers_fetch_the_coach_history_a_ci_run_does_not_write(built, tmp_path
         asked.append((dataset, list(seasons)))
         for s in seasons:  # the published 2024 season: the fixture's coaches, one season earlier
             p = rolling.season_path(dataset, s, out_root)
+            p.parent.mkdir(parents=True, exist_ok=True)
             if not p.is_file():
                 pl.read_parquet(cur).with_columns(pl.lit(s).alias("season")).write_parquet(p)
 
     monkeypatch.setattr(rolling, "PBP_FLOOR", 2024)
     monkeypatch.setattr(rolling, "download_missing", fake_download)
-    careers = build.careers_frame(root, through=2025)
-    assert asked == [("coach_tendencies", [2024, 2025])]
+    careers = build.careers_frame(root, through=2025, written=frozenset({2025}))
+    assert [(d, s) for d, s in asked] == [("coach_tendencies", [2024])]  # the season it wrote stays
     row = careers.filter(pl.col("coach") == "Nick Sirianni").row(0, named=True)
     assert row["seasons"] == 2 and row["first_season"] == 2024 and row["last_season"] == 2025
+
+
+def test_a_past_season_range_still_publishes_careers_through_the_latest_season(
+    built, tmp_path, monkeypatch
+):
+    # 2026-12-08: a -s 2005 -e 2008 republish cut the careers at 2008, dropping 2009-2026
+    _, out = built
+    cur = build.output_path(REGISTRY["coach_tendencies"], 2025, out)
+
+    def fake_download(dataset, seasons, out_root):  # each published season: the fixture's coaches
+        for s in seasons:
+            p = rolling.season_path(dataset, s, out_root)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if not p.is_file():
+                pl.read_parquet(cur).with_columns(pl.lit(s).alias("season")).write_parquet(p)
+
+    sent: list[Path] = []
+    # local copies the run did not write are not this run's: a stale (git-tracked) 2024 or 2026
+    # must lose to the tag's, and a 2031 the tag never had is not history at all
+    for s in (2024, 2026, 2031):
+        stale = rolling.season_path("coach_tendencies", s, tmp_path / "out")
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        pl.read_parquet(cur).with_columns(
+            pl.lit(s).alias("season"), pl.lit("Stale Coach").alias("coach")
+        ).write_parquet(stale)
+    monkeypatch.setattr(rolling, "PBP_FLOOR", 2024)
+    monkeypatch.setattr(rolling, "tag_seasons", lambda dataset: [2024, 2025, 2026])
+    monkeypatch.setattr(rolling, "download_missing", fake_download)
+    monkeypatch.setattr(
+        "nfl_espn_build.cli.publish_files", lambda tag, files, **kw: sent.extend(files)
+    )
+    rc = main(
+        [
+            "--dataset",
+            "coach_careers",
+            "-s",
+            "2024",
+            "--no-process",
+            "--raw-dir",
+            str(FIX),
+            "--cache-dir",
+            str(tmp_path / "cache"),
+            "--out",
+            str(tmp_path / "out"),
+            "--publish",
+            "--dry-run",
+        ]
+    )
+    assert rc == 0 and [f.name for f in sent] == ["coach_careers.parquet"]
+    row = pl.read_parquet(sent[0]).filter(pl.col("coach") == "Nick Sirianni").row(0, named=True)
+    assert row["seasons"] == 3 and row["first_season"] == 2024 and row["last_season"] == 2026
+    assert "Stale Coach" not in pl.read_parquet(sent[0])["coach"].to_list()
+
+
+def test_a_failed_tag_listing_fails_the_run_and_publishes_no_careers(built, tmp_path, monkeypatch):
+    def boom(dataset):
+        raise RuntimeError("could not list the espn_nfl_coach_tendencies tag: offline")
+
+    _, out = built
+    cur = build.output_path(REGISTRY["coach_tendencies"], 2025, out)
+
+    def fake_download(dataset, seasons, out_root):  # with a working listing, 2024 would publish
+        for s in seasons:
+            p = rolling.season_path(dataset, s, out_root)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            pl.read_parquet(cur).with_columns(pl.lit(s).alias("season")).write_parquet(p)
+
+    sent: list[Path] = []
+    monkeypatch.setattr(rolling, "PBP_FLOOR", 2024)
+    monkeypatch.setattr(rolling, "download_missing", fake_download)
+    monkeypatch.setattr(rolling, "tag_seasons", boom)
+    monkeypatch.setattr(
+        "nfl_espn_build.cli.publish_files", lambda tag, files, **kw: sent.extend(files)
+    )
+    args = ["--dataset", "coach_careers", "-s", "2024", "--no-process", "--raw-dir", str(FIX)]
+    args += ["--cache-dir", str(tmp_path), "--out", str(tmp_path), "--publish", "--dry-run"]
+    assert main(args) == 1 and sent == []
 
 
 def test_careers_refuse_a_short_history(built, tmp_path, monkeypatch):
@@ -234,11 +313,15 @@ def test_careers_refuse_a_short_history(built, tmp_path, monkeypatch):
         rolling, "download_missing", lambda dataset, seasons, out_root: None
     )  # gh failed
     with pytest.raises(RuntimeError, match=r"missing for \[2024\]"):
-        build.careers_frame(tmp_path, through=2025)
+        build.careers_frame(tmp_path, through=2025, written=frozenset({2025}))
     # the build season itself may be absent (no final game yet): the history alone is summed
     monkeypatch.setattr(rolling, "PBP_FLOOR", 2025)
-    careers = build.careers_frame(tmp_path, through=2026)
+    careers = build.careers_frame(tmp_path, through=2026, written=frozenset({2025}))
     assert careers.filter(pl.col("coach") == "Nick Sirianni")["seasons"].to_list() == [1]
+    # ...but a season already on the tag after the build season is history, never optional
+    monkeypatch.setattr(rolling, "tag_seasons", lambda dataset: [2025, 2027])
+    with pytest.raises(RuntimeError, match=r"missing for \[2026, 2027\]"):
+        build.careers_frame(tmp_path, through=2026, written=frozenset({2025}))
 
 
 def test_season_plays_carry_home_team_and_exclude_preseason(built):
@@ -278,8 +361,11 @@ def test_careers_are_cut_once_after_the_season_loop(built, monkeypatch):
     cuts: list[tuple[list[str], int]] = []
     real = build.build_season
 
+    written: list[frozenset[int]] = []
+
     def spy(datasets, season, **kw):
         cuts.append((list(datasets), season))
+        written.append(kw.get("coach_written", frozenset()))
         return real(datasets, season, **kw)
 
     monkeypatch.setattr("nfl_espn_build.cli.build_season", spy)
@@ -303,6 +389,8 @@ def test_careers_are_cut_once_after_the_season_loop(built, monkeypatch):
     assert rc == 0
     assert [c for c in cuts if "coach_careers" in c[0]] == [(["coach_careers"], 2025)]
     assert all("coach_careers" not in c[0] for c in cuts[:-1]) and len(cuts) == 3
+    # 2024 has no finals, so no coach season: careers read only the run's 2025 from --out
+    assert written[-1] == frozenset({2025})
 
 
 @pytest.mark.parametrize(

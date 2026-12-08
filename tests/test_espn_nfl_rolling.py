@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 from datetime import date
 from types import SimpleNamespace
 
@@ -172,6 +174,8 @@ def test_only_a_pbp_written_earlier_in_the_run_counts_as_fresh(tmp_path, monkeyp
 
 # the autouse _offline fixture swaps fetch_history for a no-op per test; keep the real one
 _REAL_FETCH_HISTORY = rolling.fetch_history
+#: likewise ``built`` stubs the tag listing for every test in this module
+_REAL_TAG_SEASONS = rolling.tag_seasons
 
 
 def test_a_failed_download_leaves_no_partial_parquet(tmp_path, monkeypatch):
@@ -188,3 +192,34 @@ def test_a_failed_download_leaves_no_partial_parquet(tmp_path, monkeypatch):
     _REAL_FETCH_HISTORY([2025], tmp_path)
     assert not target.exists()
     assert not any(target.parent.iterdir())
+
+
+def test_tag_seasons_reads_only_the_dataset_season_parquets(monkeypatch):
+    assets = {
+        "coach_tendencies_2026.parquet",
+        "coach_tendencies_2005.parquet",
+        "espn_nfl_coach_tendencies_in_data_repo.csv",
+        "coach_tendencies_2005.parquet.part",
+        "team_tendencies_2027.parquet",
+    }
+    seen = []
+    monkeypatch.setattr(rolling, "release_assets", lambda tag, repo: seen.append(tag) or assets)
+    assert _REAL_TAG_SEASONS("coach_tendencies") == [2005, 2026]
+    assert seen == [REGISTRY["coach_tendencies"].tag]
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        subprocess.CalledProcessError(1, ["gh", "release", "view"]),  # gh failed
+        FileNotFoundError("gh"),  # no gh on PATH
+        json.JSONDecodeError("bad", "", 0),  # gh printed something else
+    ],
+)
+def test_a_failed_tag_listing_raises_the_error_the_careers_step_catches(monkeypatch, exc):
+    def boom(tag, repo):
+        raise exc
+
+    monkeypatch.setattr(rolling, "release_assets", boom)
+    with pytest.raises(RuntimeError, match="could not list the espn_nfl_coach_tendencies tag"):
+        _REAL_TAG_SEASONS("coach_tendencies")

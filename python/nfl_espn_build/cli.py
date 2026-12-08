@@ -105,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     failed = 0
+    # coach seasons this run wrote: careers read these from --out, every other one from the tag
+    coach_written: set[int] = set()
     for season in seasons:
         if not args.no_process:
             tally = process_season(
@@ -124,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
         written = build_season(
             datasets, season, cache_dir=args.cache_dir, out=args.out, store=store
         )
+        if written.get("coach_tendencies") is not None:
+            coach_written.add(season)
         if args.publish:
             for name, path in written.items():
                 if path is None:
@@ -153,7 +157,12 @@ def main(argv: list[str] | None = None) -> int:
     elif careers:
         try:
             written = build_season(
-                ["coach_careers"], seasons[-1], cache_dir=args.cache_dir, out=args.out, store=store
+                ["coach_careers"],
+                seasons[-1],
+                cache_dir=args.cache_dir,
+                out=args.out,
+                store=store,
+                coach_written=frozenset(coach_written),
             )
         except RuntimeError as exc:  # a coach-season history gap: publish nothing, fail the run
             log.error("coach_careers skipped: %s", exc)

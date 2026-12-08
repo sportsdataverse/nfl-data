@@ -237,8 +237,8 @@ def final_is_current(path: Path) -> bool:
 
     A box-only final never is: it costs no processor run to rebuild, and the rebuild
     re-checks the summary, so a game whose play text arrives later gets processed.
-    Nor is a feed-season final whose plays did not get the NFL feed's text, or got it
-    from an older fill (``FEED_REV``).
+    Nor is a feed-season final from before the NFL feed's fill or from an older one
+    (``FEED_REV``); a feed that fails to load raises, so no final is written without it.
     """
     if not path.exists():
         return False
@@ -247,10 +247,7 @@ def final_is_current(path: Path) -> bool:
         bool(final)
         and final.get("processing_version") == processing_version()
         and not final.get("box_only")
-        and (
-            final.get("season") not in FEED_TEXT_SEASONS
-            or (final.get("text_source"), final.get("feed_rev")) == (TEXT_SOURCE, FEED_REV)
-        )
+        and (final.get("season") not in FEED_TEXT_SEASONS or final.get("feed_rev") == FEED_REV)
     )
 
 
@@ -293,8 +290,8 @@ def summary_has_box_score(summary: dict[str, Any]) -> bool:
 def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
     """Worker: read, process, cache one event. Returns ``(event_id, status)``.
 
-    A feed season's games (2005, :mod:`nfl_espn_build.nfl_feed`) first get their
-    play text from the NFL feed and are then processed like any other game.
+    A feed season's games (2005-2008, :mod:`nfl_espn_build.nfl_feed`) first get their
+    play text from the NFL feed where ESPN has no GSIS-style description, then are processed like any other game.
 
     ``"stub"`` is a completed game whose plays still carry no text (the 2003 OAK-TEN
     and 2014 PHI-WSH games, the 2008 AFC Championship): the processor cannot
@@ -316,7 +313,7 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
         summary = store.summary(season, event_id)
         if summary is None:
             return event_id, "missing"
-        # 2005: ESPN's plays carry no text; the NFL feed's play descriptions fill it
+        # 2005-2008: ESPN's plays carry no text, a label or a scoring summary; the NFL feed's descriptions fill it
         filled = apply_feed_text(summary, season, ev.get("game_id"))
         stub = status_state(summary) == "post" and not summary_has_play_text(summary)
         if stub and not summary_has_box_score(summary):
@@ -336,7 +333,8 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
         if final is None:
             return event_id, "not_final"
         final.update(
-            text_source=TEXT_SOURCE if filled else "espn", feed_rev=FEED_REV if filled else None
+            text_source=TEXT_SOURCE if filled else "espn",
+            feed_rev=FEED_REV if int(season) in FEED_TEXT_SEASONS else None,
         )
         write_final(final_path(cache_dir, season, event_id), final)
         if stub:

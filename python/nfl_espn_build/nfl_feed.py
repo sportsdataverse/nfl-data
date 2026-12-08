@@ -2,17 +2,22 @@
 
 ESPN's 2005 summaries ship stub plays: type, clock, down and distance,
 ``statYardage`` and scores, but no ``text`` (all but 17 games, and those carry a
-single text play each). The processor parses players, yards splits, penalties
-and turnovers out of ``text``, so this fills it with the NFL's GSIS play
+single text play each). In 2006-2007 ESPN writes only a label ("Rush", "Pass Completion",
+"Face Mask (15 Yards)") or a scoring summary on essentially every play (one 2007 play is
+otherwise), in 2008 on ~38% of them. The processor parses players, yards splits, penalties and turnovers out of ``text``,
+so this fills every play without a GSIS-style description (no ``J.Smith`` name token, see
+:func:`_textless`) with the NFL's GSIS play
 description (``desc`` in this repo's ``nfl_model_pbp`` release), the same text
-format ESPN itself carries from 2009 on. ESPN's 2005 ``sequenceNumber`` is the
-GSIS ``play_id``, so plays join exactly on ``(nflverse game_id, play_id)``; the
+format ESPN itself carries from 2009 on. ESPN's 2005-2008 ``sequenceNumber`` is the
+GSIS ``play_id`` (98.8-99.9% of plays per season land on a GSIS row at the same
+clock), so plays join exactly on ``(nflverse game_id, play_id)``; the
 few whose ESPN sequence is off are placed by a window fallback (see
 :func:`fill_play_text`). Every filled play is tagged ``text_source = "nfl_gsis"``
 and ``reshape_pbp`` stamps ``"espn"`` on the rest.
 
 Not filled: ``Timeout`` and end-of-period rows (``nfl_model_pbp`` drops the GSIS
-timeout rows, so a 2005 timeout charges no team), and a play ESPN already gave text.
+timeout rows, so a feed-season timeout charges no team), and a play ESPN already gave
+a GSIS-style description (its GSIS row is then never given to another play).
 Dropped: the few 2005 rows with neither a type nor a GSIS match (``sequenceNumber``
 "1" at 0:00 carrying the final score, which the processor would put first and spread
 over the whole game).
@@ -22,17 +27,23 @@ from __future__ import annotations
 
 import functools
 import logging
+import re
 from typing import Any
 
 log = logging.getLogger(__name__)
 
 #: seasons whose ESPN plays get their text from the NFL feed
-FEED_TEXT_SEASONS = frozenset({2005})
+FEED_TEXT_SEASONS = frozenset({2005, 2006, 2007, 2008})
 TEXT_SOURCE = "nfl_gsis"
 #: stamped on a feed final; bump it when the fill logic changes so cached feed finals rebuild
-FEED_REV = 1
+FEED_REV = 4
 #: seconds two clocks may differ and still be one play
 _CLOCK_SLACK = 5
+#: a game whose ESPN ids join fewer of its text-less plays than this numbers its plays its own way:
+#: 2008 PHI-DAL 280915006 and the AFC Championship 290118023 carry ESPN's own small sequence numbers
+#: (2..185, 2..203, gapped) and join none; every other game joins >= 96%. Such a game gets no text
+#: at all rather than guesses from the window alone
+_MIN_EXACT_SHARE = 0.5
 
 #: ESPN play types with no GSIS play row to take text from
 _NO_FEED_TYPES = frozenset(
@@ -113,6 +124,24 @@ def _down(v: Any) -> int | None:
     return n if n > 0 else None  # ESPN writes 0 or -1 where GSIS has none (kickoffs, tries)
 
 
+def _seq(p: dict[str, Any]) -> int | None:
+    try:
+        return int(p.get("sequenceNumber"))
+    except (TypeError, ValueError):
+        return None
+
+
+#: a GSIS play description names its players "J.Smith" / "Dh.Jones"; ESPN's 2005-2008 labels
+#: ("Pass Completion", "Face Mask (15 Yards)") and scoring summaries ("Larry Johnson rush for a
+#: 1 yard Touchdown.") never do; the lookahead keeps initials ("T.J. Duckett rush ...") out
+_GSIS_NAME = re.compile(r"\b[A-Z][a-z]{0,2}\.(?![A-Z]\.)[A-Z]")
+
+
+def _textless(p: dict[str, Any]) -> bool:
+    """No GSIS-style description: no text, a label, or a scoring summary (2005-2008)."""
+    return not _GSIS_NAME.search(str(p.get("text") or ""))
+
+
 def fill_play_text(summary: dict[str, Any], rows: dict[int, dict[str, Any]]) -> int:
     """Fill each text-less drive play's ``text`` from its GSIS row, in place. Returns the count filled.
 
@@ -122,12 +151,13 @@ def fill_play_text(summary: dict[str, Any], rows: dict[int, dict[str, Any]]) -> 
     one fits and also has the play's down, distance and spot. Either way the GSIS row is a play
     whose clock agrees within ``_CLOCK_SLACK`` seconds; a play with no match keeps no
     text, as before. A play with neither a type nor a match is dropped from its drive.
+    A game whose ids join fewer than ``_MIN_EXACT_SHARE`` of its plays is left untouched (0).
     """
     # timeouts and period ends have no GSIS play row (nfl_model_pbp drops them): never filled
     plays = [
         p
         for p in _drive_plays(summary)
-        if not p.get("text") and (p.get("type") or {}).get("text") not in _NO_FEED_TYPES
+        if _textless(p) and (p.get("type") or {}).get("text") not in _NO_FEED_TYPES
     ]
 
     def fits(p: dict[str, Any], pid: int, window: bool = False) -> bool:
@@ -152,15 +182,20 @@ def fill_play_text(summary: dict[str, Any], rows: dict[int, dict[str, Any]]) -> 
         return ok
 
     match: dict[int, int] = {}
-    used: set[int] = set()
+    # a play ESPN gave real text keeps it, and its GSIS row is not another play's
+    used = {_seq(p) for p in _drive_plays(summary) if not _textless(p)} - {None}
     for i, p in enumerate(plays):
-        try:
-            pid = int(p.get("sequenceNumber"))
-        except (TypeError, ValueError):
-            continue
+        pid = _seq(p)
         if pid in rows and pid not in used and fits(p, pid):
             match[i] = pid
             used.add(pid)
+    if len(match) < _MIN_EXACT_SHARE * len(plays):
+        log.warning(
+            "ESPN sequenceNumber joins %d of %d text-less plays to a GSIS play_id: play text not filled",
+            len(match),
+            len(plays),
+        )
+        return 0
     # GSIS play_ids are not always in game order (a corrected play keeps a later id): window by row order
     order = {pid: k for k, pid in enumerate(rows)}
     for i, p in enumerate(plays):

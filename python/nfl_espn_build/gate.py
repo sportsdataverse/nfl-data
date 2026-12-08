@@ -48,8 +48,8 @@ def expected_games(raw_dir: str | Path, season: int) -> tuple[set[int], int, int
 
     Replaces the fixed 2005 bound (C-NF-11): ESPN serves no play text for 2005 (17 of 268 games have it, on
     the site API and Core alike, probed 2026-10-27), so a rescrape cannot fill it, and every other season can
-    lose games the same way. A feed season (2005) counts its plays after the NFL feed's text fills them, as the
-    processor does. A stub game gets a box-only final with no plays (absent from pbp); a truncated ("partial")
+    lose games the same way. A feed season (2005-2008, ``nfl_feed.FEED_TEXT_SEASONS``) counts its plays after
+    the NFL feed's text fills them, as the processor does. A stub game gets a box-only final with no plays (absent from pbp); a truncated ("partial")
     one is kept.
     """
     from nfl_espn_build.ingest import EspnStore

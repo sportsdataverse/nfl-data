@@ -39,8 +39,11 @@ def test_fill_play_text_joins_espn_sequence_to_gsis_play_id():
     plays = nfl_feed._drive_plays(summary)
     assert plays and not any(p.get("text") for p in plays)  # ESPN 2005: stub plays
     rows = _rows()
+    off = next(p for p in plays if int(p["sequenceNumber"]) in rows)
+    off["period"] = {**off["period"], "number": rows[int(off["sequenceNumber"])]["qtr"] % 4 + 1}
     n = nfl_feed.fill_play_text(summary, rows)
     filled = [p for p in plays if p.get("text")]
+    assert off in filled  # ESPN's quarter is off by one on some plays; GSIS's replaces it
     assert n == len(filled) and n > 0.9 * sum(
         p["type"].get("text") not in nfl_feed._NO_FEED_TYPES for p in plays
     )
@@ -153,6 +156,67 @@ def test_gate_counts_a_feed_season_game_as_expected(tmp_path, monkeypatch):
     assert gate.expected_games(tmp_path, 2005) == ({EVENT}, 0, 0)
 
 
+def test_label_only_text_is_filled_and_real_text_keeps_its_row():
+    # 2006-2008: ESPN writes real text on some plays and only the type label ("Rush") on others
+    rows = _rows()
+    summary = _summary()
+    drive = next(
+        d
+        for d in summary["drives"]["previous"]
+        if sum(
+            int(p["sequenceNumber"]) in rows and p["type"].get("text") == "Rush" for p in d["plays"]
+        )
+        >= 2
+    )
+    rushes = [
+        p
+        for p in drive["plays"]
+        if int(p["sequenceNumber"]) in rows and p["type"].get("text") == "Rush"
+    ]
+    labeled, real = rushes[0], rushes[1]
+    labeled["text"] = "Rush "
+    real["text"] = "J.Smith right end to BUF 30 for 4 yards (K.Jones)."
+    # a text-less twin at the real play's clock and state whose id joins nothing: the window would
+    # take the real play's GSIS row if that row were not already the real play's
+    twin = {**copy.deepcopy(real), "sequenceNumber": "999999"}
+    twin.pop("text")
+    drive["plays"].insert(drive["plays"].index(real) + 1, twin)
+    nfl_feed.fill_play_text(summary, rows)
+    assert labeled["text"] == rows[int(labeled["sequenceNumber"])]["desc"]
+    assert labeled["text_source"] == nfl_feed.TEXT_SOURCE
+    assert real["text"].startswith("J.Smith") and "text_source" not in real
+    assert not twin.get("text")
+
+
+def test_a_game_whose_ids_do_not_join_is_left_untouched():
+    # 2008 PHI-DAL and the AFC Championship carry ESPN's own small ids: the window alone would only guess
+    rows = _rows()
+    summary = _summary()
+    for k, p in enumerate(nfl_feed._drive_plays(summary)):
+        p["sequenceNumber"] = str(900000 + k)
+    before = copy.deepcopy(summary)
+    assert nfl_feed.fill_play_text(summary, rows) == 0
+    assert summary == before
+
+
+@pytest.mark.parametrize(
+    ("text", "textless"),
+    [
+        (None, True),
+        ("Rush", True),
+        ("Pass Completion", True),  # ESPN 2006-2008 label on a "Pass" play
+        ("Face Mask (15 Yards)", True),
+        ("Larry Johnson rush for a 1 yard Touchdown.", True),  # ESPN scoring summary
+        ("T.J. Duckett rush for a 1 yard Touchdown.", True),  # initials are not a GSIS name
+        ("(14:55) L.Jordan left end to OAK 35 for 7 yards (E.Wilson, R.Seymour).", False),
+        ("J.Elam extra point is GOOD, Center-M.Schneck, Holder-M.Koenen.", False),
+        ("P.Hillis up the middle to CIN 35 for 2 yards (R.Maualuga; Dh.Jones).", False),
+    ],
+)
+def test_textless_means_no_gsis_style_description(text, textless):
+    assert nfl_feed._textless({"text": text, "type": {"text": "Pass"}}) is textless
+
+
 def test_down_reads_espn_no_down_markers_as_none():
     assert [nfl_feed._down(v) for v in (-1, 0, None, "x", 3)] == [None, None, None, None, 3]
 
@@ -162,7 +226,8 @@ def test_apply_feed_text_only_in_feed_seasons(monkeypatch):
     monkeypatch.setattr(
         nfl_feed, "feed_rows", lambda season: calls.append(season) or {GAME_ID: _rows()}
     )
-    assert nfl_feed.apply_feed_text(_summary(), 2006, GAME_ID) == 0 and calls == []
+    assert nfl_feed.apply_feed_text(_summary(), 2009, GAME_ID) == 0 and calls == []
+    assert nfl_feed.apply_feed_text(_summary(), 2006, GAME_ID) > 100 and calls == [2006]
     assert nfl_feed.apply_feed_text(_summary(), 2005, "2005_01_XXX_YYY") == 0
     assert nfl_feed.apply_feed_text(_summary(), 2005, GAME_ID) > 100
 
@@ -209,21 +274,37 @@ def test_feed_season_game_is_processed_with_nfl_text(tmp_path, feed):
     assert (pbp["homeScore"][-1], pbp["awayScore"][-1]) == (home, away)
 
 
-def test_feed_season_final_without_feed_text_is_not_current(tmp_path, feed):
+def test_feed_season_final_from_before_this_fill_is_not_current(tmp_path, feed):
     cache = tmp_path / "cache"
     ev = {"espn_event_id": EVENT, "game_id": GAME_ID}
     process._process_one((str(FIX), 2005, ev, str(cache)))
     path = process.final_path(cache, 2005, EVENT)
     final = process.read_final(path)
     assert process.final_is_current(path)
+    # a game the feed left as it was (all real ESPN text, or ids that do not join) is current too
+    process.write_final(path, {**final, "text_source": "espn"})
+    assert process.final_is_current(path)
     stale = [
-        {**final, "text_source": "espn"},
+        {**final, "feed_rev": None},
         {**final, "feed_rev": nfl_feed.FEED_REV - 1},  # an older fill
         {k: v for k, v in final.items() if k not in ("text_source", "feed_rev")},  # pre-feed final
     ]
     for f in stale:
         process.write_final(path, f)
         assert not process.final_is_current(path)
+
+
+def test_feed_season_game_the_feed_leaves_alone_is_current(tmp_path, feed, monkeypatch):
+    # 2008: 151 games carry ESPN's own GSIS-style text on every play, so the fill reports 0;
+    # stamped with the current FEED_REV, their finals are not rebuilt on every run
+    real = nfl_feed.apply_feed_text
+    monkeypatch.setattr(process, "apply_feed_text", lambda *a: real(*a) and 0)
+    cache = tmp_path / "cache"
+    process._process_one((str(FIX), 2005, {"espn_event_id": EVENT, "game_id": GAME_ID}, str(cache)))
+    path = process.final_path(cache, 2005, EVENT)
+    final = process.read_final(path)
+    assert (final["text_source"], final["feed_rev"]) == ("espn", nfl_feed.FEED_REV)
+    assert process.final_is_current(path)
 
 
 def test_non_feed_season_pbp_is_stamped_espn(monkeypatch):

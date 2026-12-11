@@ -34,6 +34,9 @@ jobs:
             .github
             pyproject.toml
             uv.lock
+            # the real-data fixtures test_team_adjustment_ledger / test_team_summaries read
+            nfl/model_pbp/model_pbp_2024.parquet
+            nfl/team_summaries/team_summaries_2024.parquet
           sparse-checkout-cone-mode: false
 
       - name: Set up uv

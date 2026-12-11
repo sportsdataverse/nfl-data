@@ -238,6 +238,7 @@ def test_luck_columns_are_appended_in_order_with_their_dtypes(luck):
         pl.Float64,
         pl.Int64,
         pl.Utf8,
+        pl.Int64,
     ]
     assert luck.height == 32 and luck["team_id"].n_unique() == 32
     assert luck["paper_index_span"].unique().to_list() == ["holdout"]
@@ -254,6 +255,7 @@ def test_luck_wins_is_wins_minus_deserved_on_a_hand_computed_team(luck):
     assert nyg["deserved_wins"] == pytest.approx(deserved, abs=1e-12)
     assert nyg["luck_wins"] == pytest.approx(2 - deserved, abs=1e-12)
     assert nyg["luck_wins"] + nyg["deserved_wins"] == pytest.approx(2.0, abs=1e-12)  # the wins
+    assert nyg["paper_index_wins"] == 2
     assert nyg["luck_z"] == pytest.approx((2 - deserved) / math.sqrt(variance), abs=1e-12)
     assert nyg["luck_z"] == pytest.approx(0.8364859100276172, abs=1e-9)
 
@@ -263,6 +265,19 @@ def test_season_deserved_wins_sum_to_the_scored_games(luck):
     assert luck["deserved_wins"].sum() == pytest.approx(scored_reg_games, abs=1e-9)
     assert luck["paper_index_games_n"].sum() == 2 * scored_reg_games
     assert luck["luck_wins"].sum() == pytest.approx(0.0, abs=1e-9)  # one win per scored game
+    assert luck["paper_index_wins"].sum() == scored_reg_games
+
+
+def test_paper_index_wins_is_luck_plus_deserved_and_zero_without_a_game(luck):
+    """The college twin's identity, on every team of the real 2022 slice."""
+    scored = luck.filter(pl.col("paper_index_games_n") > 0)
+    assert scored["paper_index_wins"].to_list() == pytest.approx(
+        (scored["luck_wins"] + scored["deserved_wins"]).to_list(), abs=1e-9
+    )
+    assert (scored["paper_index_wins"] <= scored["paper_index_games_n"]).all()
+    unscored = luck.filter(pl.col("paper_index_games_n") == 0)
+    assert unscored.height and unscored["paper_index_wins"].to_list() == [0] * unscored.height
+    assert _row(luck, WSH)["paper_index_wins"] == 0  # the tie is not a game
 
 
 def test_ranks_are_over_the_teams_with_a_value_and_differ_by_metric(luck):
@@ -437,6 +452,7 @@ def test_before_the_espn_floor_nothing_is_loaded_and_luck_is_null(monkeypatch):
     monkeypatch.setattr(stage, "load_espn_pbp", _refuse)
     table = attach_luck(_teams(2001), season_games(2001, pl.Series(["2001_01_NYG_DEN"])), 2001)
     assert table["paper_index_games_n"].unique().to_list() == [0]
+    assert table["paper_index_wins"].unique().to_list() == [0]
     assert table.select(pl.col("deserved_wins", "luck_wins", "luck_z").is_null().all()).row(0) == (
         True,
         True,

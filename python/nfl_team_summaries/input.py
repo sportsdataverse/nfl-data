@@ -191,9 +191,9 @@ def prepare_plays(
         int=_flag("interception").cast(pl.Float64),
         fumble_vec=_flag("fumble").cast(pl.Float64),
         # sdv-py tendencies' drive points: 7 for a touchdown drive, 3 for a
-        # field goal, else 0 (the extra point is not the drive's doing). The
-        # 1999-2001 assets carry no fixed_drive_result: points are then UNKNOWN
-        # (null), never 0, and the builder publishes no points-per-trip for them
+        # field goal, else 0 (the extra point is not the drive's doing). An asset
+        # without a fixed_drive_result column has UNKNOWN points (null), never 0,
+        # and the builder publishes no points per trip or per drive for it
         drive_points=pl.when(pl.col("fixed_drive_result") == "Touchdown")
         .then(7.0)
         .when(pl.col("fixed_drive_result") == "Field goal")

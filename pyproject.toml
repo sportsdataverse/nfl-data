@@ -6,7 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     # tracks sdv-py main since 2026-11-12 (owner call); the reprocess stamp carries the locked sha, so a re-lock re-stales finals
     "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py@main",
-    "polars>=1.17",  # join(maintain_order=) (model_training) needs 1.17
+    "polars>=2.0,<3",  # owner rule: polars 2.x everywhere (join(maintain_order=) needs >=1.17)
     "pyarrow>=15.0",
     "requests>=2.28",
     "tqdm>=4.66",

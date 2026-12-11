@@ -50,6 +50,7 @@ _NOT_METRICS = frozenset(
         "deserved_wins",
         "luck_wins",
         "luck_z",
+        "paper_index_wins",
     }
 )
 #: a rank, a percentile (incl. cohort ``_pos_pct`` / ``_conf_pct``) or a sample size

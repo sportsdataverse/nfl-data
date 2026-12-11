@@ -140,3 +140,8 @@ data_pipelines:
     wraps: nfl_team_summaries.paper_index
     workflow: espn_nfl_cron.yml
     release_tag: nfl_paper_index_games
+  team_adjustment_ledger:
+    stage: python/nfl_data_10_team_adjustment_ledger.py
+    wraps: nfl_team_summaries.ledger
+    workflow: nfl_pbp_cron.yml
+    release_tag: nfl_team_adjustment_ledger

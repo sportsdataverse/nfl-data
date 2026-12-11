@@ -18,8 +18,8 @@ producer parts only:
   games the summaries' plays cover, cut by the plays' own game ids.
 * :func:`attach_luck` -- sdv-py's ``deserved_wins`` roll-up of those rows joined
   onto the season's ``team_summaries``: ``deserved_wins``, ``luck_wins``
-  (wins - deserved), ``luck_z``, their ranks, ``paper_index_games_n`` and
-  ``paper_index_span``.
+  (wins - deserved), ``luck_z``, their ranks, ``paper_index_games_n``,
+  ``paper_index_span`` and ``paper_index_wins``.
 
 Input. The Paper Index reads ESPN-shape columns (``EPA_success``, ``havoc``,
 ``scoring_opp``, ``drive.isScore`` ...) that ``nfl_model_pbp`` does not carry,
@@ -91,6 +91,8 @@ LUCK_COLUMNS: tuple[str, ...] = (
     "luck_z_rank",
     "paper_index_games_n",
     "paper_index_span",
+    # appended last (NM-0301, the college twin's #187) so no column before it moves
+    "paper_index_wins",
 )
 
 #: what :func:`attach_luck` rolls up when a season has no ESPN library (before ``FLOOR``)
@@ -259,9 +261,11 @@ def attach_luck(team_data: pl.DataFrame, games: pl.DataFrame, season: int) -> pl
     """Join the season's deserved wins and luck onto a ``team_summaries`` frame.
 
     ``games`` is :func:`season_games` output. The sums are sdv-py ``deserved_wins``;
-    ``luck_wins + deserved_wins`` is the team's wins over the ``paper_index_games_n``
-    games counted (a tie and a game the Paper Index cannot score are in neither).
-    A team with no scored game gets ``paper_index_games_n = 0`` and null luck.
+    ``paper_index_wins`` is sdv-py's ``wins``, the team's wins over the
+    ``paper_index_games_n`` games counted (a tie and a game the Paper Index cannot
+    score are in neither), so ``paper_index_wins == luck_wins + deserved_wins``.
+    A team with no scored game gets ``paper_index_games_n = paper_index_wins = 0``
+    and null luck.
     Ranks are over the frame's teams that have a value, 1 = the luckiest, as the
     table's other ranks of a metric that can be absent.
 
@@ -292,12 +296,18 @@ def attach_luck(team_data: pl.DataFrame, games: pl.DataFrame, season: int) -> pl
             "team_summaries row; refusing to drop their games from the table"
         )
     luck = luck.select(
-        "team_id", "deserved_wins", "luck_wins", "luck_z", paper_index_games_n=pl.col("games")
+        "team_id",
+        "deserved_wins",
+        "luck_wins",
+        "luck_z",
+        paper_index_games_n=pl.col("games"),
+        paper_index_wins=pl.col("wins"),
     )
     return (
         team_data.join(luck, on="team_id", how="left", validate="1:1")
         .with_columns(
             paper_index_games_n=pl.col("paper_index_games_n").fill_null(0),
+            paper_index_wins=pl.col("paper_index_wins").fill_null(0),
             luck_wins_rank=_rank("luck_wins", descending=True),
             luck_z_rank=_rank("luck_z", descending=True),
             paper_index_span=pl.lit(paper_index_span(season)),

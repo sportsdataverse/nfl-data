@@ -1263,7 +1263,8 @@ STRENGTH_FACED = {"off_strength_faced": True, "def_strength_faced": False}
 
 
 def test_no_drive_results_means_no_points_per_trip():
-    """1999-2001 ``model_pbp`` carry no ``fixed_drive_result``.
+    """An asset without a ``fixed_drive_result`` column (the committed 1999-2001 ones
+    carry it; this guards a feed that does not).
 
     The season must still build. Its points per trip are UNKNOWN -- null and
     unranked, never 0.0 (which ``sum()`` over null points would produce) -- while
@@ -1338,16 +1339,23 @@ def test_points_per_drive_on_the_real_2024_season(drives_2024):
     assert pts_off == pytest.approx(pts_def, abs=1e-6)
     # the league mean sits where NFL drives score (about 2 points a drive)
     assert 1.5 < pts_off / n_off.sum() < 2.5
-    # Baltimore by hand from the plays: 7 / 3 / 0 per distinct drive
-    bal_id = "33"
-    by_drive = (
-        plays.filter(pl.col("pos_team_id") == bal_id)
-        .group_by("drive_id")
-        .agg(pl.col("drive_points").first())
+    # Baltimore from the SCORING plays, independent of fixed_drive_result: 7 per
+    # offensive touchdown, 3 per made field goal (2024 has no split drive)
+    raw = pl.read_parquet(ROOT / "nfl" / "model_pbp" / "model_pbp_2024.parquet").filter(
+        (pl.col("season_type") == "REG") & (pl.col("posteam") == "BAL")
     )
-    bal = d.filter(pl.col("pos_team_id") == bal_id).row(0, named=True)
-    assert bal["pts_per_drive_n_off"] == by_drive.height
-    assert bal["pts_per_drive_off"] == pytest.approx(by_drive["drive_points"].mean())
+    tds = raw.filter(
+        (pl.col("touchdown") == 1)
+        & (pl.col("td_team") == "BAL")
+        & pl.col("play_type").is_in(["pass", "run"])
+    ).height
+    fgs = raw.filter(pl.col("field_goal_result") == "made").height
+    bal = d.filter(pl.col("pos_team_id") == "33").row(0, named=True)  # BAL's ESPN id
+    assert (
+        bal["pts_per_drive_n_off"]
+        == plays.filter(pl.col("pos_team_id") == "33")["drive_id"].n_unique()
+    )
+    assert bal["pts_per_drive_off"] * bal["pts_per_drive_n_off"] == pytest.approx(7 * tds + 3 * fgs)
     ranks = d["pts_per_drive_margin_rank"]
     assert ranks.null_count() == 0 and ranks.sum() == pytest.approx(32 * 33 / 2)
 

@@ -496,8 +496,9 @@ def _drives(plays: pl.DataFrame, group: str, ascending: bool) -> pl.DataFrame:
         total_gained_yards=pl.col("total_gained_yards").sum(),
         pts_per_opp_n=pl.col("opp").sum().cast(pl.Int64),
         opp_points=pl.col("points").filter(pl.col("opp") == True).sum(),  # noqa: E712
-        # every drive with a scrimmage snap, the college twin's owned drives (an nflverse
-        # drive belongs to one offense)
+        # every drive with a scrimmage snap, the college twin's owned drives (grouped by
+        # side, so a drive_id that spans two offenses -- see CLAUDE.md "split drives" --
+        # counts once for each)
         pts_per_drive_n=pl.len().cast(pl.Int64),
         drive_points=pl.col("points").sum(),
         # sum() skips nulls: an asset without drive results would read as 0 points
@@ -515,7 +516,7 @@ def _drives(plays: pl.DataFrame, group: str, ascending: bool) -> pl.DataFrame:
             pts_per_opp=pl.when((pl.col("pts_per_opp_n") > 0) & pl.col("points_known"))
             .then(pl.col("opp_points") / pl.col("pts_per_opp_n"))
             .otherwise(None),
-            # same guard: 1999-2001 assets carry no fixed_drive_result
+            # same guard: an asset without a fixed_drive_result column
             pts_per_drive=pl.when((pl.col("pts_per_drive_n") > 0) & pl.col("points_known"))
             .then(pl.col("drive_points") / pl.col("pts_per_drive_n"))
             .otherwise(None),

@@ -45,12 +45,13 @@ bash scripts/espn_nfl_data.sh -s 2002 -e 2026                                # b
 ## Conventions
 
 - **Python `>=3.11`**, uv-packaged (PEP 621 `[project]` + PEP 735 `[dependency-groups]`); CI runs
-  Python 3.12. polars `>=1.17` (the first with `join(maintain_order=)`, which the trainers use; the
-  lock resolves 2.0), xgboost `>=2.0`. No `setup.py`.
-- **sdv-py pin:** `sportsdataverse>=0.0.65` in `pyproject.toml`, BUT both cron workflows then
-  `uv pip install "sportsdataverse @ git+...sportsdataverse-py.git@main"` because the producer
-  surface (`calculate_xyac`, `build_nfl_rosters`, `build_nfl_players`, etc.) landed on sdv-py `main`
-  after the pinned release. Re-pin to a PyPI release once it ships those (TODOs in the workflows).
+  Python 3.12. polars `>=2.0,<3` (owner rule: polars 2.x everywhere;
+  the trainers' `join(maintain_order=)` needs >=1.17), xgboost `>=2.0`. No `setup.py`.
+- **sdv-py pin:** `sportsdataverse @ git+...sportsdataverse-py@main` in `pyproject.toml`, pinned
+  to a sha in `uv.lock` (bump: `uv lock --upgrade-package sportsdataverse`, own `build(deps)` commit).
+  Workflows that only `uv sync` (e.g. `nfl_ratings_weekly.yml`) run the locked sha;
+  `nfl_pbp_cron.yml` and `nfl_model_pipeline.yml` then `uv pip install --reinstall` sdv-py `main`,
+  so they run whatever main is at launch.
 - Commits: Conventional Commits. **Never add AI co-author trailers to commits or PRs.**
 
 ## Inputs / Outputs

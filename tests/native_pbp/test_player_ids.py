@@ -89,9 +89,10 @@ def test_build_season_writes_player_columns(tmp_path):
     out = pl.read_parquet(
         build_season(2024, raw_dir=_seed_raw_dir(tmp_path / "raw"), out_dir=tmp_path / "out")
     )
-    # appended where build_season puts them: after the build columns, before any enrich column
-    i = out.columns.index("series_success") + 1
+    # appended as one block after the sdv-py build columns (build_season adds its game columns after it)
+    i = out.columns.index("passer")
     assert out.columns[i : i + len(_PLAYER_ID_COLUMNS)] == list(_PLAYER_ID_COLUMNS)
+    assert i > out.columns.index("series_success")
 
 
 def test_the_jersey_description_tells_same_name_rushers_apart():

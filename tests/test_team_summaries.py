@@ -46,6 +46,7 @@ from nfl_team_summaries.build import (
 from nfl_team_summaries.crosswalk import attach_team_ids, load_crosswalk
 from nfl_team_summaries.input import filter_season_types, prepare_plays
 from nfl_team_summaries.rbsdm import _RANKED as RBSDM_RANKED
+from nfl_team_summaries.rbsdm import _luck as rbsdm_luck
 from sportsdataverse.cfb import cfb_adjusted_epa
 
 FIX = Path(__file__).parent / "fixtures"
@@ -563,6 +564,37 @@ def test_rbsdm_extras_present_and_ranked(tables):
     if r.height > 1:
         ranks = r["luck_opp_fg_pct_def_rank"]
         assert ranks[0] == ranks.min() and ranks[0] <= ranks[-1]
+
+
+def test_luck_files_a_fumble_under_the_fumbler_in_int64_counts():
+    # KC punts to BAL and BAL's returner muffs it, KC recovers: BAL's lost fumble, KC
+    # forced it (posteam grouping filed it under KC). A KC run fumble BAL recovers.
+    raw = pl.DataFrame(
+        {
+            "posteam": ["KC", "KC", "KC"],
+            "defteam": ["BAL", "BAL", "BAL"],
+            "fumble": [1, 1, 0],
+            "fumble_lost": [1, 1, 0],
+            "fumbled_1_team": ["BAL", "KC", None],
+            "field_goal_attempt": [0, 0, 1],
+            "field_goal_result": [None, None, "made"],
+        }
+    )
+    out = {r["pos_team_id"]: r for r in rbsdm_luck(raw).iter_rows(named=True)}
+    bal, kc = out["33"], out["12"]
+    assert (bal["fumbles_off"], bal["luck_fumble_rec_pct_off"]) == (1, 0.0)
+    assert (kc["fumbles_off"], kc["fumbles_forced_def"]) == (1, 1)
+    assert (bal["fumbles_forced_def"], bal["luck_fumble_rec_pct_def"]) == (1, 1.0)
+    assert (bal["opp_fg_att_def"], bal["luck_opp_fg_pct_def"]) == (1, 1.0)
+    assert kc["opp_fg_att_def"] is None  # no try against KC: filled 0 by team_extras
+    assert rbsdm_luck(raw).schema["fumbles_off"] == pl.Int64
+
+
+def test_luck_counts_are_zero_not_null_for_a_team_without_any(tables):
+    _, out = tables
+    ts = out["team_summaries"]
+    for c in ("fumbles_off", "fumbles_forced_def", "opp_fg_att_def", "luck_opp_fg_pct_def_n"):
+        assert ts.schema[c] == pl.Int64 and ts[c].null_count() == 0, c
 
 
 def test_series_columns_survive_an_asset_without_series():

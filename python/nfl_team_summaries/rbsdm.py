@@ -118,23 +118,44 @@ def _fourth_downs(raw: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+#: luck counts: a team with none has 0, not null (its shares stay null: no fumble, no rate)
+_LUCK_COUNTS = (
+    "fumbles_off",
+    "luck_fumble_rec_pct_off_n",
+    "fumbles_forced_def",
+    "luck_fumble_rec_pct_def_n",
+    "opp_fg_att_def",
+    "luck_opp_fg_pct_def_n",
+)
+
+
 def _luck(raw: pl.DataFrame) -> pl.DataFrame:
+    """rbsdm.com luck: fumble recovery share for and against, opponents' field-goal share.
+
+    A fumble is the fumbler's (``fumbled_1_team``: a muffed punt is the RECEIVING
+    team's, not ``posteam``'s), and the other team forced it, as ``build._turnovers``
+    files giveaways; college's ``game_luck_counts`` does the same.
+    """
     fum = raw.filter((pl.col("fumble").fill_null(0) == 1) & pl.col("posteam").is_not_null())
-    fum = attach_team_ids(fum, "posteam", "pos_team")
-    fum = attach_team_ids(fum, "defteam", "def_pos_team")
-    own = fum.group_by("pos_team_id").agg(
-        fumbles_off=pl.len(),
+    fumbler = (
+        pl.coalesce("fumbled_1_team", "posteam")
+        if "fumbled_1_team" in raw.columns
+        else pl.col("posteam")
+    )
+    other = (
+        pl.when(fumbler == pl.col("posteam")).then(pl.col("defteam")).otherwise(pl.col("posteam"))
+    )
+    fum = fum.with_columns(__fumbler=fumbler, __forcer=other)
+    fum = attach_team_ids(attach_team_ids(fum, "__fumbler", "fumbler"), "__forcer", "forcer")
+    own = fum.group_by(pl.col("fumbler_id").alias("pos_team_id")).agg(
+        fumbles_off=pl.len().cast(pl.Int64),
         luck_fumble_rec_pct_off=1 - pl.col("fumble_lost").fill_null(0).cast(pl.Float64).mean(),
         luck_fumble_rec_pct_off_n=pl.len().cast(pl.Int64),
     )
-    opp = (
-        fum.group_by("def_pos_team_id")
-        .agg(
-            fumbles_forced_def=pl.len(),
-            luck_fumble_rec_pct_def=pl.col("fumble_lost").fill_null(0).cast(pl.Float64).mean(),
-            luck_fumble_rec_pct_def_n=pl.len().cast(pl.Int64),
-        )
-        .rename({"def_pos_team_id": "pos_team_id"})
+    opp = fum.group_by(pl.col("forcer_id").alias("pos_team_id")).agg(
+        fumbles_forced_def=pl.len().cast(pl.Int64),
+        luck_fumble_rec_pct_def=pl.col("fumble_lost").fill_null(0).cast(pl.Float64).mean(),
+        luck_fumble_rec_pct_def_n=pl.len().cast(pl.Int64),
     )
     fg = raw.filter(
         (pl.col("field_goal_attempt").fill_null(0) == 1) & pl.col("defteam").is_not_null()
@@ -143,14 +164,16 @@ def _luck(raw: pl.DataFrame) -> pl.DataFrame:
     opp_fg = (
         fg.group_by("def_pos_team_id")
         .agg(
-            opp_fg_att_def=pl.len(),
+            opp_fg_att_def=pl.len().cast(pl.Int64),
             luck_opp_fg_pct_def=(pl.col("field_goal_result") == "made").cast(pl.Float64).mean(),
             luck_opp_fg_pct_def_n=pl.len().cast(pl.Int64),
         )
         .rename({"def_pos_team_id": "pos_team_id"})
     )
-    return own.join(opp, on="pos_team_id", how="full", coalesce=True).join(
-        opp_fg, on="pos_team_id", how="full", coalesce=True
+    return (
+        own.join(opp, on="pos_team_id", how="full", coalesce=True)
+        .join(opp_fg, on="pos_team_id", how="full", coalesce=True)
+        .drop_nulls("pos_team_id")
     )
 
 
@@ -222,6 +245,7 @@ def team_extras(raw: pl.DataFrame, plays: pl.DataFrame) -> pl.DataFrame:
         .join(_luck(raw), on="pos_team_id", how="full", coalesce=True)
         .join(_series(raw), on="pos_team_id", how="full", coalesce=True)
         .sort("pos_team_id")
+        .with_columns(pl.col(c).fill_null(0) for c in _LUCK_COUNTS)
     )
     out = out.with_columns(
         [

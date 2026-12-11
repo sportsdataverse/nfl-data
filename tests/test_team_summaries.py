@@ -1251,6 +1251,17 @@ def test_turnover_games_count_either_side_of_the_ball():
     assert buf["turnovers_def"] == pytest.approx(1.5)  # KC's pick, lost fumble, fumble-back, / 2
 
 
+#: points per drive -> ranked high-first? (fewer points allowed per drive is good)
+DRIVE_EFFICIENCY = {
+    "pts_per_drive_off": True,
+    "pts_per_drive_def": False,
+    "pts_per_drive_margin": True,
+}
+#: strength of schedule -> ranked high-first? (rank 1 = the toughest slate: the best
+#: offenses faced, the stingiest defenses faced)
+STRENGTH_FACED = {"off_strength_faced": True, "def_strength_faced": False}
+
+
 def test_no_drive_results_means_no_points_per_trip():
     """1999-2001 ``model_pbp`` carry no ``fixed_drive_result``.
 
@@ -1269,16 +1280,6 @@ def test_no_drive_results_means_no_points_per_trip():
 
 
 # --- drive efficiency + strength faced (NM-0301, the college drive board's columns) --
-
-#: points per drive -> ranked high-first? (fewer points allowed per drive is good)
-DRIVE_EFFICIENCY = {
-    "pts_per_drive_off": True,
-    "pts_per_drive_def": False,
-    "pts_per_drive_margin": True,
-}
-#: strength of schedule -> ranked high-first? (rank 1 = the toughest slate: the best
-#: offenses faced, the stingiest defenses faced)
-STRENGTH_FACED = {"off_strength_faced": True, "def_strength_faced": False}
 
 
 def test_points_per_drive_by_hand():

@@ -571,23 +571,27 @@ def test_luck_files_a_fumble_under_the_fumbler_in_int64_counts():
     # forced it (posteam grouping filed it under KC). A KC run fumble BAL recovers.
     raw = pl.DataFrame(
         {
-            "posteam": ["KC", "KC", "KC"],
-            "defteam": ["BAL", "BAL", "BAL"],
-            "fumble": [1, 1, 0],
-            "fumble_lost": [1, 1, 0],
-            "fumbled_1_team": ["BAL", "KC", None],
-            "field_goal_attempt": [0, 0, 1],
-            "field_goal_result": [None, None, "made"],
+            # and a BAL defender intercepts KC and fumbles the return, BAL recovers
+            "posteam": ["KC", "KC", "KC", "KC"],
+            "defteam": ["BAL", "BAL", "BAL", "BAL"],
+            "fumble": [1, 1, 0, 1],
+            "fumble_lost": [1, 1, 0, 0],
+            "fumbled_1_team": ["BAL", "KC", None, "BAL"],
+            "field_goal_attempt": [0, 0, 1, 0],
+            "field_goal_result": [None, None, "made", None],
         }
     )
     out = {r["pos_team_id"]: r for r in rbsdm_luck(raw).iter_rows(named=True)}
     bal, kc = out["33"], out["12"]
-    assert (bal["fumbles_off"], bal["luck_fumble_rec_pct_off"]) == (1, 0.0)
-    assert (kc["fumbles_off"], kc["fumbles_forced_def"]) == (1, 1)
+    assert (bal["fumbles_off"], bal["luck_fumble_rec_pct_off"]) == (2, 0.5)
+    assert (kc["fumbles_off"], kc["fumbles_forced_def"]) == (1, 2)
     assert (bal["fumbles_forced_def"], bal["luck_fumble_rec_pct_def"]) == (1, 1.0)
     assert (bal["opp_fg_att_def"], bal["luck_opp_fg_pct_def"]) == (1, 1.0)
     assert kc["opp_fg_att_def"] is None  # no try against KC: filled 0 by team_extras
     assert rbsdm_luck(raw).schema["fumbles_off"] == pl.Int64
+    # a fumbled_1_team naming neither team has no forcer: refused, not filed under one side
+    with pytest.raises(ValueError, match="fumbler/forcer"):
+        rbsdm_luck(raw.with_columns(fumbled_1_team=pl.lit("NYJ")))
 
 
 def test_luck_counts_are_zero_not_null_for_a_team_without_any(tables):

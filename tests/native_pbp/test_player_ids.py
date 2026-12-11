@@ -93,6 +93,7 @@ def test_build_season_writes_player_columns(tmp_path):
     i = out.columns.index("passer")
     assert out.columns[i : i + len(_PLAYER_ID_COLUMNS)] == list(_PLAYER_ID_COLUMNS)
     assert i > out.columns.index("series_success")
+    assert out["rusher_id"].null_count() < out.height  # filled, not an all-null block (2 runs)
 
 
 def test_the_jersey_description_tells_same_name_rushers_apart():

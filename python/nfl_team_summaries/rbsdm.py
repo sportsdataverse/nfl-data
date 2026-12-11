@@ -134,19 +134,29 @@ def _luck(raw: pl.DataFrame) -> pl.DataFrame:
 
     A fumble is the fumbler's (``fumbled_1_team``: a muffed punt is the RECEIVING
     team's, not ``posteam``'s), and the other team forced it, as ``build._turnovers``
-    files giveaways; college's ``game_luck_counts`` does the same.
+    files giveaways; college's ``game_luck_counts`` does the same. A play with two
+    fumbles counts once, under the first fumbler (``build._turnovers``' limit too).
     """
     fum = raw.filter((pl.col("fumble").fill_null(0) == 1) & pl.col("posteam").is_not_null())
-    fumbler = (
-        pl.coalesce("fumbled_1_team", "posteam")
-        if "fumbled_1_team" in raw.columns
-        else pl.col("posteam")
-    )
+    fumbler = pl.coalesce("fumbled_1_team", "posteam")
     other = (
         pl.when(fumbler == pl.col("posteam")).then(pl.col("defteam")).otherwise(pl.col("posteam"))
     )
     fum = fum.with_columns(__fumbler=fumbler, __forcer=other)
     fum = attach_team_ids(attach_team_ids(fum, "__fumbler", "fumbler"), "__forcer", "forcer")
+    # every fumble has a fumbler and a different team that forced it (an unknown alias or a
+    # fumbled_1_team naming neither team would file it under one side only)
+    on_field = (pl.col("__fumbler") == pl.col("posteam")) | (
+        pl.col("__fumbler") == pl.col("defteam")
+    )
+    bad = fum.filter(
+        ~on_field.fill_null(False)
+        | pl.col("fumbler_id").is_null()
+        | pl.col("forcer_id").is_null()
+        | (pl.col("fumbler_id") == pl.col("forcer_id"))
+    )
+    if bad.height:
+        raise ValueError(f"luck: {bad.height} fumbles without a fumbler/forcer pair")
     own = fum.group_by(pl.col("fumbler_id").alias("pos_team_id")).agg(
         fumbles_off=pl.len().cast(pl.Int64),
         luck_fumble_rec_pct_off=1 - pl.col("fumble_lost").fill_null(0).cast(pl.Float64).mean(),

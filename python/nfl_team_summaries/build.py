@@ -496,6 +496,10 @@ def _drives(plays: pl.DataFrame, group: str, ascending: bool) -> pl.DataFrame:
         total_gained_yards=pl.col("total_gained_yards").sum(),
         pts_per_opp_n=pl.col("opp").sum().cast(pl.Int64),
         opp_points=pl.col("points").filter(pl.col("opp") == True).sum(),  # noqa: E712
+        # every drive with a scrimmage snap, the college twin's owned drives (an nflverse
+        # drive belongs to one offense)
+        pts_per_drive_n=pl.len().cast(pl.Int64),
+        drive_points=pl.col("points").sum(),
         # sum() skips nulls: an asset without drive results would read as 0 points
         points_known=pl.col("points").is_not_null().all(),
         # field position is averaged per DRIVE, in yards and in points from the same
@@ -511,13 +515,18 @@ def _drives(plays: pl.DataFrame, group: str, ascending: bool) -> pl.DataFrame:
             pts_per_opp=pl.when((pl.col("pts_per_opp_n") > 0) & pl.col("points_known"))
             .then(pl.col("opp_points") / pl.col("pts_per_opp_n"))
             .otherwise(None),
+            # same guard: 1999-2001 assets carry no fixed_drive_result
+            pts_per_drive=pl.when((pl.col("pts_per_drive_n") > 0) & pl.col("points_known"))
+            .then(pl.col("drive_points") / pl.col("pts_per_drive_n"))
+            .otherwise(None),
         )
-        .drop("opp_points", "points_known")
+        .drop("opp_points", "drive_points", "points_known")
         .sort(group)
     )
     return agg.with_columns(
         available_yards_pct_rank=_rank("available_yards_pct", descending=not ascending),
         pts_per_opp_rank=_rank("pts_per_opp", descending=not ascending),
+        pts_per_drive_rank=_rank("pts_per_drive", descending=not ascending),
         # fewer yards to go ranks first on offense, more allowed on defense; the points
         # version the other way round
         start_position_rank=_rank("start_position", descending=ascending),
@@ -538,6 +547,7 @@ def _drives_table(plays: pl.DataFrame) -> pl.DataFrame:
             available_yards_pct_margin=pl.col("available_yards_pct_off")
             - pl.col("available_yards_pct_def"),
             pts_per_opp_margin=pl.col("pts_per_opp_off") - pl.col("pts_per_opp_def"),
+            pts_per_drive_margin=pl.col("pts_per_drive_off") - pl.col("pts_per_drive_def"),
             # (100 - off) - (100 - def): positive when the team starts closer to goal
             start_position_margin=pl.col("start_position_def") - pl.col("start_position_off"),
             drive_start_ep_margin=pl.col("drive_start_ep_off") - pl.col("drive_start_ep_def"),
@@ -549,6 +559,7 @@ def _drives_table(plays: pl.DataFrame) -> pl.DataFrame:
             total_gained_yards_margin_rank=_rank("total_gained_yards_margin", descending=True),
             available_yards_pct_margin_rank=_rank("available_yards_pct_margin", descending=True),
             pts_per_opp_margin_rank=_rank("pts_per_opp_margin", descending=True),
+            pts_per_drive_margin_rank=_rank("pts_per_drive_margin", descending=True),
             start_position_margin_rank=_rank("start_position_margin", descending=True),
             drive_start_ep_margin_rank=_rank("drive_start_ep_margin", descending=True),
         )
@@ -1244,6 +1255,19 @@ _SEA_ESPN_ID = 26
 _SEA_AFC_THROUGH = 2001
 
 
+def _strength_faced_ranks(df: pl.DataFrame) -> pl.DataFrame:
+    """Rank the adjusted-EPA strengths of schedule, 1 = the toughest slate (the college twin's).
+
+    ``off_strength_faced`` is the opposing offenses the defense faced (higher is
+    tougher); ``def_strength_faced`` is the EPA/play the opposing defenses allow
+    (lower is tougher). A null stays unranked.
+    """
+    return df.with_columns(
+        off_strength_faced_rank=_rank("off_strength_faced", descending=True),
+        def_strength_faced_rank=_rank("def_strength_faced", descending=False),
+    )
+
+
 def _team_off(plays: pl.DataFrame) -> pl.DataFrame:
     """The scrimmage frame every offensive rate aggregates (EPA and success both known)."""
     return plays.filter(pl.col("EPA").is_not_null() & pl.col("epa_success").is_not_null())
@@ -1465,7 +1489,9 @@ def build_team_summaries(
         .drop("pos_team")
         .with_columns(team_id=pl.col("team_id").cast(pl.Int64))
     )
-    team_out = _prepare_for_write(team_data, yr).join(adj, on="team_id", how="left")
+    team_out = _strength_faced_ranks(
+        _prepare_for_write(team_data, yr).join(adj, on="team_id", how="left")
+    )
     extras = team_extras(raw_pbp, plays).with_columns(team_id=pl.col("team_id").cast(pl.Int64))
     team_out = team_out.join(extras, on="team_id", how="left")
     assert_adjustment_is_real(team_out, label=f"team_summaries {yr}")

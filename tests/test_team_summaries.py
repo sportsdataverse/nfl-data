@@ -34,6 +34,7 @@ from nfl_team_summaries.build import (
     _prepare_for_write,
     _rank,
     _side_pair,
+    _strength_faced_ranks,
     _team_off,
     _turnovers,
     add_derived_metrics,
@@ -48,6 +49,7 @@ from nfl_team_summaries.rbsdm import _RANKED as RBSDM_RANKED
 from sportsdataverse.cfb import cfb_adjusted_epa
 
 FIX = Path(__file__).parent / "fixtures"
+ROOT = Path(__file__).resolve().parents[1]
 TEAMS = ["KC", "BUF", "PHI", "DAL"]
 GAMES = [
     ("2025_01_BUF_KC", "KC", "BUF"),
@@ -1259,10 +1261,105 @@ def test_no_drive_results_means_no_points_per_trip():
     pbp = _fake_pbp().drop("fixed_drive_result")
     plays = prepare_plays(pbp, 2025, schedule_fn=_schedule)
     ts = build_team_summaries(plays, filter_season_types(pbp, ("REG",)), 2025)["team_summaries"]
-    for c in ("pts_per_opp_off", "pts_per_opp_def", "pts_per_opp_margin"):
+    for c in (*("pts_per_opp_off", "pts_per_opp_def", "pts_per_opp_margin"), *DRIVE_EFFICIENCY):
         assert ts[c].is_null().all(), c
         assert ts[f"{c}_rank"].is_null().all(), c
     assert (ts["pts_per_opp_off_n"] > 0).all() and (ts["pts_per_opp_def_n"] > 0).all()
+    assert (ts["pts_per_drive_off_n"] > 0).all() and (ts["pts_per_drive_def_n"] > 0).all()
+
+
+# --- drive efficiency + strength faced (NM-0301, the college drive board's columns) --
+
+#: points per drive -> ranked high-first? (fewer points allowed per drive is good)
+DRIVE_EFFICIENCY = {
+    "pts_per_drive_off": True,
+    "pts_per_drive_def": False,
+    "pts_per_drive_margin": True,
+}
+#: strength of schedule -> ranked high-first? (rank 1 = the toughest slate: the best
+#: offenses faced, the stingiest defenses faced)
+STRENGTH_FACED = {"off_strength_faced": True, "def_strength_faced": False}
+
+
+def test_points_per_drive_by_hand():
+    """KC: five drives (TD, FG, punt, two turnovers) = 10 points; BUF: three, no points."""
+    rows = _five_factor_rows()
+    kc, buf = rows["KC"], rows["BUF"]
+    assert (kc["pts_per_drive_off_n"], buf["pts_per_drive_off_n"]) == (5, 3)
+    assert (kc["pts_per_drive_def_n"], buf["pts_per_drive_def_n"]) == (3, 5)
+    assert kc["pts_per_drive_off"] == pytest.approx(2.0)
+    assert buf["pts_per_drive_off"] == pytest.approx(0.0)
+    assert buf["pts_per_drive_def"] == pytest.approx(kc["pts_per_drive_off"])
+    assert kc["pts_per_drive_def"] == pytest.approx(buf["pts_per_drive_off"])
+    assert kc["pts_per_drive_margin"] == pytest.approx(2.0)
+    assert buf["pts_per_drive_margin"] == pytest.approx(-2.0)
+    # more scored ranks first on offense and margin, fewer allowed first on defense
+    assert (kc["pts_per_drive_off_rank"], buf["pts_per_drive_off_rank"]) == (1.0, 2.0)
+    assert (kc["pts_per_drive_def_rank"], buf["pts_per_drive_def_rank"]) == (1.0, 2.0)
+    assert (kc["pts_per_drive_margin_rank"], buf["pts_per_drive_margin_rank"]) == (1.0, 2.0)
+
+
+def test_drive_and_strength_columns_ship_ranked_with_their_cohort_percentile(tables):
+    _, out = tables
+    ts = out["team_summaries"]
+    for c, high_first in {**DRIVE_EFFICIENCY, **STRENGTH_FACED}.items():
+        assert ts.schema[c] == pl.Float64 and ts.schema[f"{c}_rank"] == pl.Float64, c
+        assert f"{c}_conf_pct" in ts.columns, c
+        s = ts.filter(pl.col(c).is_not_null()).sort(c, descending=high_first)
+        assert s.height > 1, c
+        assert s[f"{c}_rank"].to_list() == sorted(s[f"{c}_rank"].to_list()), c
+    for c in ("pts_per_drive_off_n", "pts_per_drive_def_n"):
+        assert ts.schema[c] == pl.Int64, c
+    assert ts["pts_per_drive_margin"].to_list() == pytest.approx(
+        (ts["pts_per_drive_off"] - ts["pts_per_drive_def"]).to_list()
+    )
+
+
+@pytest.fixture(scope="module")
+def drives_2024() -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Real data: stage 06's drive table off the committed 2024 ``model_pbp`` (REG)."""
+    pbp = pl.read_parquet(ROOT / "nfl" / "model_pbp" / "model_pbp_2024.parquet")
+    sched = pbp.select("game_id", "location").unique()
+    plays = prepare_plays(pbp, 2024, schedule_fn=lambda seasons: sched)
+    return plays, _drives_table(add_derived_metrics(plays))
+
+
+def test_points_per_drive_on_the_real_2024_season(drives_2024):
+    """Every drive is one offense's and one defense's: both sides count the same drives
+    and the same points, and a team's offense reproduces its drives' points by hand.
+    (The raw drive table carries the join suffix mid-name: ``pts_per_drive_n_off``.)"""
+    plays, d = drives_2024
+    n_off, n_def = d["pts_per_drive_n_off"], d["pts_per_drive_n_def"]
+    assert d.height == 32
+    assert n_off.sum() == n_def.sum() == plays["drive_id"].drop_nulls().n_unique()
+    pts_off = (d["pts_per_drive_off"] * n_off).sum()
+    pts_def = (d["pts_per_drive_def"] * n_def).sum()
+    assert pts_off == pytest.approx(pts_def, abs=1e-6)
+    # the league mean sits where NFL drives score (about 2 points a drive)
+    assert 1.5 < pts_off / n_off.sum() < 2.5
+    # Baltimore by hand from the plays: 7 / 3 / 0 per distinct drive
+    bal_id = "33"
+    by_drive = (
+        plays.filter(pl.col("pos_team_id") == bal_id)
+        .group_by("drive_id")
+        .agg(pl.col("drive_points").first())
+    )
+    bal = d.filter(pl.col("pos_team_id") == bal_id).row(0, named=True)
+    assert bal["pts_per_drive_n_off"] == by_drive.height
+    assert bal["pts_per_drive_off"] == pytest.approx(by_drive["drive_points"].mean())
+    ranks = d["pts_per_drive_margin_rank"]
+    assert ranks.null_count() == 0 and ranks.sum() == pytest.approx(32 * 33 / 2)
+
+
+def test_strength_faced_ranks_on_the_published_2024_summaries():
+    """Real data: the committed 2024 table carries both strengths; 1 = the toughest slate."""
+    ts = _strength_faced_ranks(
+        pl.read_parquet(ROOT / "nfl" / "team_summaries" / "team_summaries_2024.parquet")
+    )
+    for c, high_first in STRENGTH_FACED.items():
+        assert ts[c].null_count() == 0, c
+        r = ts.sort(c, descending=high_first)[f"{c}_rank"].to_list()
+        assert r == sorted(r) and r[0] == 1.0 and len(r) == 32, c
     for c in ("explosive_margin", "turnovers_off", "turnovers_def", "turnover_margin"):
         assert ts[c].null_count() == 0 and ts[f"{c}_rank"].null_count() == 0, c
 

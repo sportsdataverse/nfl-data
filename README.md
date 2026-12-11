@@ -479,7 +479,7 @@ locked sdv-py: train 2016–2021, holdout 2022–2025):
 | paper_index_span | Utf8 | `train` (that season's games were part of the fit), `holdout` or `out_of_span`: see above. |
 
 **Season columns on `nfl_team_summaries`.** Stage 06 sums the same shares with sdv-py's
-`deserved_wins()` and appends seven columns. They cover exactly the games the table's
+`deserved_wins()` and appends eight columns. They cover exactly the games the table's
 play metrics cover: the shares are cut by the game ids of the plays stage 06 aggregates
 (`espn_nfl_pbp` carries each game's `nflverse_game_id`), so by default the regular
 season only. A playoff game's share is in `nfl_paper_index_games` and in no
@@ -495,8 +495,9 @@ the running snapshot, and an as-of-week sum can be taken from the per-game table
 | luck_z_rank | Float64 | Rank of `luck_z`, same population and direction. |
 | paper_index_games_n | Int64 | Games that entered the sums. Ties, games the Paper Index cannot score and games `espn_nfl_pbp` does not hold yet are not counted, so it can be below the team's games played. 0 with null luck before 2002. |
 | paper_index_span | Utf8 | `train` (that season's games were part of the fit: in-sample), `holdout` or `out_of_span`, as above. |
+| paper_index_wins | Int64 | Wins over the same `paper_index_games_n` games (sdv-py's `wins`), so `paper_index_wins == luck_wins + deserved_wins`. Not ranked. 0 when the team has no scored game. |
 
-Read them with care. `luck_wins + deserved_wins` is the team's wins over
+Read them with care. `paper_index_wins` (= `luck_wins + deserved_wins`) is the team's wins over
 `paper_index_games_n` games, not its official record. Luck includes home field (the
 share has no intercept; sdv-py's `deserved_wins` docstring has the measured size).
 `espn_nfl_pbp` is published by a different workflow than `nfl_model_pbp`: when it is a

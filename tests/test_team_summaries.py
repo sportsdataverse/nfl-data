@@ -568,10 +568,10 @@ def test_rbsdm_extras_present_and_ranked(tables):
 
 def test_luck_files_a_fumble_under_the_fumbler_in_int64_counts():
     # KC punts to BAL and BAL's returner muffs it, KC recovers: BAL's lost fumble, KC
-    # forced it (posteam grouping filed it under KC). A KC run fumble BAL recovers.
+    # forced it (posteam grouping filed it under KC). A KC run fumble BAL recovers. A BAL
+    # defender intercepts KC and fumbles the return, BAL recovers.
     raw = pl.DataFrame(
         {
-            # and a BAL defender intercepts KC and fumbles the return, BAL recovers
             "posteam": ["KC", "KC", "KC", "KC"],
             "defteam": ["BAL", "BAL", "BAL", "BAL"],
             "fumble": [1, 1, 0, 1],
@@ -592,12 +592,17 @@ def test_luck_files_a_fumble_under_the_fumbler_in_int64_counts():
     # a fumbled_1_team naming neither team has no forcer: refused, not filed under one side
     with pytest.raises(ValueError, match="fumbler/forcer"):
         rbsdm_luck(raw.with_columns(fumbled_1_team=pl.lit("NYJ")))
+    # a null defteam leaves an offensive fumble without a forcer: refused too
+    with pytest.raises(ValueError, match="fumbler/forcer"):
+        rbsdm_luck(raw.with_columns(defteam=pl.lit(None, pl.String)))
 
 
 def test_luck_counts_are_zero_not_null_for_a_team_without_any(tables):
     _, out = tables
     ts = out["team_summaries"]
-    for c in ("fumbles_off", "fumbles_forced_def", "opp_fg_att_def", "luck_opp_fg_pct_def_n"):
+    counts = ("fumbles_off", "fumbles_forced_def", "opp_fg_att_def", "luck_opp_fg_pct_def_n")
+    assert any((ts[c] == 0).any() for c in counts)  # a team without one: not vacuous
+    for c in counts:
         assert ts.schema[c] == pl.Int64 and ts[c].null_count() == 0, c
 
 

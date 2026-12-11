@@ -144,8 +144,9 @@ def _luck(raw: pl.DataFrame) -> pl.DataFrame:
     )
     fum = fum.with_columns(__fumbler=fumbler, __forcer=other)
     fum = attach_team_ids(attach_team_ids(fum, "__fumbler", "fumbler"), "__forcer", "forcer")
-    # every fumble has a fumbler and a different team that forced it (an unknown alias or a
-    # fumbled_1_team naming neither team would file it under one side only)
+    # every fumble has a fumbler and a different team that forced it: a null team or a
+    # fumbled_1_team naming neither team would file it under one side only (attach_team_ids
+    # already raises on an abbreviation it can't map; fumbler == forcer is defensive)
     on_field = (pl.col("__fumbler") == pl.col("posteam")) | (
         pl.col("__fumbler") == pl.col("defteam")
     )
@@ -156,7 +157,16 @@ def _luck(raw: pl.DataFrame) -> pl.DataFrame:
         | (pl.col("fumbler_id") == pl.col("forcer_id"))
     )
     if bad.height:
-        raise ValueError(f"luck: {bad.height} fumbles without a fumbler/forcer pair")
+        rows = bad.select(
+            *(
+                c
+                for c in ("game_id", "play_id", "posteam", "defteam", "fumbled_1_team")
+                if c in bad.columns
+            )
+        )
+        raise ValueError(
+            f"luck: {bad.height} fumbles without a fumbler/forcer pair:\n{rows.head(5)}"
+        )
     own = fum.group_by(pl.col("fumbler_id").alias("pos_team_id")).agg(
         fumbles_off=pl.len().cast(pl.Int64),
         luck_fumble_rec_pct_off=1 - pl.col("fumble_lost").fill_null(0).cast(pl.Float64).mean(),
@@ -183,7 +193,7 @@ def _luck(raw: pl.DataFrame) -> pl.DataFrame:
     return (
         own.join(opp, on="pos_team_id", how="full", coalesce=True)
         .join(opp_fg, on="pos_team_id", how="full", coalesce=True)
-        .drop_nulls("pos_team_id")
+        .drop_nulls("pos_team_id")  # ponytail: backstop; the guard above already refuses null ids
     )
 
 

@@ -40,6 +40,7 @@ PKG_FUNCTION: dict[str, str] = {
     "nfl_model_pbp": 'sportsdataverse.nfl.load_nfl_pbp(source="sdv")',
     "nfl_paper_index_games": "python/nfl_data_09_paper_index_games.py",
     "nfl_player_stats": 'sportsdataverse.nfl.load_nfl_player_stats(source="sdv")',
+    "nfl_player_war": "python/nfl_data_11_player_war.py",
     "nfl_players": 'sportsdataverse.nfl.load_nfl_players(source="sdv")',
     "nfl_ratings_weekly": "sportsdataverse.nfl.load_nfl_ratings_weekly()",
     "nfl_rosters": 'sportsdataverse.nfl.load_nfl_rosters(source="sdv")',
@@ -124,6 +125,17 @@ _RELEASE_BODY = {
         "TRAIN_SEASONS and HOLDOUT_SEASONS). The regular-season sums are the "
         "deserved_wins / luck_wins / luck_z columns of nfl_team_summaries. Built by "
         "stage 09 with sdv-py paper_index_games from espn_nfl_pbp."
+    ),
+    "nfl_player_war": (
+        "Offensive player wins above replacement by the nflWAR method (Yurko, Ventura and Horowitz "
+        "2019): sdv-py nfl_player_war over the season's nfl_model_pbp, one file per season from 2006 "
+        "(air and yards-after-catch WPA start there), regular season only, as parquet + rds + csv.gz. "
+        "One row per QB / RB / FB / WR / TE player-season, keyed by the GSIS player_id: plays, the "
+        "replacement-level flags, WPA per play above replacement (air_ipa, yac_ipa, rush_ipa), the "
+        "WAR components and war, and nflWAR's drive-level resampling interval (war_sd, war_lower, "
+        "war_upper over n_boot resamples, 200 published). war is null only where a position has no "
+        "replacement-level player, which a part season can produce. Built by stage 11; the current "
+        "season is rebuilt on Tuesdays."
     ),
     "nfl_team_adjustment_ledger": (
         "nfl_team_summaries' opponent-adjusted net EPA per play (net_adj_epa) laid out game by "

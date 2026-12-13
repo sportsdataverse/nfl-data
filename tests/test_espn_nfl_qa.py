@@ -212,5 +212,19 @@ def test_a_failing_season_is_built_but_not_published(qa_built, monkeypatch):
     )
     assert rc == 1 and sent == []
     assert pbp.exists()  # this run did not cut pbp, so it leaves the file alone
+    manifest = build.manifest_path(REGISTRY["qa"], out)  # its only row dropped: the file goes too
+    assert not manifest.exists() or 2025 not in pl.read_csv(manifest).get_column("season").to_list()
     s = json.loads(qa.summary_path(build.output_path(REGISTRY["qa"], 2025, out)).read_text())
     assert s["blocking"] is True and s["threshold_exceeded"] is True
+
+
+def test_exactly_thirty_percent_passes():
+    none = pl.Series([None] * 100, dtype=pl.Utf8)
+
+    def frame(errors: int) -> pl.DataFrame:
+        ok = [False] * errors + [True] * (100 - errors)
+        return pl.DataFrame({"ok": ok, "failed_rule_ids": none, "warned_rule_ids": none})
+
+    at = qa.season_summary(frame(30), 2026, processing_version="x")
+    assert at["threshold_exceeded"] is False and qa.gate_failures(at) == []
+    assert qa.season_summary(frame(31), 2026, processing_version="x")["threshold_exceeded"] is True

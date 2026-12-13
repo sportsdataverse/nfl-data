@@ -16,7 +16,7 @@ import argparse
 import logging
 import sys
 
-from nfl_espn_build.build import build_season, manifest_path, output_path
+from nfl_espn_build.build import _upsert_manifest, build_season, manifest_path, output_path
 from nfl_espn_build.config import (
     ADV_ORDER,
     ALL_ORDER,
@@ -133,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
             # not published; the next season still runs. Drop the held pbp so a later
             # season's rolling_windows fetches the published one as history instead.
             gate_failed.append(season)
+            for name in datasets:  # no held-season manifest row may reach a first release
+                _upsert_manifest(REGISTRY[name], season, None, args.out)
             if "pbp" in datasets:  # only the pbp this run cut; never a file it did not write
                 output_path(REGISTRY["pbp"], season, args.out).unlink(missing_ok=True)
             log.error("%s: season %s not published", exc, season)

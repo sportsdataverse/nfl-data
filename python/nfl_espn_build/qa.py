@@ -66,7 +66,8 @@ MAX_ERROR_SHARE = 0.30
 #: errors fire for 2005-2007, ``rate_anomaly`` for 15 seasons, and ``null_rate``
 #: has one surviving summary per season, too little history to gate on.
 #:
-#: A failing season raises :class:`QAGateError` after its summary is written;
+#: The gate runs where ``qa`` is built: a single ``--dataset pbp --publish``
+#: build is not gated. A failing season raises :class:`QAGateError` after its summary is written;
 #: ``cli.main`` then publishes nothing for that season (``qa`` is second in
 #: ``ALL_ORDER``, so no later dataset of it is even built) and exits 1.
 BLOCKING = True
@@ -329,7 +330,8 @@ def season_summary(
         for cell in qa.get_column(col).drop_nulls().to_list() if games else []:
             for rule in filter(None, cell.split(",")):
                 counts[rule] = counts.get(rule, 0) + 1
-    error_share = 1 - share if share is not None else None
+    # from the counts, not 1 - share: 1 - 70/100 is 0.30000000000000004, which would hold 30/100
+    error_share = (validated - error_free) / validated if validated else None
     return {
         "league": LEAGUE,
         "source": SOURCE,

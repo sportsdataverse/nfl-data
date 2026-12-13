@@ -57,8 +57,8 @@ MAX_ERROR_SHARE = 0.30
 
 #: The ratchet (2026-12-13, ACC-2026-0206), error share only. Evidence: 282
 #: committed ``espn_nfl_qa_{season}.parquet`` versions and 28 ``espn_nfl_cron``
-#: run logs, 2026-10-09 to 12-13 (ClaudeCowork handoff
-#: ``2026-12-13-acc0206-data-integrity-v3-RESTART.md``). Seasons 2020-2026 never
+#: run logs, 2026-10-09 to 12-13 (ClaudeCowork
+#: ``notes/2026-12-13-v2-ratchet-evidence.md``). Seasons 2020-2026 never
 #: exceeded 0.30 (2020 max .2751, 2021 .2902, 2022-2026 max .2389; 2026 .202-.218
 #: over all 28 runs), while 11 of 25 seasons before 2020 are over today -- so
 #: those only report. The drift checks stay report-only: ``schema_contract``

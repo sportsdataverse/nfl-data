@@ -16,7 +16,7 @@ import argparse
 import logging
 import sys
 
-from nfl_espn_build.build import build_season, manifest_path
+from nfl_espn_build.build import build_season, manifest_path, output_path
 from nfl_espn_build.config import (
     ADV_ORDER,
     ALL_ORDER,
@@ -130,9 +130,11 @@ def main(argv: list[str] | None = None) -> int:
                 datasets, season, cache_dir=args.cache_dir, out=args.out, store=store
             )
         except QAGateError as exc:
-            # built (QA is the last stage) but not published; the next season still runs
+            # not published; the next season still runs. Drop the held pbp so a later
+            # season's rolling_windows fetches the published one as history instead.
             gate_failed.append(season)
-            log.error("%s: season %s built, publish skipped", exc, season)
+            output_path(REGISTRY["pbp"], season, args.out).unlink(missing_ok=True)
+            log.error("%s: season %s not published, its local pbp removed", exc, season)
             continue
         if written.get("coach_tendencies") is not None:
             coach_written.add(season)

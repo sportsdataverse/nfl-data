@@ -205,5 +205,7 @@ def test_a_failing_season_is_built_but_not_published(qa_built, monkeypatch):
         ]
     )
     assert rc == 1 and sent == []
+    # the held pbp is gone, so a later season's rolling history refetches the published one
+    assert not build.output_path(REGISTRY["pbp"], 2025, out).exists()
     s = json.loads(qa.summary_path(build.output_path(REGISTRY["qa"], 2025, out)).read_text())
     assert s["blocking"] is True and s["threshold_exceeded"] is True

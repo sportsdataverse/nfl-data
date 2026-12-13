@@ -16,7 +16,7 @@ import argparse
 import logging
 import sys
 
-from nfl_espn_build.build import build_season, manifest_path
+from nfl_espn_build.build import _upsert_manifest, build_season, manifest_path, output_path
 from nfl_espn_build.config import (
     ADV_ORDER,
     ALL_ORDER,
@@ -33,6 +33,7 @@ from nfl_espn_build.publish import (
     merge_published_manifest,
     publish_files,
 )
+from nfl_espn_build.qa import QAGateError
 
 GROUPS = {
     "all": ALL_ORDER,
@@ -105,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     failed = 0
+    gate_failed: list[int] = []
     # coach seasons this run wrote: careers read these from --out, every other one from the tag
     coach_written: set[int] = set()
     for season in seasons:
@@ -123,9 +125,20 @@ def main(argv: list[str] | None = None) -> int:
                     tally["failed"],
                 )
                 continue
-        written = build_season(
-            datasets, season, cache_dir=args.cache_dir, out=args.out, store=store
-        )
+        try:
+            written = build_season(
+                datasets, season, cache_dir=args.cache_dir, out=args.out, store=store
+            )
+        except QAGateError as exc:
+            # not published; the next season still runs. Drop the held pbp so a later
+            # season's rolling_windows fetches the published one as history instead.
+            gate_failed.append(season)
+            for name in datasets:  # no held-season manifest row may reach a first release
+                _upsert_manifest(REGISTRY[name], season, None, args.out)
+            if "pbp" in datasets:  # only the pbp this run cut; never a file it did not write
+                output_path(REGISTRY["pbp"], season, args.out).unlink(missing_ok=True)
+            log.error("%s: season %s not published", exc, season)
+            continue
         if written.get("coach_tendencies") is not None:
             coach_written.add(season)
         if args.publish:
@@ -173,4 +186,6 @@ def main(argv: list[str] | None = None) -> int:
                     publish_files(REGISTRY[name].tag, [path], repo=args.repo, dry_run=args.dry_run)
     if failed:
         log.error("%d game(s) failed to process; see the log", failed)
-    return 1 if failed else 0
+    if gate_failed:
+        log.error("season(s) %s failed the QA gate and were not published", gate_failed)
+    return 1 if failed or gate_failed else 0

@@ -26,6 +26,9 @@ def qa_built(tmp_path_factory):
     mp = pytest.MonkeyPatch()
     mp.setattr(process, "schedule_lines", lambda season: FIXTURE_LINES if season == 2025 else {})
     mp.setattr(qa, "published_frame", lambda *a, **k: None)  # no release to diff against
+    mp.setattr(
+        qa, "BLOCKING_FROM", 2026
+    )  # the 2025 fixture only reports; the gate has its own tests
     root = tmp_path_factory.mktemp("qa")
     cache, out = root / "cache", root / "out"
     rc = main(
@@ -111,7 +114,7 @@ def test_season_summary_sidecar(qa_built):
     assert s["games"] == 1 and s["season"] == 2025
     assert s["error_free_share"] in (0.0, 1.0)
     assert s["max_error_share"] == qa.MAX_ERROR_SHARE
-    assert s["blocking"] is False, "V2 ships report-only"
+    assert s["blocking"] is False, "a season before BLOCKING_FROM only reports"
     assert s["threshold_exceeded"] is (s["error_share"] > qa.MAX_ERROR_SHARE)
     assert isinstance(s["counts_by_rule"], dict) and s["drift"] == []
 
@@ -155,3 +158,73 @@ def test_drift_gate_reports_schema_null_constant_and_mean_shift(qa_built):
     assert ("rate_anomaly", "EPA") in by
     assert all(f["severity"] in ("error", "warn") for f in found)
     assert qa.drift_findings(new, None) == []  # a first publish has nothing to drift from
+
+
+def _summary(season: int, exceeded: bool, games: int = 200) -> dict:
+    return {
+        "season": season,
+        "games": games,
+        "error_share": 0.4 if exceeded else 0.2,
+        "max_error_share": qa.MAX_ERROR_SHARE,
+        "threshold_exceeded": exceeded,
+        "drift": [{"check": "schema_contract", "severity": "error"}],
+    }
+
+
+def test_gate_enforces_the_error_share_from_2020_only():
+    assert qa.BLOCKING
+    assert qa.gate_failures(_summary(qa.BLOCKING_FROM - 1, exceeded=True)) == []
+    assert qa.gate_failures(_summary(qa.BLOCKING_FROM, exceeded=False)) == []  # drift only reports
+    assert qa.gate_failures(_summary(qa.BLOCKING_FROM, exceeded=True)) == ["error_share 0.4 > 0.3"]
+    few = qa.BLOCKING_MIN_GAMES - 1  # early season: too few games to judge
+    assert qa.gate_failures(_summary(qa.BLOCKING_FROM, exceeded=True, games=few)) == []
+
+
+def test_a_failing_season_is_built_but_not_published(qa_built, monkeypatch):
+    from nfl_espn_build import cli
+
+    cache, out = qa_built
+    sent: list[str] = []
+    monkeypatch.setattr(cli, "publish_files", lambda tag, files, **k: sent.append(tag))
+    monkeypatch.setattr(qa, "BLOCKING_FROM", 2025)
+    monkeypatch.setattr(qa, "MAX_ERROR_SHARE", -1.0)  # any share exceeds
+    monkeypatch.setattr(qa, "BLOCKING_MIN_GAMES", 1)  # the fixture has one game
+    pbp = build.output_path(REGISTRY["pbp"], 2025, out)
+    assert pbp.exists()
+    rc = main(
+        [
+            "--dataset",
+            "qa",
+            "-s",
+            "2025",
+            "--raw-dir",
+            str(FIX),
+            "--cache-dir",
+            str(cache),
+            "--out",
+            str(out),
+            "--workers",
+            "1",
+            "--no-process",
+            "--publish",
+            "--dry-run",
+        ]
+    )
+    assert rc == 1 and sent == []
+    assert pbp.exists()  # this run did not cut pbp, so it leaves the file alone
+    manifest = build.manifest_path(REGISTRY["qa"], out)  # its only row dropped: the file goes too
+    assert not manifest.exists() or 2025 not in pl.read_csv(manifest).get_column("season").to_list()
+    s = json.loads(qa.summary_path(build.output_path(REGISTRY["qa"], 2025, out)).read_text())
+    assert s["blocking"] is True and s["threshold_exceeded"] is True
+
+
+def test_exactly_thirty_percent_passes():
+    none = pl.Series([None] * 100, dtype=pl.Utf8)
+
+    def frame(errors: int) -> pl.DataFrame:
+        ok = [False] * errors + [True] * (100 - errors)
+        return pl.DataFrame({"ok": ok, "failed_rule_ids": none, "warned_rule_ids": none})
+
+    at = qa.season_summary(frame(30), 2026, processing_version="x")
+    assert at["threshold_exceeded"] is False and qa.gate_failures(at) == []
+    assert qa.season_summary(frame(31), 2026, processing_version="x")["threshold_exceeded"] is True

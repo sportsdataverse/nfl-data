@@ -33,6 +33,7 @@ from nfl_espn_build.publish import (
     merge_published_manifest,
     publish_files,
 )
+from nfl_espn_build.qa import QAGateError
 
 GROUPS = {
     "all": ALL_ORDER,
@@ -105,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     failed = 0
+    gate_failed: list[int] = []
     # coach seasons this run wrote: careers read these from --out, every other one from the tag
     coach_written: set[int] = set()
     for season in seasons:
@@ -123,9 +125,15 @@ def main(argv: list[str] | None = None) -> int:
                     tally["failed"],
                 )
                 continue
-        written = build_season(
-            datasets, season, cache_dir=args.cache_dir, out=args.out, store=store
-        )
+        try:
+            written = build_season(
+                datasets, season, cache_dir=args.cache_dir, out=args.out, store=store
+            )
+        except QAGateError as exc:
+            # built (QA is the last stage) but not published; the next season still runs
+            gate_failed.append(season)
+            log.error("%s: season %s built, publish skipped", exc, season)
+            continue
         if written.get("coach_tendencies") is not None:
             coach_written.add(season)
         if args.publish:
@@ -173,4 +181,6 @@ def main(argv: list[str] | None = None) -> int:
                     publish_files(REGISTRY[name].tag, [path], repo=args.repo, dry_run=args.dry_run)
     if failed:
         log.error("%d game(s) failed to process; see the log", failed)
-    return 1 if failed else 0
+    if gate_failed:
+        log.error("season(s) %s failed the QA gate and were not published", gate_failed)
+    return 1 if failed or gate_failed else 0

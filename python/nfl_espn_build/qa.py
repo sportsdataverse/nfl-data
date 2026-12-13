@@ -1,7 +1,8 @@
-"""Report-only QA stage: per-game validation + pre-publish drift, published as ``espn_nfl_qa``.
+"""QA stage: per-game validation + pre-publish drift, published as ``espn_nfl_qa``.
 
-Two gates, neither of which can fail a build in this revision
-(:data:`BLOCKING` is ``False`` -- V2 ships report-only and ratchets):
+Two gates. The per-game error share fails a season's build before it is
+published from :data:`BLOCKING_FROM` on (see :func:`gate_failures`); the drift
+gate and earlier seasons only report:
 
 * **per game** -- :func:`sportsdataverse.validation.validate_game` scores the
   processor's plays frame against the packaged invariant rules. The report's
@@ -54,9 +55,38 @@ SOURCE = "espn"
 #: Ledger 2026-09-17 03:35 EDT, "V2 QA assets PUBLISHED", gotcha (3).
 MAX_ERROR_SHARE = 0.30
 
-#: Report-only. The build logs the summary and publishes the asset; it never
-#: fails on QA. Flipping this to ``True`` is the ratchet step, its own PR.
-BLOCKING = False
+#: The ratchet (2026-12-13, ACC-2026-0206), error share only. Evidence: 282
+#: committed ``espn_nfl_qa_{season}.parquet`` versions and 28 ``espn_nfl_cron``
+#: run logs, 2026-10-09 to 12-13 (ClaudeCowork handoff
+#: ``2026-12-13-acc0206-data-integrity-v3-RESTART.md``). Seasons 2020-2026 never
+#: exceeded 0.30 (2020 max .2751, 2021 .2902, 2022-2026 max .2389; 2026 .202-.218
+#: over all 28 runs), while 11 of 25 seasons before 2020 are over today -- so
+#: those only report. The drift checks stay report-only: ``schema_contract``
+#: errors fire for 2005-2007, ``rate_anomaly`` for 15 seasons, and ``null_rate``
+#: has one surviving summary per season, too little history to gate on.
+#:
+#: A failing season raises :class:`QAGateError` after its summary is written;
+#: ``cli.main`` then publishes nothing for that season and exits 1.
+BLOCKING = True
+#: First season the gate enforces; a history rebuild of an earlier season only reports.
+BLOCKING_FROM = 2020
+
+
+class QAGateError(RuntimeError):
+    """A season failed its enforced QA gate: build it, but do not publish it."""
+
+
+def enforced(season: int) -> bool:
+    """Whether the QA gate fails ``season``'s build (vs only reporting)."""
+    return BLOCKING and season >= BLOCKING_FROM
+
+
+def gate_failures(summary: dict[str, Any]) -> list[str]:
+    """Reasons an enforced season fails its QA gate; ``[]`` passes (or only reports)."""
+    if not enforced(summary["season"]) or not summary["threshold_exceeded"]:
+        return []
+    return [f"error_share {summary['error_share']} > {summary['max_error_share']}"]
+
 
 #: ``qa_row``'s ``status`` for a game the processor built no play frame from (a
 #: truncated feed): the row is written with ``ok`` and the counts null -- not
@@ -303,7 +333,7 @@ def season_summary(
         "error_share": round(error_share, 4) if error_share is not None else None,
         "max_error_share": MAX_ERROR_SHARE,
         "threshold_exceeded": (None if error_share is None else error_share > MAX_ERROR_SHARE),
-        "blocking": BLOCKING,
+        "blocking": enforced(int(season)),
         "counts_by_rule": dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))),
         "drift": drift or [],
     }

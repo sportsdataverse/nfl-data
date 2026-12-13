@@ -145,3 +145,8 @@ data_pipelines:
     wraps: nfl_team_summaries.ledger
     workflow: nfl_pbp_cron.yml
     release_tag: nfl_team_adjustment_ledger
+  player_war:
+    stage: python/nfl_data_11_player_war.py
+    wraps: sportsdataverse.nfl.nfl_player_war
+    workflow: nfl_pbp_cron.yml
+    release_tag: nfl_player_war

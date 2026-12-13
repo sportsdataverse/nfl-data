@@ -133,8 +133,9 @@ def main(argv: list[str] | None = None) -> int:
             # not published; the next season still runs. Drop the held pbp so a later
             # season's rolling_windows fetches the published one as history instead.
             gate_failed.append(season)
-            output_path(REGISTRY["pbp"], season, args.out).unlink(missing_ok=True)
-            log.error("%s: season %s not published, its local pbp removed", exc, season)
+            if "pbp" in datasets:  # only the pbp this run cut; never a file it did not write
+                output_path(REGISTRY["pbp"], season, args.out).unlink(missing_ok=True)
+            log.error("%s: season %s not published", exc, season)
             continue
         if written.get("coach_tendencies") is not None:
             coach_written.add(season)

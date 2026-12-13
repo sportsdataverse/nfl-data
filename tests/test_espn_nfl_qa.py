@@ -160,9 +160,10 @@ def test_drift_gate_reports_schema_null_constant_and_mean_shift(qa_built):
     assert qa.drift_findings(new, None) == []  # a first publish has nothing to drift from
 
 
-def _summary(season: int, exceeded: bool) -> dict:
+def _summary(season: int, exceeded: bool, games: int = 200) -> dict:
     return {
         "season": season,
+        "games": games,
         "error_share": 0.4 if exceeded else 0.2,
         "max_error_share": qa.MAX_ERROR_SHARE,
         "threshold_exceeded": exceeded,
@@ -175,6 +176,8 @@ def test_gate_enforces_the_error_share_from_2020_only():
     assert qa.gate_failures(_summary(qa.BLOCKING_FROM - 1, exceeded=True)) == []
     assert qa.gate_failures(_summary(qa.BLOCKING_FROM, exceeded=False)) == []  # drift only reports
     assert qa.gate_failures(_summary(qa.BLOCKING_FROM, exceeded=True)) == ["error_share 0.4 > 0.3"]
+    few = qa.BLOCKING_MIN_GAMES - 1  # early season: too few games to judge
+    assert qa.gate_failures(_summary(qa.BLOCKING_FROM, exceeded=True, games=few)) == []
 
 
 def test_a_failing_season_is_built_but_not_published(qa_built, monkeypatch):
@@ -185,6 +188,9 @@ def test_a_failing_season_is_built_but_not_published(qa_built, monkeypatch):
     monkeypatch.setattr(cli, "publish_files", lambda tag, files, **k: sent.append(tag))
     monkeypatch.setattr(qa, "BLOCKING_FROM", 2025)
     monkeypatch.setattr(qa, "MAX_ERROR_SHARE", -1.0)  # any share exceeds
+    monkeypatch.setattr(qa, "BLOCKING_MIN_GAMES", 1)  # the fixture has one game
+    pbp = build.output_path(REGISTRY["pbp"], 2025, out)
+    assert pbp.exists()
     rc = main(
         [
             "--dataset",
@@ -205,7 +211,6 @@ def test_a_failing_season_is_built_but_not_published(qa_built, monkeypatch):
         ]
     )
     assert rc == 1 and sent == []
-    # the held pbp is gone, so a later season's rolling history refetches the published one
-    assert not build.output_path(REGISTRY["pbp"], 2025, out).exists()
+    assert pbp.exists()  # this run did not cut pbp, so it leaves the file alone
     s = json.loads(qa.summary_path(build.output_path(REGISTRY["qa"], 2025, out)).read_text())
     assert s["blocking"] is True and s["threshold_exceeded"] is True

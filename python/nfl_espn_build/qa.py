@@ -60,16 +60,22 @@ MAX_ERROR_SHARE = 0.30
 #: run logs, 2026-10-09 to 12-13 (ClaudeCowork
 #: ``notes/2026-12-13-v2-ratchet-evidence.md``). Seasons 2020-2026 never
 #: exceeded 0.30 (2020 max .2751, 2021 .2902, 2022-2026 max .2389; 2026 .202-.218
-#: over all 28 runs), while 11 of 25 seasons before 2020 are over today -- so
-#: those only report. The drift checks stay report-only: ``schema_contract``
+#: over all 28 runs), while 11 seasons in the current release are over, all
+#: before 2020 -- so those only report. 2021's margin is thin (.2902, about three
+#: games of ~285): an sdv-py rule change or ``--reprocess`` can trip it. The drift checks stay report-only: ``schema_contract``
 #: errors fire for 2005-2007, ``rate_anomaly`` for 15 seasons, and ``null_rate``
 #: has one surviving summary per season, too little history to gate on.
 #:
 #: A failing season raises :class:`QAGateError` after its summary is written;
-#: ``cli.main`` then publishes nothing for that season and exits 1.
+#: ``cli.main`` then publishes nothing for that season (``qa`` is second in
+#: ``ALL_ORDER``, so no later dataset of it is even built) and exits 1.
 BLOCKING = True
 #: First season the gate enforces; a history rebuild of an earlier season only reports.
 BLOCKING_FROM = 2020
+#: Fewer games than this only report: the evidence starts 2026-10-09, five weeks
+#: in, so the September share is unmeasured, and with 16 games one rule firing in
+#: five of them is .31. 64 is four full weeks.
+BLOCKING_MIN_GAMES = 64
 
 
 class QAGateError(RuntimeError):
@@ -83,7 +89,11 @@ def enforced(season: int) -> bool:
 
 def gate_failures(summary: dict[str, Any]) -> list[str]:
     """Reasons an enforced season fails its QA gate; ``[]`` passes (or only reports)."""
-    if not enforced(summary["season"]) or not summary["threshold_exceeded"]:
+    if (
+        not enforced(summary["season"])
+        or (summary["games"] or 0) < BLOCKING_MIN_GAMES
+        or not summary["threshold_exceeded"]
+    ):
         return []
     return [f"error_share {summary['error_share']} > {summary['max_error_share']}"]
 

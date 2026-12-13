@@ -253,6 +253,28 @@ jobs:
             --out out/nfl_defense_vs_position \
             --publish
 
+      # ── 14b. Player WAR (nflWAR method, sdv-py nfl_player_war), weekly ──
+      # About 20 min a season at 200 resamples, so the schedule runs it on Tuesdays only
+      # (after Monday night's game is in); a dispatch always runs it. Seasons before 2006
+      # (no air / YAC WPA) are skipped by the stage. Publishes nfl_player_war + its manifest.
+      - name: Build + publish player WAR
+        if: ${{ !cancelled() && steps.publish_model_pbp.outcome == 'success' }}
+        working-directory: nfl-data/python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          SEASONS: ${{ steps.seasons.outputs.seasons }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = schedule ] && [ "$(date -u +%u)" != 2 ]; then
+            echo "player WAR: scheduled runs build it on Tuesdays only"; exit 0
+          fi
+          uv run --no-sync python -m nfl_data_11_player_war \
+            --seasons "$SEASONS" \
+            --pbp-dir out/model_pbp \
+            --n-boot 200 --workers 4 \
+            --out out/nfl_player_war \
+            --publish
+
       # ── 15. Training frame (nfl_pbp_train_<season>, parquet + rds + csv.gz) ──
       # Last, so a failure here marks the run red without costing the steps above.
       - name: Publish the training frame

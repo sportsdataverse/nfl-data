@@ -21,6 +21,12 @@ GH_ATTEMPTS, GH_BACKOFF_S = 4, 15.0
 _TRANSIENT = re.compile(
     r"HTTP 5\d\d|connection (reset|refused)|timed? ?out|unexpected EOF|TLS handshake", re.IGNORECASE
 )
+#: the token's hourly API budget is spent (a 403 a repeat CAN fix, after the reset GitHub names)
+_RATE_LIMITED = re.compile(r"API rate limit exceeded|secondary rate limit", re.IGNORECASE)
+#: core API calls an upload leaves for the other publishers sharing the token; below it, wait
+GH_RESERVE = 500
+#: rate-limit pauses one call may take; they do not count against GH_ATTEMPTS
+GH_RATE_PAUSES = 2
 
 # Release-notes body used when auto-creating a missing release.
 #: Release sidecar metadata: the loader a consumer reads each tag through.
@@ -183,13 +189,54 @@ def plan_uploads(models_dir) -> list[Path]:
     return out
 
 
+def _core_budget() -> tuple[int, int] | None:
+    """``(remaining, reset epoch)`` of the token's core API budget, or ``None`` if unreadable.
+
+    ``GET /rate_limit`` does not count against the budget.
+    """
+    jq = '.resources.core | "\\(.remaining) \\(.reset)"'
+    try:
+        p = subprocess.run(
+            ["gh", "api", "rate_limit", "--jq", jq], capture_output=True, text=True, timeout=60
+        )
+        remaining, reset = p.stdout.split()
+        return int(remaining), int(reset)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+
+
+def _wait_for_reset(below: int, *, fallback: float = 0.0) -> None:
+    """Sleep until GitHub's named reset when fewer than ``below`` core calls are left.
+
+    ``fallback`` seconds when the budget is fine or unreadable (a secondary limit names no reset).
+    """
+    budget = _core_budget()
+    if budget is not None and budget[0] < below:
+        wait = min(max(budget[1] - time.time(), 0.0) + 5.0, 3700.0)
+        print(
+            f"gh: {budget[0]} core API calls left; pausing {wait:.0f}s for the reset",
+            file=sys.stderr,
+        )
+    else:
+        wait = fallback
+    if wait:
+        time.sleep(wait)
+
+
 def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
     """Run ``gh``; retry a transient failure with backoff, raise anything else at once.
 
     Every upload is ``--clobber``, so a repeat is safe. Each failed try is printed with its
-    stderr, and the last one raises ``CalledProcessError`` (or ``TimeoutExpired``).
+    stderr, and the last one raises ``CalledProcessError`` (or ``TimeoutExpired``). The token's
+    API budget is shared with the other publishers: an upload first waits for the reset when
+    fewer than :data:`GH_RESERVE` calls are left, and a rate-limit 403 waits for it (up to
+    :data:`GH_RATE_PAUSES` times, not counted as tries) instead of failing.
     """
-    for attempt in range(1, GH_ATTEMPTS + 1):
+    if args[:2] == ["release", "upload"]:
+        _wait_for_reset(GH_RESERVE)
+    attempt = pauses = 0
+    while attempt < GH_ATTEMPTS:
+        attempt += 1
         try:
             p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:  # a hung upload is worth another try
@@ -200,6 +247,12 @@ def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
             if p.returncode == 0:
                 return p.stdout
             why = (p.stderr or "").strip()
+            if _RATE_LIMITED.search(why) and pauses < GH_RATE_PAUSES:
+                pauses += 1
+                attempt -= 1  # a pause is not a try
+                print(f"gh {args[:2]} rate-limited: {why}", file=sys.stderr)
+                _wait_for_reset(50, fallback=60.0)
+                continue
             if attempt == GH_ATTEMPTS or not _TRANSIENT.search(why):
                 print(f"gh {args[:2]} failed (try {attempt}/{GH_ATTEMPTS}): {why}", file=sys.stderr)
                 raise subprocess.CalledProcessError(p.returncode, ["gh", *args], p.stdout, p.stderr)

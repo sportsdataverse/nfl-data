@@ -246,6 +246,7 @@ def _fake_gh(monkeypatch, results):
 
     monkeypatch.setattr(artifacts.subprocess, "run", run)
     monkeypatch.setattr(artifacts.time, "sleep", sleeps.append)
+    monkeypatch.setattr(artifacts, "_core_budget", lambda: (5000, 0))  # plenty left
     return calls, sleeps
 
 
@@ -282,6 +283,45 @@ def test_gh_retry_fails_loudly_after_the_last_try(monkeypatch, capsys):
     assert len(calls) == GH_ATTEMPTS
     assert "HTTP 502" in e.value.stderr
     assert f"try {GH_ATTEMPTS}/{GH_ATTEMPTS}" in capsys.readouterr().err
+
+
+def test_gh_retry_waits_out_a_rate_limit_without_spending_a_try(monkeypatch):
+    from nfl_model_publish import artifacts
+
+    limited = (1, "HTTP 403: API rate limit exceeded for user ID 1.")
+    calls, sleeps = _fake_gh(monkeypatch, [limited] * artifacts.GH_RATE_PAUSES + [(0, "")])
+    monkeypatch.setattr(artifacts.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(artifacts, "_core_budget", lambda: (0, 1600))  # resets in 600 s
+    assert artifacts.gh_retry(["release", "view", "t"]) == "ok"
+    assert len(calls) == artifacts.GH_RATE_PAUSES + 1
+    assert sleeps == [605.0] * artifacts.GH_RATE_PAUSES
+
+
+def test_gh_retry_rate_limit_pauses_are_bounded(monkeypatch):
+    import subprocess
+
+    import pytest
+    from nfl_model_publish import artifacts
+
+    limited = (1, "HTTP 403: API rate limit exceeded for user ID 1.")
+    calls, _ = _fake_gh(monkeypatch, [limited] * (artifacts.GH_RATE_PAUSES + 1))
+    with pytest.raises(subprocess.CalledProcessError):
+        artifacts.gh_retry(["release", "view", "t"])
+    assert len(calls) == artifacts.GH_RATE_PAUSES + 1
+
+
+def test_an_upload_waits_for_the_reset_when_the_budget_is_low(monkeypatch):
+    from nfl_model_publish import artifacts
+
+    calls, sleeps = _fake_gh(monkeypatch, [(0, ""), (0, "")])
+    monkeypatch.setattr(artifacts.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(artifacts, "_core_budget", lambda: (artifacts.GH_RESERVE - 1, 1100))
+    artifacts.gh_retry(["release", "upload", "t", "f", "--clobber"])
+    assert sleeps == [105.0] and len(calls) == 1
+    sleeps.clear()
+    monkeypatch.setattr(artifacts, "_core_budget", lambda: (artifacts.GH_RESERVE, 1100))
+    artifacts.gh_retry(["release", "upload", "t", "f", "--clobber"])
+    assert sleeps == [] and len(calls) == 2
 
 
 def test_default_runners_retry(monkeypatch):

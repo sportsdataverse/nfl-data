@@ -350,9 +350,10 @@ def attach_crosswalk(finals: list[dict[str, Any]], store: EspnStore | None, seas
 def qa_sidecar(qa_df: pl.DataFrame, season: int, out: str | Path) -> Path:
     """Write the season's QA ``_summary.json``: the aggregate + the drift gate.
 
-    Report-only, and best-effort about its inputs: with no season pbp parquet
-    on disk (``--dataset qa`` on its own) or no previous release to compare
-    against, the drift list is simply empty. Nothing here can fail a build.
+    Best-effort about its inputs: with no season pbp parquet on disk
+    (``--dataset qa`` on its own) or no previous release to compare against,
+    the drift list is simply empty. For an enforced season (``qa.enforced``) a
+    failing gate raises ``qa.QAGateError`` after the summary is written.
     """
     from nfl_espn_build import qa as _qa
 
@@ -368,7 +369,11 @@ def qa_sidecar(qa_df: pl.DataFrame, season: int, out: str | Path) -> Path:
         qa_df, season, processing_version=processing_version(), drift=drift
     )
     _qa.log_summary(summary)
-    return _qa.write_summary(summary, _qa.summary_path(output_path(REGISTRY["qa"], season, out)))
+    path = _qa.write_summary(summary, _qa.summary_path(output_path(REGISTRY["qa"], season, out)))
+    failures = _qa.gate_failures(summary)
+    if failures:
+        raise _qa.QAGateError(f"qa gate {season}: {'; '.join(failures)}")
+    return path
 
 
 def build_season(

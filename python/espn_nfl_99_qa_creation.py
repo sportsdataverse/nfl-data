@@ -1,4 +1,4 @@
-"""Builder: ESPN NFL per-game validation QA (report-only).
+"""Builder: ESPN NFL per-game validation QA (a pre-publish gate from 2020).
 
 One row per game -- ``sportsdataverse.validation.validate_game`` over the
 processor's plays -- plus a season ``_summary.json`` sidecar carrying the
@@ -8,8 +8,8 @@ the previously published ``espn_nfl_pbp`` asset.
 Numbered 99, and twin of ``cfbfastR-cfb-data``'s
 ``python/espn_cfb_99_qa_creation.py``, because it is the LAST stage of a
 season: the drift gate reads the season pbp parquet the earlier stages wrote.
-Report-only in this revision -- ``nfl_espn_build.qa.BLOCKING`` is ``False`` and
-nothing here fails a build.
+From ``nfl_espn_build.qa.BLOCKING_FROM`` on, a season whose error share is over
+``MAX_ERROR_SHARE`` is built but not published, and the run exits 1.
 
 Example:
     One season::

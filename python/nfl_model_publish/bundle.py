@@ -137,22 +137,25 @@ def stage_artifacts(selectors, manifest: Path = MODEL_MANIFEST) -> list[str]:
     """The artifacts of the stages ``selectors`` names, matched as the pipeline's matrix matches them.
 
     A selector is a stage number (``01``), a model name (``fg``) or a stage name
-    (``nfl_model_09_fg``); an empty list is every stage.
+    (``nfl_model_09_fg``); an empty list is every stage. A frozen model's stage (``models/manifest.yaml``
+    ``frozen_models``) matches and contributes no artifact.
 
     Raises:
         ValueError: a selector names no stage.
     """
-    suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
+    doc = yaml.safe_load(manifest.read_text(encoding="utf-8"))
     stages = {
-        Path(m["stage"]).stem: m["artifact"] for s in suites.values() for m in s["models"].values()
+        Path(m["stage"]).stem: m["artifact"] for s in doc["suites"].values() for m in s["models"].values()
     }
+    # frozen models (stage 12, QBR) are valid selectors that ship nothing from this bundle
+    frozen = {Path(m["stage"]).stem for m in (doc.get("frozen_models") or {}).values()}
     if not selectors:
         return list(stages.values())
 
     def hit(sel: str, stem: str) -> bool:  # nfl_model_09_fg: "nfl_model_09_fg", "09" or "fg"
         return sel in (stem, stem[10:12], stem[13:])
 
-    unknown = [sel for sel in selectors if not any(hit(sel, st) for st in stages)]
+    unknown = [sel for sel in selectors if not any(hit(sel, st) for st in (*stages, *frozen))]
     if unknown:
         raise ValueError(f"no model stage matches {unknown}")
     return [art for st, art in stages.items() if any(hit(sel, st) for sel in selectors)]

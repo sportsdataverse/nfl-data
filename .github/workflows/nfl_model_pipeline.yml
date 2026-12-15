@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       stages:
-        description: 'Stage selectors, space-separated (numbers 01-11 or model names, e.g. "01 05 fg"); empty = all stages'
+        description: 'Stage selectors, space-separated (numbers 01-12 or model names, e.g. "01 05 fg"); empty = all stages'
         required: false
         default: ''
       publish:
@@ -74,6 +74,7 @@ jobs:
           - nfl_model_09_fg
           - nfl_model_10_wp
           - nfl_model_11_punt
+          - nfl_model_12_qbr
 
     steps:
       # Selector match in bash (accepts stage numbers, model names, or full
@@ -97,12 +98,13 @@ jobs:
               fi
             done
           fi
+          # Stage 12 (frozen QBR) needs only committed inputs and runs in a dry run too.
           # The decision stages (06-11) validate against nfl4th oracle artifacts that exist only
           # on a workstation (decision_models/validate.py ORACLE_DIR): on a runner they fail at
           # the gate. Stage 10 is the exception: it fetches its oracle from the nfl4th release
           # (validate.load_wp_oracle, sha256-pinned). A dry run skips them all, loudly. The cron
           # and a plain dispatch still run them.
-          if [ "${DRY_RUN}" = "true" ] && [ "${NUM}" -ge 6 ]; then
+          if [ "${DRY_RUN}" = "true" ] && [ "${NUM}" -ge 6 ] && [ "${NUM}" -le 11 ]; then
             SELECTED=false
             echo "::warning ::${STAGE} skipped in dry run: its oracle inputs (sdv-py-stats/dev/nfl4th_artifacts) are not on the runner"
           fi
@@ -151,7 +153,7 @@ jobs:
         if: steps.sel.outputs.selected == 'true'
         working-directory: nfl-data/python
         run: |
-          uv run --no-sync --project .. python -c "import model_training.play_level, model_training.decision_models; print('trainer surface OK')"
+          uv run --no-sync --project .. python -c "import model_training.play_level, model_training.decision_models, model_training.qbr.lineage; print('trainer surface OK')"
 
       - name: Run stage
         if: steps.sel.outputs.selected == 'true'
@@ -166,6 +168,10 @@ jobs:
             nfl_model_0[6-9]_*|nfl_model_1[01]_*)
               if [ -n "${NROUNDS}" ]; then EXTRA="--nrounds ${NROUNDS}"; fi
               if [ "${DRY_RUN}" = "true" ]; then EXTRA="--nrounds 20 --force --allow-skip"; fi
+              ;;
+            nfl_model_12_*)
+              # frozen QBR: CPU rebuild of the shipped booster from the committed frame; no download, never published
+              if [ "${DRY_RUN}" = "true" ]; then EXTRA="--force"; fi
               ;;
             nfl_model_01_*)
               # EP trains on 1999-2019 only and gates itself on the full window; a dry run's two seasons are

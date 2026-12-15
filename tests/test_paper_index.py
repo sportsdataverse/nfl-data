@@ -672,7 +672,7 @@ def test_no_model_or_feature_set_reads_the_summaries_tables():
         *sorted((ROOT / "python").glob("nfl_model_[0-9][0-9]_*.py")),
         *sorted((ROOT / "features").glob("*.yaml")),
     ]
-    assert len(sources) > 40 and len(list((ROOT / "features").glob("*.yaml"))) == 10
+    assert len(sources) > 40 and len(list((ROOT / "features").glob("*.yaml"))) == 11
     needles = ("team_summaries", "league_averages", *OUTCOME_FRAGMENTS)
     hits = [
         (str(p.relative_to(ROOT)), n)

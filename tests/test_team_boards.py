@@ -311,3 +311,28 @@ def test_gate_raises_when_two_games_share_an_espn_id(tmp_path: Path, monkeypatch
     pbp = pl.read_parquet(pbp_dir / "model_pbp_2024.parquet")
     with pytest.raises(ValueError, match="ESPN game_id repeats"):
         gate(BOARDS["team_week_profile"], prof.with_columns(game_id=pl.lit(1, pl.Int64)), pbp)
+
+
+def test_wired_into_the_cron_after_the_pbp_publish_and_into_the_reprocess() -> None:
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    manifest = yaml.safe_load((root / "models" / "manifest.yaml").read_text(encoding="utf-8"))
+    cron = (root / ".github" / "workflows" / "nfl_pbp_cron.yml").read_text(encoding="utf-8")
+    reprocess = (root / "scripts" / "reprocess_nfl_model_pbp.sh").read_text(encoding="utf-8")
+    row = reprocess.index("py nfl_model_publish pbp-manifest --parquet-dir")
+    for table, board in BOARDS.items():
+        module = f"nfl_data_{board.stage}_{table}"
+        assert manifest["data_pipelines"][table]["workflow"] == "nfl_pbp_cron.yml"
+        at = cron.index(module)
+        step = cron[cron.rindex("- name:", 0, at) : at]
+        # no board beside pbp the release does not carry, and a stage 06-08 failure skips none
+        assert "if: ${{ !cancelled() && steps.publish_model_pbp.outcome == 'success' }}" in step
+        # a reprocessed season reruns the boards before its manifest row says it finished
+        assert reprocess.index(f"{board.stage}_{table}") < row
+    body = cron[cron.index("nfl_data_12_adjusted_breakdowns") :].split("- name:")[0]
+    # all three run, each publishes, and any failure turns the step red
+    assert "--publish || rc=1" in " ".join(body.split()) and "exit $rc" in body
+    call = reprocess.index('py "nfl_data_$b" --seasons "$Y"')
+    loop = " ".join(reprocess[call:row].split())
+    assert call < row and "--publish" in loop and '|| fail "$Y stage ${b%%_*}"' in loop

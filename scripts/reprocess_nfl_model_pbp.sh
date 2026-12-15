@@ -8,21 +8,23 @@
 #      so a shared dir would re-upload every earlier season), then stage 10 (the adjusted-EPA ledger):
 #      it reconciles against the nfl_team_summaries asset 06 just uploaded, as the cron does, and runs
 #      even when 06 exits 1 after its upload (06's isolated splits / luck failures); a season whose
-#      ledger fails (its games do not add up to net_adj_epa, or a read failed) is not published,
+#      ledger fails (its games do not add up to net_adj_epa, or a read failed) is not published;
+#      then stages 12-14 (the team boards: adjusted breakdowns, special teams by phase, team-week
+#      profile), each publishing only the season it wrote,
 #   3. copy the season's tracked tables and its model_pbp / pbp_train parquets into nfl/<table>/
 #      and commit + push them, one season per commit,
 #      "chore(data): NFL model_pbp + season summaries rebuild (Start: Y End: Y) [skip ci]".
 # A season whose published stamp (nfl_model_pbp_in_data_repo.csv on the tag) already equals the installed
 # processing_version is skipped; FORCE=1 rebuilds it anyway. Its manifest row is written only after stages
-# 06-08 and 10 publish and the commit lands, so a season that failed half-way stays stale and the rerun redoes it.
+# 06-08, 10 and 12-14 publish and the commit lands, so a season that failed half-way stays stale and the rerun redoes it.
 # Then the gate: every PUBLISHED season 1999..current must be in the manifest on the current SCHEMA_REV
 # (nfl_espn_build/config.py), or the chain fails before player-stats / team-stats, which are rebuilt over
 # that whole span (each is one all-seasons asset aggregating the pbp release, so a mixed span mixes shapes).
 # Last, `nfl_data_10 --check` re-reads every published ledger 1999..current against the published summaries
 # and the ledger manifest (a season with no ledger passes only when its summaries rate no team).
 # A failing stage stops the chain before the season's manifest row, so the season stays stale and the rerun
-# redoes it. The ledger and model_pbp manifests are unlocked read-modify-writes: keep a reprocess clear of
-# the 20:00 UTC cron, which writes both.
+# redoes it. The ledger, model_pbp and three team-board manifests are unlocked read-modify-writes: keep a
+# reprocess clear of the 20:00 UTC cron, which writes them all.
 # Run AFTER scripts/reprocess_espn_nfl.sh: stage 06's Paper Index luck columns read espn_nfl_pbp.
 #
 #   bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026
@@ -80,7 +82,7 @@ for Y in $LIST; do
   py nfl_model_publish seasons --parquet-dir "$W/model_pbp" --work "$W/seasons" --publish \
     --repo $REPO || fail "$Y model_pbp / pbp_train publish"
 
-  echo "[$(ts)Z] === $Y stages 06-08, 10"
+  echo "[$(ts)Z] === $Y stages 06-08, 10, 12-14"
   # 06 exits 1 AFTER uploading its seven tables when only its isolated splits / luck columns failed,
   # and the ledger must still follow those summaries: hold 06's status until stage 10 has run
   py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish
@@ -96,6 +98,11 @@ for Y in $LIST; do
   s10=$?
   [ "$s06" = 0 ] || fail "$Y stage 06 (stage 10 exited $s10)"
   [ "$s10" = 0 ] || fail "$Y stage 10 (see the log above; the summaries are already republished)"
+  # the team boards read the same model_pbp (stage 12 writes nothing before a team's second game)
+  for b in 12_adjusted_breakdowns 13_special_teams_phase 14_team_week_profile; do
+    py "nfl_data_$b" --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/boards" --publish --repo $REPO \
+      || fail "$Y stage ${b%%_*}"
+  done
 
   echo "[$(ts)Z] === $Y commit"
   exec 9>/tmp/git_pull_sdv.lock

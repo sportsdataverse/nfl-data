@@ -87,7 +87,9 @@ def _bootstrap(pbp: pl.DataFrame, n: int = 500, seed: int = 0) -> dict:
     )
     pairs = seasons.join(nxt, on=["passer_player_id", "season"])
     a, b = V.DAKOTA_LINEAR_COEFFICIENTS
-    ids = pairs["passer_player_id"].unique().to_list()
+    ids = (
+        pairs["passer_player_id"].unique().sort().to_list()
+    )  # sorted: unique() order varies run to run
     rng = np.random.default_rng(seed)
     out = {"premise_margin": [], "stability_margin": []}
     for _ in range(n):

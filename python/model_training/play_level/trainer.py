@@ -13,6 +13,8 @@ import polars as pl
 from xgboost import Booster, DMatrix
 from xgboost import train as xgb_train
 
+from model_training.xgb_device import with_device
+
 from .constants import (
     CP_FEATURES,
     CP_HYPERPARAMS,
@@ -73,7 +75,7 @@ def train_ep(
     rounds = nrounds if nrounds is not None else EP_HYPERPARAMS["nrounds"]
     params = {k: v for k, v in EP_HYPERPARAMS.items() if k != "nrounds"}
     dmat = _to_dmatrix(df, _features(df, EP_FEATURES, features), "next_score_class", weight_col="weight")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     if output_path is not None:
         model.save_model(str(output_path))
     return model
@@ -101,7 +103,7 @@ def train_wp_spread(
     mc = WP_SPREAD_HYPERPARAMS["monotone_constraints"]
     params["monotone_constraints"] = "(" + ",".join(str(x) for x in mc) + ")"
     dmat = _to_dmatrix(df, WP_SPREAD_FEATURES, "label")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     if output_path is not None:
         model.save_model(str(output_path))
     return model
@@ -126,7 +128,7 @@ def train_wp_naive(
     rounds = nrounds if nrounds is not None else WP_NAIVE_HYPERPARAMS["nrounds"]
     params = {k: v for k, v in WP_NAIVE_HYPERPARAMS.items() if k != "nrounds"}
     dmat = _to_dmatrix(df, WP_NAIVE_FEATURES, "label")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     if output_path is not None:
         model.save_model(str(output_path))
     return model
@@ -156,7 +158,7 @@ def train_cp(
     if "complete_pass" in df.columns:
         params["base_score"] = float(df["complete_pass"].mean())
     dmat = _to_dmatrix(df, _features(df, CP_FEATURES, features), "complete_pass")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     if output_path is not None:
         model.save_model(str(output_path))
     return model
@@ -186,7 +188,7 @@ def train_xyac(
     rounds = nrounds if nrounds is not None else XYAC_HYPERPARAMS["nrounds"]
     params = {k: v for k, v in XYAC_HYPERPARAMS.items() if k != "nrounds"}
     dmat = _to_dmatrix(df, _features(df, XYAC_FEATURES, features), "label")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     if output_path is not None:
         model.save_model(str(output_path))
     return model

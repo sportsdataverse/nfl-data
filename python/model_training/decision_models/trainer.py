@@ -16,6 +16,8 @@ from xgboost import Booster, DMatrix
 from xgboost import cv as xgb_cv
 from xgboost import train as xgb_train
 
+from model_training.xgb_device import with_device
+
 from .constants import (
     FD_FEATURES,
     FD_HYPERPARAMS,
@@ -49,7 +51,7 @@ def _strip(params: dict, *drop: str) -> dict:
     return {k: v for k, v in params.items() if k not in drop}
 
 
-def _save(model: Booster, output_path, model_type, features, hyperparams, n_rows, seasons, source) -> None:
+def _save(model: Booster, output_path, model_type, features, hyperparams, n_rows, seasons, source, extra=None) -> None:
     """Save the booster and its card (``<model>.json``, the play_level card format) when a path is given.
 
     The ``nfl_model_artifacts`` bundle ships the card as ``<model>.card.json``; without one it has to
@@ -70,6 +72,7 @@ def _save(model: Booster, output_path, model_type, features, hyperparams, n_rows
         n_rows=n_rows,
         hyperparams=hyperparams,
         source=source,
+        extra=extra,
     )
 
 
@@ -107,7 +110,7 @@ def train_xpass(
     params["base_score"] = float(df["label"].mean())
     params["seed"] = XPASS_HYPERPARAMS["seed"]
     dmat = _to_dmatrix(df, XPASS_FEATURES, "label")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     _save(model, output_path, "xpass", XPASS_FEATURES, {**XPASS_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
@@ -139,7 +142,7 @@ def train_fd(
     rounds = nrounds if nrounds is not None else FD_HYPERPARAMS["nrounds"]
     params = _strip(FD_HYPERPARAMS, "nrounds")
     dmat = _to_dmatrix(df, FD_FEATURES, "label")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     _save(model, output_path, "fd", FD_FEATURES, {**FD_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
@@ -173,7 +176,7 @@ def train_two_pt(
     mc = TWO_PT_HYPERPARAMS["monotone_constraints"]
     params["monotone_constraints"] = "(" + ",".join(str(int(c)) for c in mc) + ")"
     dmat = _to_dmatrix(df, TWO_PT_FEATURES, "label")
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     _save(model, output_path, "two_pt", TWO_PT_FEATURES, {**TWO_PT_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
@@ -220,7 +223,7 @@ def train_fg(
 
     if nrounds is None and cv_select:
         cv_res = xgb_cv(
-            params,
+            with_device(params),
             dmat,
             num_boost_round=cap,
             nfold=5,
@@ -233,7 +236,7 @@ def train_fg(
     else:
         rounds = nrounds if nrounds is not None else cap
 
-    model = xgb_train(params, dmat, num_boost_round=rounds)
+    model = xgb_train(with_device(params), dmat, num_boost_round=rounds)
     _save(model, output_path, "fg", FG_FEATURES, {**FG_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
     return model
 
@@ -285,7 +288,10 @@ def train_wp(
         )
     dmat = _to_dmatrix(df, WP_FEATURES, "label")
     model = xgb_train(params, dmat, num_boost_round=rounds)
-    _save(model, output_path, "wp", WP_FEATURES, {**WP_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source)
+    _save(
+        model, output_path, "wp", WP_FEATURES, {**WP_HYPERPARAMS, "nrounds": rounds}, df.height, seasons, source,
+        extra={"xgb_device": "cpu"},  # CPU only, whatever NFL_XGB_DEVICE says
+    )
     return model
 
 

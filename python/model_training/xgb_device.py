@@ -1,0 +1,45 @@
+"""The XGBoost device every NFL fit trains on: env var ``NFL_XGB_DEVICE`` (unset = ``cpu``).
+
+Unset (or ``cpu``) leaves each trainer's params untouched, so shipped fits stay CPU and byte-identical. ``cuda`` (or
+``cuda:<n>``) adds ``device`` to the params for exploratory fits on a GPU workstation (LOSO, HPO, refit sweeps). A GPU
+``hist`` fit is not bit-identical to the CPU fit, so a booster grown on ``cuda`` is recorded as such on its model card
+(``xgb_device``). A droplet has no GPU: leave the variable unset there.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+
+ENV_VAR = "NFL_XGB_DEVICE"
+_VALID = re.compile(r"^(cpu|cuda(:\d+)?)$")
+
+
+def xgb_device() -> str:
+    """The device from ``NFL_XGB_DEVICE``: ``cpu`` when unset or blank.
+
+    Raises:
+        ValueError: the value is not ``cpu``, ``cuda`` or ``cuda:<n>``.
+    """
+    dev = os.environ.get(ENV_VAR, "").strip().lower() or "cpu"
+    if not _VALID.match(dev):
+        raise ValueError(f"{ENV_VAR}={dev!r}: use cpu, cuda or cuda:<n>")
+    return dev
+
+
+def with_device(params: dict) -> dict:
+    """``params`` with the ``NFL_XGB_DEVICE`` device; the same dict, unchanged, on ``cpu``.
+
+    Raises:
+        RuntimeError: a ``cuda`` device on an xgboost built without CUDA.
+    """
+    dev = xgb_device()
+    if dev == "cpu":
+        return params
+    import xgboost as xgb
+
+    if not xgb.build_info().get("USE_CUDA"):
+        raise RuntimeError(
+            f"{ENV_VAR}={dev} but this xgboost {xgb.__version__} has no CUDA; unset it to train on CPU"
+        )
+    return {**params, "device": dev}

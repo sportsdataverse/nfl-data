@@ -63,7 +63,7 @@ the docs should not depend on a machine-local path.
 
 `decision_models.validate.validate_wp` scores the decision WP (stage 10) against the booster
 `nfl4th::wp_model()` applies for fourth-down decisions. It lives at
-`validate.ORACLE_DIR/official/wp_model.ubj` (`ORACLE_DIR` can be set with `NFL4TH_ORACLE_DIR`),
+`validate.ORACLE_DIR/official/wp_model.ubj` (`ORACLE_DIR` is unset unless `NFL4TH_ORACLE_DIR` names a directory; it then must exist),
 and `validate.load_wp_oracle` refuses any file whose sha256 is not
 `1bfea3d0e75092032989bf1d7f15a533aaa15abe1cdea8bbd5c438e63ae1c513` (`validate.WP_ORACLE_SHA256`).
 When `ORACLE_DIR` has no copy (a CI runner), `load_wp_oracle` fetches the release asset, reads

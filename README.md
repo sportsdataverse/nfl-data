@@ -153,6 +153,14 @@ uv sync
 uv run pytest          # hermetic suite (integration tests deselected by default)
 ```
 
+Environment knobs for model rebuilds (Windows or a droplet):
+
+| variable | default | effect |
+|---|---|---|
+| `NFL_XGB_DEVICE` | unset = `cpu` | `cuda` / `cuda:<n>` trains every stage 01-09 fit on a GPU and records `xgb_device` on its card. Shipped boosters are CPU fits; the stage 10 decision WP always trains on CPU. |
+| `NFL4TH_ORACLE_DIR` | unset | A local copy of the stage 06-11 oracles. Unset, they come from release `nfl4th_oracle`; set to a missing directory, the gate raises. |
+| `NFL_DATA_PYTHON` | `.venv/Scripts/python.exe` or `.venv/bin/python` | The interpreter `scripts/nfl_*.sh` run. |
+
 ## Reports & explainers
 
 <!-- BEGIN GENERATED: reports -->

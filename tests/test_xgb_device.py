@@ -7,7 +7,6 @@ import json
 import numpy as np
 import polars as pl
 import pytest
-
 from model_training import xgb_device as XD
 from model_training.decision_models import trainer as DT
 from model_training.decision_models import validate as V

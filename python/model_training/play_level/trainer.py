@@ -10,10 +10,9 @@ from pathlib import Path
 from typing import Optional
 
 import polars as pl
+from model_training.xgb_device import with_device
 from xgboost import Booster, DMatrix
 from xgboost import train as xgb_train
-
-from model_training.xgb_device import with_device
 
 from .constants import (
     CP_FEATURES,

@@ -326,8 +326,13 @@ def test_wired_into_the_cron_after_the_pbp_publish_and_into_the_reprocess() -> N
         assert manifest["data_pipelines"][table]["workflow"] == "nfl_pbp_cron.yml"
         at = cron.index(module)
         step = cron[cron.rindex("- name:", 0, at) : at]
-        # no board beside pbp the release does not carry
-        assert "steps.publish_model_pbp.outcome == 'success'" in step
+        # no board beside pbp the release does not carry, and a stage 06-08 failure skips none
+        assert "if: ${{ !cancelled() && steps.publish_model_pbp.outcome == 'success' }}" in step
         # a reprocessed season reruns the boards before its manifest row says it finished
         assert reprocess.index(f"{board.stage}_{table}") < row
-    assert "--publish" in cron[cron.index("nfl_data_12_adjusted_breakdowns") :].split("- name:")[0]
+    body = cron[cron.index("nfl_data_12_adjusted_breakdowns") :].split("- name:")[0]
+    # all three run, each publishes, and any failure turns the step red
+    assert "--publish || rc=1" in " ".join(body.split()) and "exit $rc" in body
+    call = reprocess.index('py "nfl_data_$b" --seasons "$Y"')
+    loop = " ".join(reprocess[call:row].split())
+    assert call < row and "--publish" in loop and '|| fail "$Y stage ${b%%_*}"' in loop

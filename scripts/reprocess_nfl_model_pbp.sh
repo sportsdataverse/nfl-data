@@ -23,8 +23,8 @@
 # Last, `nfl_data_10 --check` re-reads every published ledger 1999..current against the published summaries
 # and the ledger manifest (a season with no ledger passes only when its summaries rate no team).
 # A failing stage stops the chain before the season's manifest row, so the season stays stale and the rerun
-# redoes it. The ledger and model_pbp manifests are unlocked read-modify-writes: keep a reprocess clear of
-# the 20:00 UTC cron, which writes both.
+# redoes it. The ledger, model_pbp and three team-board manifests are unlocked read-modify-writes: keep a
+# reprocess clear of the 20:00 UTC cron, which writes them all.
 # Run AFTER scripts/reprocess_espn_nfl.sh: stage 06's Paper Index luck columns read espn_nfl_pbp.
 #
 #   bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026
@@ -98,7 +98,7 @@ for Y in $LIST; do
   s10=$?
   [ "$s06" = 0 ] || fail "$Y stage 06 (stage 10 exited $s10)"
   [ "$s10" = 0 ] || fail "$Y stage 10 (see the log above; the summaries are already republished)"
-  # the team boards read the same model_pbp; a week-1 season writes nothing and exits 0
+  # the team boards read the same model_pbp (stage 12 writes nothing before a team's second game)
   for b in 12_adjusted_breakdowns 13_special_teams_phase 14_team_week_profile; do
     py "nfl_data_$b" --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/boards" --publish --repo $REPO \
       || fail "$Y stage ${b%%_*}"

@@ -156,11 +156,19 @@ three things that *are* checkable, over every qualifying passer-season pair from
 #| output: false
 import sys
 sys.path.insert(0, str(ROOT / "python"))
+import json
 from model_training.play_level.validate import (  # noqa: E402
-    DAKOTA_CPOE_STABILITY_FLOOR, DAKOTA_GAM_FIDELITY_FLOOR,
+    DAKOTA_CPOE_STABILITY_FLOOR, DAKOTA_GAM_FIDELITY_FLOOR, DAKOTA_PREMISE_MARGIN_FLOOR,
     DAKOTA_STABILITY_FLOOR, DAKOTA_STABILITY_MARGIN_FLOOR,
     dakota_gam_predict, validate_dakota,
 )
+
+# old floor -> new floor -> observed, the bootstrap intervals and the nflverse-cpoe cross-check
+rec = json.loads((ROOT / "models" / "dakota" / "dakota_gate.json").read_text(encoding="utf-8"))
+old = {k: v["old_floor"] for k, v in rec["floors"].items()}
+old_obs = {k: v["old_observed"] for k, v in rec["floors"].items()}
+ci = rec["margin_ci95_passer_bootstrap"]
+nv = rec["cross_check_nflverse_cpoe"]
 
 gate_cols = ["season", "passer_player_id", "passer_player_name", "qb_epa", "cpoe"]
 gate_frames = []
@@ -176,6 +184,8 @@ gt_show(
     GT(pl.DataFrame([
         {"criterion": "CPOE year-over-year r (the premise)", "measured": g["cpoe_yoy"],
          "floor": DAKOTA_CPOE_STABILITY_FLOOR},
+        {"criterion": "CPOE YoY − EPA YoY (the premise's margin)", "measured": g["premise_margin"],
+         "floor": DAKOTA_PREMISE_MARGIN_FLOOR},
         {"criterion": "dakota year-over-year r (the payoff)", "measured": g["dakota_yoy"],
          "floor": DAKOTA_STABILITY_FLOOR},
         {"criterion": "dakota YoY − EPA YoY (the margin)", "measured": g["stability_margin"],
@@ -193,11 +203,28 @@ gt_show(
 Floors sit below the observed values on purpose: their job is to catch a
 regression in an input model, not to restate today's number. They were
 re-derived on 2026-12-15 on the republished `model_pbp`: the 2026-09-01 floors
-(0.60 / 0.58 / 0.15 / 0.80) came from a stale cache whose `cpoe` was wrong (2024
-mean −2.03 there, +0.83 in the release, +0.98 in nflverse). Each floor follows
-the rule the 2026-09-01 floors were set by; old floor, new floor and observed
-value are recorded in `models/dakota/dakota_gate.json`. The fidelity
-criterion is the one that answers the recalibration question — see below.
+(`{python} f"{old['cpoe_yoy']:.2f} / {old['dakota_yoy']:.2f} / {old['stability_margin']:.2f} / {old['gam_fidelity']:.2f}"`)
+came from a stale cache whose `cpoe` was wrong (2024 mean −2.03 there, +0.83 in
+the release, +0.98 in nflverse). Each new floor applies a rule consistent with
+the 2026-09-01 floors (each rule gives back its old floor from the old
+observation) to today's observation; the premise's margin is floored by the same
+rule as the payoff's. Old floor, new floor and observed value are recorded in
+`models/dakota/dakota_gate.json`, written by
+`python -m model_training.play_level.dakota_record`. The fidelity criterion is
+the one that answers the recalibration question — see below.
+
+The two margins are small next to their sampling noise. Resampling passers
+(all of a passer's pairs together), the 95% interval is
+`{python} f"{ci['premise_margin'][0]:+.3f} to {ci['premise_margin'][1]:+.3f}"` for
+the premise's margin and
+`{python} f"{ci['stability_margin'][0]:+.3f} to {ci['stability_margin'][1]:+.3f}"`
+for the payoff's: both include zero, so these data do not show that CPOE is the
+stabler input. The floors catch a regression; they do not establish the premise.
+On nflverse's own `cpoe` the gate reads the same (CPOE YoY
+`{python} f"{nv['cpoe_yoy']:.4f}"`, EPA `{python} f"{nv['epa_yoy']:.4f}"`,
+dakota `{python} f"{nv['dakota_yoy']:.4f}"`), so the 2026-09-01 values and the
+2026-10-29 re-run (CPOE YoY 0.7459, which scored nflverse plays with the CP
+refit candidate, #88) do not describe the published metric.
 
 ## What the coefficients actually approximate
 
@@ -306,15 +333,17 @@ parent models.
   gates the blend's premise (CPOE YoY r), its payoff (dakota YoY r and its
   margin over EPA) and its fidelity to the published nflfastR GAM. On the
   republished data (2026-12-15, `{python} g['n_pairs']` passer-season pairs):
-  CPOE `{python} f"{g['cpoe_yoy']:.4f}"` (floor 0.38), dakota
-  `{python} f"{g['dakota_yoy']:.4f}"` (floor 0.39) at a
-  `{python} f"{g['stability_margin']:+.4f}"` margin (floor 0.02), GAM
-  `{python} f"{g['gam_fidelity']:.4f}"` (floor 0.85). The 2026-09-01 values
-  (0.7031 / 0.6820 / +0.2313 / 0.8542, floors 0.60 / 0.58 / 0.15 / 0.80) were
-  measured on a stale cache; `models/dakota/dakota_gate.json` has both.
-- **Open (2026-12-15):** *the premise is thin.* On correct `cpoe`, CPOE is only
-  slightly stabler than EPA/play year to year, so the blend buys little
-  stability. Whether dakota should be refit or reframed is open.
+  CPOE `{python} f"{g['cpoe_yoy']:.4f}"` (floor `{python} f"{DAKOTA_CPOE_STABILITY_FLOOR:.2f}"`),
+  `{python} f"{g['premise_margin']:+.4f}"` over EPA (floor `{python} f"{DAKOTA_PREMISE_MARGIN_FLOOR:.2f}"`), dakota
+  `{python} f"{g['dakota_yoy']:.4f}"` (floor `{python} f"{DAKOTA_STABILITY_FLOOR:.2f}"`) at a
+  `{python} f"{g['stability_margin']:+.4f}"` margin (floor `{python} f"{DAKOTA_STABILITY_MARGIN_FLOOR:.2f}"`), GAM
+  `{python} f"{g['gam_fidelity']:.4f}"` (floor `{python} f"{DAKOTA_GAM_FIDELITY_FLOOR:.2f}"`). The 2026-09-01 values
+  (`{python} f"{old_obs['cpoe_yoy']:.4f} / {old_obs['dakota_yoy']:.4f} / {old_obs['stability_margin']:+.4f} / {old_obs['gam_fidelity']:.4f}"`)
+  were measured on a stale cache; `models/dakota/dakota_gate.json` has both.
+- **Open (2026-12-15):** *the premise is not established.* On correct `cpoe`,
+  CPOE is only slightly stabler than EPA/play year to year and the 95% interval
+  of that margin includes zero, so the blend may buy no stability at all.
+  Whether dakota should be refit or reframed is open.
 - **Resolved (2026-09-01, PR #29):** *recalibration cadence* is now a written
   rule in `models/REGISTRY.md` — re-run this gate whenever `ep` or `cp` retrains
   — and the fidelity number is the thing it tells you to re-read.

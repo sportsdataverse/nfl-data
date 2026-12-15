@@ -1,9 +1,10 @@
 {
  "what": "dakota gate floors (play_level.validate.validate_dakota), re-derived on the republished model_pbp 2006-2025 (owner 2026-12-15 19:31Z)",
- "why": "The 2026-09-01 floors were derived on a stale model_pbp cache whose cpoe was wrong: 2024 cpoe mean -2.03 there, +0.83 in the republished release (nflverse +0.98; cp corr with nflverse 0.994). On the republished data the gate failed 3 of 4 floors.",
- "rule": "The 2026-09-01 floors follow one rule per measure that reproduces all four from that run's observed values (asserted when this record was written); the same rules are applied to the republished observations. Floors are not tuned beyond that.",
+ "why": "The 2026-09-01 floors were measured on a stale model_pbp cache whose cpoe came from an earlier CP model (2024 cpoe mean -2.03; +0.83 in the release, +0.98 in nflverse). The 2026-10-29 re-run (CPOE YoY 0.7459) scored nflverse plays with the CP refit candidate (#88), not nflverse's own cpoe. On nflverse's own cpoe the gate reads like the republished release (cross_check_nflverse_cpoe).",
+ "generated": "2026-12-15T21:34:22+00:00",
+ "code_commit": "907fad9abd6dfd99369b9dbceec2e54ff8a70e0c",
  "data": {
-  "source": "sportsdataverse-data release nfl_model_pbp, model_pbp_2006..2025.parquet",
+  "source": "sportsdataverse-data release nfl_model_pbp",
   "asset_updated_at": {
    "2006": "2026-12-13T11:31:02Z",
    "2007": "2026-12-13T11:39:42Z",
@@ -31,15 +32,26 @@
  },
  "floors": {
   "cpoe_yoy": {
-   "rule": "observed - 0.10, rounded down to 0.01",
+   "rule_consistent_with_2026_09_01": "observed - 0.10, down to 0.01",
+   "constant": "DAKOTA_CPOE_STABILITY_FLOOR",
    "old_observed": 0.7031,
    "old_floor": 0.6,
    "new_observed": 0.4869,
    "new_floor": 0.38,
    "passes": true
   },
+  "premise_margin": {
+   "rule_consistent_with_2026_09_01": "0.65 x observed, down to 0.01",
+   "constant": "DAKOTA_PREMISE_MARGIN_FLOOR",
+   "old_observed": null,
+   "old_floor": null,
+   "new_observed": 0.0333,
+   "new_floor": 0.02,
+   "passes": true
+  },
   "dakota_yoy": {
-   "rule": "observed - 0.10, rounded down to 0.01",
+   "rule_consistent_with_2026_09_01": "observed - 0.10, down to 0.01",
+   "constant": "DAKOTA_STABILITY_FLOOR",
    "old_observed": 0.682,
    "old_floor": 0.58,
    "new_observed": 0.4929,
@@ -47,7 +59,8 @@
    "passes": true
   },
   "stability_margin": {
-   "rule": "0.65 x observed, rounded down to 0.01",
+   "rule_consistent_with_2026_09_01": "0.65 x observed, down to 0.01",
+   "constant": "DAKOTA_STABILITY_MARGIN_FLOOR",
    "old_observed": 0.2313,
    "old_floor": 0.15,
    "new_observed": 0.0393,
@@ -55,13 +68,24 @@
    "passes": true
   },
   "gam_fidelity": {
-   "rule": "observed - 0.05, rounded down to 0.05",
+   "rule_consistent_with_2026_09_01": "observed - 0.05, down to 0.05",
+   "constant": "DAKOTA_GAM_FIDELITY_FLOOR",
    "old_observed": 0.8542,
    "old_floor": 0.8,
    "new_observed": 0.9023,
    "new_floor": 0.85,
    "passes": true
   }
+ },
+ "margin_ci95_passer_bootstrap": {
+  "premise_margin": [
+   -0.0522,
+   0.1188
+  ],
+  "stability_margin": [
+   -0.0337,
+   0.1137
+  ]
  },
  "reported_not_gated": {
   "epa_yoy": 0.4536,
@@ -70,6 +94,13 @@
   "forecast_r_gam": 0.4561,
   "epa_forecast_r": 0.4536
  },
- "note": "The blend's premise is much weaker on correct data: CPOE YoY r is 0.487 vs EPA/play's 0.454 (it was 0.703 vs 0.451), and dakota's margin over EPA is +0.039 (was +0.231).",
- "code_commit_base": "335791b08d9fe1ec6e019765f409678b135bff66"
+ "cross_check_nflverse_cpoe": {
+  "n_pairs": 488,
+  "epa_yoy": 0.4532,
+  "cpoe_yoy": 0.4848,
+  "dakota_yoy": 0.4902,
+  "stability_margin": 0.037,
+  "premise_margin": 0.0316,
+  "gam_fidelity": 0.911
+ }
 }

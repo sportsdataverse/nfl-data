@@ -12,6 +12,11 @@ uploaded 2025-04-30T06:32:44Z, downloaded 2026-12-15), whose penalty plays still
 
 - ``nflverse_pbp_1999_wk2_fill.parquet``: 1999_02_IND_NE and 1999_02_OAK_MIN (374 rows, 10 ``next_play_fill`` plays).
 
+and one from ``play_by_play_2012.parquet`` (sha256 5ef7dfde98d5f14131d42ee8d161bd69616694952f93c577ed074d5974684988,
+uploaded 2026-12-04T09:16:13Z, downloaded 2026-12-15), for the timeout branch of ``next_play_fill``:
+
+- ``nflverse_pbp_2012_den_atl_timeout.parquet``: 2012_02_DEN_ATL, whose play 1409 is a challenge timeout ``no_play``.
+
 All keep the 17 columns the EP frame needs: season, game_id, play_id (Float64, as nflverse ships it), ep,
 home_team, posteam, yardline_100, half_seconds_remaining, down, ydstogo, posteam_timeouts_remaining,
 defteam_timeouts_remaining, roof, play_type, location, timeout, desc. The oracle (``validate.EP_ORACLE_URL``) is
@@ -40,6 +45,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 WK1 = FIXTURES / "nflverse_pbp_2016_wk1_post618.parquet"
 NEUTRAL = FIXTURES / "nflverse_pbp_2016_nyg_la_post618.parquet"
 FILL = FIXTURES / "nflverse_pbp_1999_wk2_fill.parquet"
+TIMEOUT = FIXTURES / "nflverse_pbp_2012_den_atl_timeout.parquet"
 #: The seasons the EP floors were measured on (validate.py, 2026-10-27), plus 2016.
 THRESHOLD_SEASONS = {1999, 2005, 2012, 2016, 2019, 2022, 2023, 2024, 2025}
 
@@ -364,3 +370,24 @@ def test_the_gate_goes_red_at_todays_ceilings(monkeypatch):
     shifted = val.validate_ep(oracle, frame, **today)
     assert not shifted["gate_pass"] and shifted["bias"] > val.EP_BIAS_THRESHOLD
 
+
+def test_a_timeout_no_play_is_filled_from_the_next_play():
+    stats = val._check_oracle_against_pin(_frame(pl.read_parquet(TIMEOUT)))[2012]
+    assert stats[val.EP_FILL_PART]["plays"] == 1 and stats[val.EP_FILL_PART]["pin_equals_next"] == 1.0
+    assert stats["model"]["pin_agreement"] == 1.0
+
+
+def test_mutation_no_timeout_branch_is_refused(monkeypatch):
+    pt = pl.col("play_type")
+
+    def no_timeout_branch():
+        return (
+            pl.when(pt.is_null()).then(pl.lit(val.EP_FILL_PART))
+            .when(pt == "field_goal").then(pl.lit("fg_attempt"))
+            .when((pt == "qb_kneel") & (pl.col("yardline_100") > 50)).then(pl.lit("own_side_kneel"))
+            .otherwise(pl.lit("model"))
+        )
+
+    monkeypatch.setattr(val, "ep_part", no_timeout_branch)
+    with pytest.raises(ValueError, match="2012's .* model plays"):
+        _frame(pl.read_parquet(TIMEOUT))

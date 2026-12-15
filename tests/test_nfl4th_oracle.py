@@ -110,3 +110,27 @@ def test_a_fetch_with_the_pinned_bytes_lands_in_the_cache(monkeypatch, tmp_path)
 def test_an_unknown_oracle_name_is_refused():
     with pytest.raises(KeyError):
         V.oracle_path("wp_model.ubj")  # stage 10 reads nfl4th's own release (load_wp_oracle)
+
+
+def test_a_5xx_is_retried_before_the_fetch_gives_up(monkeypatch, tmp_path):
+    import requests
+
+    payload = b"the oracle"
+    monkeypatch.setitem(V.NFL4TH_ORACLE_SHA256, "punt_data.parquet", hashlib.sha256(payload).hexdigest())
+    answers = [503, 502, 200]
+
+    class Flaky(_Resp):
+        def __init__(self):
+            super().__init__(payload)
+            self.status_code = answers.pop(0)
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(str(self.status_code))
+
+    monkeypatch.setattr(requests, "get", lambda url, timeout: Flaky())
+    assert V.fetch_nfl4th_oracle("punt_data.parquet", tmp_path / "p.parquet").read_bytes() == payload
+    assert answers == []
+    answers.extend([503, 503, 503])
+    with pytest.raises(requests.HTTPError):
+        V.fetch_nfl4th_oracle("punt_data.parquet", tmp_path / "q.parquet")

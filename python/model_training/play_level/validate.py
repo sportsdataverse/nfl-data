@@ -179,6 +179,20 @@ def _load_pbp_for_validation(
     return ep_df, wp_df
 
 
+def _get_with_retry(requests, url: str, tries: int = 3):
+    """``requests.get(url)``, retried on a connection error or a 5xx; the last failure raises."""
+    for attempt in range(tries):
+        try:
+            r = requests.get(url, timeout=300)
+            if getattr(r, "status_code", 200) < 500 or attempt == tries - 1:
+                r.raise_for_status()
+                return r
+        except requests.ConnectionError:
+            if attempt == tries - 1:
+                raise
+    raise AssertionError("unreachable")
+
+
 def fetch_ep_oracle(dest: Path | None = None) -> Path:
     """Download fastrmodels' ``ep_model.ubj`` to ``dest`` (default :data:`EP_ORACLE_CACHE`); refuse a sha256 mismatch."""
     import hashlib
@@ -186,8 +200,7 @@ def fetch_ep_oracle(dest: Path | None = None) -> Path:
     import requests
 
     dest = EP_ORACLE_CACHE if dest is None else dest
-    r = requests.get(EP_ORACLE_URL, timeout=300)
-    r.raise_for_status()
+    r = _get_with_retry(requests, EP_ORACLE_URL)
     got = hashlib.sha256(r.content).hexdigest()
     if got != EP_ORACLE_SHA256:
         raise ValueError(f"{EP_ORACLE_URL} has sha256 {got[:12]}, not the pinned EP oracle {EP_ORACLE_SHA256[:12]}")
@@ -354,12 +367,16 @@ def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
         pin.select(*_EP_ORACLE_KEYS, pl.col("ep").alias("ep_pin"), "ep_pin_next"), on=_EP_ORACLE_KEYS, how="left"
     )
     matched = joined.filter(pl.col("ep_pin").is_not_null())
-    rate = matched.height / domain.height if domain.height else 0.0
-    if rate < EP_ORACLE_MIN_MATCH:
-        raise ValueError(
-            f"only {rate:.2%} of {domain.height:,} live EP rows found a pinned ep (floor {EP_ORACLE_MIN_MATCH:.0%}); "
-            "the nflverse keys changed or the pin is incomplete"
-        )
+    # per season: a pooled rate would let one season lose rows the others make up for
+    for season in seasons:
+        n_dom = domain.filter(pl.col("season") == season).height
+        n_hit = matched.filter(pl.col("season") == season).height
+        rate = n_hit / n_dom if n_dom else 0.0
+        if rate < EP_ORACLE_MIN_MATCH:
+            raise ValueError(
+                f"only {rate:.2%} of {n_dom:,} live {season} EP rows found a pinned ep (floor "
+                f"{EP_ORACLE_MIN_MATCH:.0%}); the nflverse keys changed or the pin is incomplete"
+            )
     frame = matched.with_columns(pl.Series("ep", ep_oracle_values(matched), dtype=pl.Float64), ep_part().alias("ep_part"))
     _check_oracle_against_pin(frame)
     return frame.select([*EP_FEATURES, "ep", "ep_pin", "ep_pin_next", "ep_live", "ep_part", "season"])

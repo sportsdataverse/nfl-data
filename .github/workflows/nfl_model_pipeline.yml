@@ -150,7 +150,8 @@ jobs:
             nfl-data/python/.cache/fastrmodels
             nfl-data/python/.cache/nfl4th_oracle
             nfl-data/python/.cache/nfl4th
-          key: nfl-parity-oracles-${{ hashFiles('nfl-data/python/model_training/play_level/validate.py', 'nfl-data/python/model_training/decision_models/validate.py') }}
+          # per stage: each stage fetches only its own oracle, so a shared key would hold one stage's file
+          key: nfl-parity-oracles-${{ matrix.stage }}-${{ hashFiles('nfl-data/python/model_training/play_level/validate.py', 'nfl-data/python/model_training/decision_models/validate.py') }}
 
       # Fail in seconds on a broken surface rather than after a multi-hour fit.
       - name: Verify trainer surface imports

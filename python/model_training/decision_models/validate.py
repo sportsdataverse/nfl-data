@@ -114,9 +114,10 @@ def fetch_nfl4th_oracle(name: str, dest: Path | None = None) -> Path:
 
     want = NFL4TH_ORACLE_SHA256[name]
     dest = NFL4TH_ORACLE_CACHE / name if dest is None else dest
+    from model_training.play_level.validate import _get_with_retry
+
     url = NFL4TH_ORACLE_URL.format(name=name)
-    r = requests.get(url, timeout=600)
-    r.raise_for_status()
+    r = _get_with_retry(requests, url)
     got = hashlib.sha256(r.content).hexdigest()
     if got != want:
         raise ValueError(f"{url} has sha256 {got[:12]}, not the pinned nfl4th oracle {want[:12]}")

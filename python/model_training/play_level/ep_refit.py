@@ -1,7 +1,9 @@
 """EP refit r1: train on nflfastR's 1999-2019 window, gate held-out 2022-2025, write the gate record.
 
-Every number in ``models/ep/ep_refit_r1.gate.json`` comes from this script, run on the pre-#618 nflverse download
-the oracle pin was built from (``models/oracles/README.md``)::
+Every number in ``models/ep/ep_refit_r1.gate.json`` came from this script at its recorded ``code_commit``, run on the
+pre-#618 nflverse download the oracle pin was built from (``models/oracles/README.md``). The gate it runs now scores
+the published oracle (``validate.EP_ORACLE_URL``), so a rerun gives r2's gate numbers
+(``models/ep/ep_oracle_r2.gate.json``), not r1's::
 
     PYTHONPATH=python python -m model_training.play_level.ep_refit \\
         --data-dir python/.cache/nflverse_pbp --wp-model <wp_spread.ubj> \\

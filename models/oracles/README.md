@@ -144,8 +144,9 @@ This repo's own features keep `home = posteam == home_team` there; that is the c
   | 2025 | 39,406 | 99.9924% | 1,140 | 0.00% | 232 | 0.43% | 0 | - |
 
   On the June download the pin came from, the `model` part agrees on 100.000% of plays in every season, the kneel
-  part on at most 0.43%, and `next_play_fill` equals the next play on 100% (2005: 8 of 9). The 2005 and 2012 kneel
-  shares above are runs the post-#618 republish relabelled as `qb_kneel` after the pin was taken (15 in 2005),
+  part on at most 0.43%, and `next_play_fill` equals the next play on 100% except 2005 (8 of 9). The 2005 and 2012
+  kneel shares above are own-side runs the post-#618 republish relabelled as `qb_kneel` after the pin was taken (10
+  in 2005, 16 in 2012),
   which nflfastR had scored with the model; the same republish gave most `next_play_fill` plays a `play_type`
   (1999's asset, uploaded 2025-04-30, keeps its 406).
 - **The gate** (r2): the EP booster refit on 1999-2019 (`93d409a1…`, `models/ep/ep_refit_r1.gate.json`) against the

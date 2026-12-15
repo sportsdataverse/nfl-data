@@ -30,6 +30,7 @@ from .constants import (
     EP_LABEL_TO_SCORE,
     EP_TRAINING_SEASONS,
 )
+from .validate import _gate_row as _row
 
 _REPO = Path(__file__).resolve().parents[3]
 RECORD = _REPO / "models" / "ep" / "ep_refit_r1.gate.json"
@@ -40,12 +41,6 @@ _POINTS = np.array([EP_LABEL_TO_SCORE[c] for c in EP_CLASS_ORDER], dtype=np.floa
 
 def _sha(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-def _row(d: Dict[str, Any]) -> Dict[str, Any]:
-    keys = {"plays": "n_plays", "r": "correlation", "mae": "mae", "bias": "bias"}
-    out = {k: int(d[v]) if k == "plays" else round(d[v], 4) for k, v in keys.items()}
-    return {**out, "pass": d["gate_pass"]}
 
 
 def _commit() -> str:
@@ -135,8 +130,9 @@ def diagnosis(data_dir: Path, reference_ep: Path) -> Dict[str, Any]:
     return {
         "cause": (
             "nflfastR's pre-#618 EP trained on cal_data REG 1999-2019 (nflfastR-data models/model_data.R), so its "
-            "era4 (2018+) saw 2018-2019 only; the 2026-10-27 booster trained era4 on 2018-2025, and 2020-2021 scored "
-            "more next-score points per play, which shifts the whole era4 bucket"
+            "era4 (2018+) saw 2018-2019 only; the 2026-10-27 booster trained era4 on 2018-2025; adding 2020-2021 "
+            "to the window reproduces the whole-bucket shift (holdout_window_comparison), though the record does "
+            "not show why those two seasons cause it"
         ),
         "reference_booster_sha256": REFERENCE_EP_SHA256,
         "reference_on_gate_frame": _reference_on_gate_frame(reference_ep, data_dir),
@@ -163,6 +159,7 @@ def run(data_dir: Path, wp_model: Path, reference_ep: Path, out_dir: Path) -> Di
     ep = run_ep_pipeline(list(range(1999, 2026)), data_dir=data_dir, models_dir=out_dir)
     res = v.run_parity_gate(ep, wp_model, data_dir=data_dir)
     g = res["ep"]
+    v.stamp_ep_card(ep, g)  # the bundle ships this booster only with the stamp
     lo, hi = EP_TRAINING_SEASONS
     return {
         "status": "complete",
@@ -175,7 +172,8 @@ def run(data_dir: Path, wp_model: Path, reference_ep: Path, out_dir: Path) -> Di
             f"next 0.01; they were 0.10 / 0.03); the era seasons {EP_ERA_SEASONS} inside the training window, each "
             f"alone: r >= 0.98, MAE <= {v.EP_ERA_MAE_THRESHOLD}, |bias| <= {v.EP_ERA_BIAS_THRESHOLD} (the worst era "
             "season rounded up the same way); gate seasons disjoint from the training_seasons of a card whose "
-            "booster_sha256 is the booster's (validate.run_parity_gate)"
+            "booster_sha256 is the booster's (validate.run_ep_gate); the verdict is stamped into the card, which the "
+            "bundle requires"
         ),
         "candidate": {
             "booster_sha256": _sha(ep),

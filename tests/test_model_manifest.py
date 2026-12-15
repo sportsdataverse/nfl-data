@@ -157,3 +157,4 @@ def test_ep_gate_record_matches_the_code_and_passes_its_ceilings():
         assert row["plays"] >= EP_MIN_SEASON_PLAYS, row
     assert not rec["code_commit"].endswith("-dirty")
     assert rec["gate"]["verdict"] == "PASS"
+    assert rec["candidate"]["card"]["gate"]["verdict"] == "PASS"  # the stamp the bundle requires

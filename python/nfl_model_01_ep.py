@@ -22,11 +22,21 @@ def main(argv: list[str] | None = None) -> int:
     seasons = parse_seasons(args.seasons)
 
     def train():
-        from model_training.play_level.pipeline import run_ep_pipeline
+        from model_training.play_level.constants import EP_GATE_SEASONS, EP_TRAINING_SEASONS
+        from model_training.play_level.pipeline import _download_pbp, run_ep_pipeline
+        from model_training.play_level.validate import run_ep_gate, stamp_ep_card
 
-        run_ep_pipeline(seasons, data_dir=Path(args.data_dir),
+        ep = run_ep_pipeline(seasons, data_dir=Path(args.data_dir),
              models_dir=Path(args.models_dir), download=args.download)
-        return None  # gate = `python -m model_training.play_level validate` (EP/WP parity)
+        lo, hi = EP_TRAINING_SEASONS
+        if _ep_training_seasons(seasons) != list(range(lo, hi + 1)):  # a smoke run: unstamped, so never shipped
+            print(f"[ep] trained on part of {lo}-{hi}: not gated, and the bundle will not ship it")
+            return None
+        if args.download:
+            _download_pbp(EP_GATE_SEASONS, Path(args.data_dir))
+        # the EP half of the parity gate; the bundle ships EP only with the PASS stamp this writes into its card
+        stamp = stamp_ep_card(ep, run_ep_gate(ep, data_dir=Path(args.data_dir)))
+        return {"gate_pass": stamp["verdict"] == "PASS", **stamp}
 
     return run_stage(
         name="ep", suite="play_level", force=args.force,

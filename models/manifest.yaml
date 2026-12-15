@@ -22,7 +22,7 @@ driver: scripts/nfl_models.sh
 suites:
   play_level:
     module: model_training.play_level
-    gate: "python -m model_training.play_level validate --ep-model ... --wp-model ... (EP vs the pinned pre-#618 ep on the held-out ep.gate_seasons 2022-2025, each season alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.06, |bias| <= 0.02; the era seasons 1999/2005/2012/2016/2019 inside the training window, each alone: r >= 0.98, MAE <= 0.08, |bias| <= 0.03; a gate season inside the training seasons of a card whose booster_sha256 is the booster's is refused; the bundle ships only the booster ep.gate_record passed; WP Brier <= 0.20, in-sample)"
+    gate: "python -m model_training.play_level validate --ep-model ... --wp-model ... (EP vs the pinned pre-#618 ep on the held-out ep.gate_seasons 2022-2025, each season alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.06, |bias| <= 0.02; the era seasons 1999/2005/2012/2016/2019 inside the training window, each alone: r >= 0.98, MAE <= 0.08, |bias| <= 0.03; a gate season inside the training seasons of a card whose booster_sha256 is the booster's is refused; stage 01 runs this EP gate when it trains the full window and stamps its card; the bundle ships EP only with a PASS stamp; WP Brier <= 0.20, in-sample)"
     publish: "python -m nfl_model_publish bundle --models models --decision-out out --publish"
     models:
       ep:

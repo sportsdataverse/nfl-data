@@ -261,7 +261,6 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         assert result["overall_pass"] is True
 
@@ -270,7 +269,6 @@ class TestRunParityGate:
         run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         out = capsys.readouterr().out
         assert "EP 2022:" in out and "EP 2023:" in out
@@ -280,7 +278,6 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         assert result["overall_pass"] is False
         assert result["ep"]["gate_pass"] is False
@@ -290,7 +287,6 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         assert result["overall_pass"] is False
         assert result["wp"]["gate_pass"] is False
@@ -307,7 +303,6 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         assert result["ep"]["pooled_pass"] is True
         assert result["ep"]["by_season"][2022]["gate_pass"] is True
@@ -322,7 +317,7 @@ class TestRunParityGate:
             lambda seasons, data_dir: (loads.append(seasons) or _ep_frame(), _wp_frame()),
         )
         result = run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj")
-        assert loads == [EP_GATE_SEASONS, EP_ERA_SEASONS]
+        assert loads == [EP_GATE_SEASONS, EP_ERA_SEASONS, EP_GATE_SEASONS]  # EP, era, then the WP frame
         assert EP_GATE_SEASONS == [2022, 2023, 2024, 2025] and EP_ERA_SEASONS == [1999, 2005, 2012, 2016, 2019]
         assert sorted(result["ep"]["by_season"]) == EP_GATE_SEASONS
         assert sorted(result["ep"]["era"]) == EP_ERA_SEASONS
@@ -332,7 +327,7 @@ class TestRunParityGate:
         seen = []
 
         def ep(model, df, **kw):  # the era seasons are scored against their own ceilings; 2005 misses them
-            seen.append(kw)
+            seen.append((df["season"].to_list(), kw))
             fails = kw.get("mae_threshold") == val_mod.EP_ERA_MAE_THRESHOLD and "2005" in str(df["season"].to_list())
             return {"correlation": 0.99, "mae": 0.05, "bias": 0.01, "gate_pass": not fails, "n_plays": df.height}
 
@@ -344,14 +339,27 @@ class TestRunParityGate:
         assert all(r["gate_pass"] for r in result["ep"]["by_season"].values())
         assert result["ep"]["era"][2005]["gate_pass"] is False
         assert result["ep"]["gate_pass"] is False and result["overall_pass"] is False
-        per_season = [kw for kw in seen if "min_plays" in kw]
-        assert len(per_season) == len(EP_GATE_SEASONS) + len(EP_ERA_SEASONS)
-        assert {kw["min_plays"] for kw in per_season} == {val_mod.EP_MIN_SEASON_PLAYS}
+        per_season = {s[0]: kw for s, kw in seen if "min_plays" in kw}
+        assert sorted(per_season) == sorted(EP_GATE_SEASONS + EP_ERA_SEASONS)
+        assert {kw["min_plays"] for kw in per_season.values()} == {val_mod.EP_MIN_SEASON_PLAYS}
+        for s, kw in per_season.items():  # held-out seasons get the tight ceilings, era seasons their own
+            held = s in EP_GATE_SEASONS
+            assert kw["mae_threshold"] == (val_mod.EP_MAE_THRESHOLD if held else val_mod.EP_ERA_MAE_THRESHOLD), s
+            assert kw["bias_threshold"] == (val_mod.EP_BIAS_THRESHOLD if held else val_mod.EP_ERA_BIAS_THRESHOLD), s
 
     def test_the_era_seasons_cannot_be_switched_off(self, tmp_path, monkeypatch):
         self._setup(monkeypatch, tmp_path=tmp_path)
         with pytest.raises(ValueError, match="era seasons"):
             run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj", era_seasons=[])
+
+    def test_a_subset_of_the_default_seasons_is_refused(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        with pytest.raises(ValueError, match=r"missing \[2022, 2025\]"):
+            run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj",
+                            sample_seasons=[2023, 2024])
+        with pytest.raises(ValueError, match=r"missing \[2019\]"):
+            run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj",
+                            era_seasons=[1999, 2005, 2012, 2016])
 
     def test_a_season_the_booster_trained_on_is_refused(self, tmp_path, monkeypatch):
         self._setup(monkeypatch, tmp_path=tmp_path)
@@ -367,9 +375,22 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2023],
         )
         assert "ep" in result and "wp" in result
+
+
+class TestStampEpCard:
+    def test_the_verdict_lands_in_the_card_beside_its_sha(self, tmp_path):
+        import json
+
+        _write_booster_and_card(tmp_path / "ep.ubj", roof_mapping="nflfastr")
+        row = {"n_plays": 40_000, "correlation": 0.99, "mae": 0.05, "bias": -0.01, "gate_pass": True}
+        res = {**row, "by_season": {2022: row}, "era": {1999: {**row, "gate_pass": False}}, "gate_pass": False}
+        val_mod.stamp_ep_card(tmp_path / "ep.ubj", res)
+        card = json.loads((tmp_path / "ep.json").read_text(encoding="utf-8"))
+        assert card["gate"]["verdict"] == "FAIL" and card["gate"]["era_seasons"]["1999"]["pass"] is False
+        assert card["gate"]["seasons"]["2022"] == {"plays": 40000, "r": 0.99, "mae": 0.05, "bias": -0.01, "pass": True}
+        assert card["booster_sha256"] and card["roof_mapping"] == "nflfastr"
 
 
 class TestEpRoofMapping:

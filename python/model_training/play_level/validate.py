@@ -23,7 +23,7 @@ Usage::
         --wp-model models/wp_spread.ubj
 
 The booster sdv-py bundled on 2026-10-27 trained on 1999-2025, so this gate refuses it (its card would put the
-gated seasons in-sample); scored anyway, every season from 2018 on misses the bias floor (+0.044 to +0.049; see
+gated seasons in-sample); scored anyway, every held-out season misses the bias floor (+0.048 to +0.051; see
 ``models/oracles/README.md``). The 1999-2019 refit (``models/ep/ep_refit_r1.gate.json``) passes each season.
 """
 from __future__ import annotations
@@ -435,56 +435,50 @@ def _ep_by_season(model, df: pl.DataFrame, seasons: List[int], r_min: float, mae
     return out
 
 
-def run_parity_gate(
+def _gate_row(d: Dict[str, Any]) -> Dict[str, Any]:
+    """One EP gate result as the gate record and the card stamp store it."""
+    return {"plays": int(d["n_plays"]), "r": round(d["correlation"], 4), "mae": round(d["mae"], 4),
+            "bias": round(d["bias"], 4), "pass": bool(d["gate_pass"])}
+
+
+def run_ep_gate(
     ep_model_path: Path,
-    wp_model_path: Path,
     sample_seasons: List[int] | None = None,
     *,
     era_seasons: List[int] | None = None,
     data_dir: Path = Path("data"),
     ep_correlation_threshold: float = 0.98,
-    wp_brier_threshold: float = 0.20,
 ) -> Dict[str, Any]:
-    """Run the full EP + WP parity gate against nflfastR reference values.
+    """The EP half of :func:`run_parity_gate`, which stage 01 runs on the booster it trains.
 
     Args:
-        ep_model_path: Path to ``ep_model.ubj``.
-        wp_model_path: Path to ``wp_spread.ubj``.
-        sample_seasons: Seasons of nflverse PBP to compare against (default :data:`EP_GATE_SEASONS`); each must be
-            outside the EP booster's training seasons.
+        ep_model_path: Path to ``ep_model.ubj`` (its card must name the booster's sha256 and training seasons).
+        sample_seasons: Held-out seasons (default :data:`EP_GATE_SEASONS`); must include all of them.
         era_seasons: Seasons inside the training window held to :data:`EP_ERA_MAE_THRESHOLD` /
-            :data:`EP_ERA_BIAS_THRESHOLD` (default :data:`EP_ERA_SEASONS`); may not be empty.
-        data_dir: Directory containing ``pbp_{season}.parquet`` files.
+            :data:`EP_ERA_BIAS_THRESHOLD` (default :data:`EP_ERA_SEASONS`); must include all of them.
+        data_dir: Directory containing ``pbp_{season}.parquet`` for every season scored.
         ep_correlation_threshold: Gate threshold for EP Pearson r (default 0.98).
-        wp_brier_threshold: Gate threshold for WP Brier score (default 0.20).
 
     Returns:
-        Dict with keys ``ep`` (EP result dict, whose ``gate_pass`` needs the pooled frame, every season and every
-        era season to pass, with the per-season results under ``by_season`` and ``era``), ``wp`` (WP result
-        dict), and ``overall_pass`` (True only when both gates pass).
+        :func:`validate_ep`'s pooled result plus ``pooled_pass``, ``by_season``, ``era``, ``seasons`` and
+        ``era_seasons``; ``gate_pass`` needs the pool, every season and every era season to pass.
 
-    Example:
-        Run the gate after training::
-
-            from pathlib import Path
-            from model_training.play_level.validate import run_parity_gate
-
-            result = run_parity_gate(
-                ep_model_path=Path("models/ep_model.ubj"),
-                wp_model_path=Path("models/wp_spread.ubj"),
-            )
-            print("PASS" if result["overall_pass"] else "FAIL", result)
+    Raises:
+        ValueError: a season inside the booster's training seasons, a card that is not the booster's, or a
+            season list missing any default season.
     """
     sample_seasons = list(EP_GATE_SEASONS if sample_seasons is None else sample_seasons)
     era_seasons = list(EP_ERA_SEASONS if era_seasons is None else era_seasons)
-    if not era_seasons:
-        raise ValueError(f"the EP gate needs its era seasons (default {EP_ERA_SEASONS}): eras 0-3 have no holdout")
     check_ep_roof_mapping(Path(ep_model_path))
     check_ep_holdout(Path(ep_model_path), sample_seasons)
+    # a subset could drop the worst season and turn a FAIL into a PASS; more seasons only add checks
+    short = sorted({*EP_GATE_SEASONS} - {*sample_seasons}) + sorted({*EP_ERA_SEASONS} - {*era_seasons})
+    if short:
+        raise ValueError(f"the EP gate scores every held-out season {EP_GATE_SEASONS} and the era seasons "
+                         f"{EP_ERA_SEASONS}; missing {short}")
     ep_model = _load_model(Path(ep_model_path))
-    wp_model = _load_model(Path(wp_model_path))
 
-    ep_df, wp_df = _load_pbp_for_validation(sample_seasons, Path(data_dir))
+    ep_df, _ = _load_pbp_for_validation(sample_seasons, Path(data_dir))
 
     print(f"[validate] EP: {len(ep_df):,} reference plays from {sample_seasons}")
     ep_result = validate_ep(
@@ -512,6 +506,77 @@ def run_parity_gate(
         print(f"[validate] EP oracle: pinned pre-#618 ep; the live nflverse ep differs on {live['n_moved']:,} of "
               f"{ep_result['n_plays']:,} rows (mean {live['live_minus_pin_mean']:+.4f}); vs live: MAE "
               f"{live['mae']:.4f}, bias {live['bias']:+.4f} (reported, not gated)")
+    ep_result["seasons"], ep_result["era_seasons"] = sample_seasons, era_seasons
+    return ep_result
+
+
+def stamp_ep_card(ep_model_path: Path, ep_result: Dict[str, Any]) -> Dict[str, Any]:
+    """Write :func:`run_ep_gate`'s verdict into the booster's card as ``gate`` and return it.
+
+    The card already names the booster's sha256, which the bundle checks, so the stamp is this booster's; the
+    bundle ships an EP booster only with a ``PASS`` stamp.
+    """
+    import json
+
+    gate = {
+        "verdict": "PASS" if ep_result["gate_pass"] else "FAIL",
+        "pooled": _gate_row(ep_result),
+        "seasons": {str(s): _gate_row(r) for s, r in ep_result["by_season"].items()},
+        "era_seasons": {str(s): _gate_row(r) for s, r in ep_result["era"].items()},
+        "oracle_pin_sha256": EP_ORACLE_PIN_SHA256,
+    }
+    card = Path(ep_model_path).with_suffix(".json")
+    meta = json.loads(card.read_text(encoding="utf-8"))
+    card.write_text(json.dumps({**meta, "gate": gate}, indent=2) + "\n", encoding="utf-8")
+    return gate
+
+
+def run_parity_gate(
+    ep_model_path: Path,
+    wp_model_path: Path,
+    sample_seasons: List[int] | None = None,
+    *,
+    era_seasons: List[int] | None = None,
+    data_dir: Path = Path("data"),
+    ep_correlation_threshold: float = 0.98,
+    wp_brier_threshold: float = 0.20,
+) -> Dict[str, Any]:
+    """Run the full EP + WP parity gate against nflfastR reference values.
+
+    Args:
+        ep_model_path: Path to ``ep_model.ubj``.
+        wp_model_path: Path to ``wp_spread.ubj``.
+        sample_seasons: Held-out seasons (default :data:`EP_GATE_SEASONS`, which it must include); each must be
+            outside the EP booster's training seasons.
+        era_seasons: Seasons inside the training window (default :data:`EP_ERA_SEASONS`, which it must include);
+            see :func:`run_ep_gate`.
+        data_dir: Directory containing ``pbp_{season}.parquet`` files.
+        ep_correlation_threshold: Gate threshold for EP Pearson r (default 0.98).
+        wp_brier_threshold: Gate threshold for WP Brier score (default 0.20).
+
+    Returns:
+        Dict with keys ``ep`` (EP result dict, whose ``gate_pass`` needs the pooled frame, every season and every
+        era season to pass, with the per-season results under ``by_season`` and ``era``), ``wp`` (WP result
+        dict), and ``overall_pass`` (True only when both gates pass).
+
+    Example:
+        Run the gate after training::
+
+            from pathlib import Path
+            from model_training.play_level.validate import run_parity_gate
+
+            result = run_parity_gate(
+                ep_model_path=Path("models/ep_model.ubj"),
+                wp_model_path=Path("models/wp_spread.ubj"),
+            )
+            print("PASS" if result["overall_pass"] else "FAIL", result)
+    """
+    ep_result = run_ep_gate(ep_model_path, sample_seasons, era_seasons=era_seasons, data_dir=data_dir,
+                            ep_correlation_threshold=ep_correlation_threshold)
+    sample_seasons = ep_result["seasons"]
+    wp_model = _load_model(Path(wp_model_path))
+    # ponytail: reads the gate seasons a second time for the WP frame; share it if the extra minute matters
+    _, wp_df = _load_pbp_for_validation(sample_seasons, Path(data_dir))
 
     print(f"[validate] WP: {len(wp_df):,} reference plays from {sample_seasons} (in-sample for the WP boosters)")
     wp_result = validate_wp(

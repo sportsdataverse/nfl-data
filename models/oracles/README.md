@@ -123,19 +123,26 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   (`constants.EP_TRAINING_SEASONS`), nflfastR's own `cal_data` window. Every held-out season
   is `era4`, so the gate also scores `constants.EP_ERA_SEASONS` (1999, 2005, 2012, 2016,
   2019: one per era, inside the training window) each alone, at MAE 0.08 and |bias| 0.03.
-  2020-2021 are neither trained on nor gated: the pin has no rows for them.
+  2020-2021 are neither trained on nor gated: the pin, exported once, has no rows for them
+  (extending it to them is a separate decision). Stage 01 runs this EP gate itself when it
+  trains the full window and stamps the verdict into the booster's card; the bundle ships an
+  EP booster only with a `PASS` stamp.
 - **Why 1999-2019** (2026-12-15, `models/ep/ep_refit_r1.gate.json`, written by
   `python -m model_training.play_level.ep_refit`): the booster sdv-py
   bundled on 2026-10-27 (`ep_model.ubj`, sha256 `5fa5abcb…`, the one
   `tests/test_ep_oracle_pin.py` pins) trained on 1999-2025. nflfastR's pre-#618 EP trained
-  on 1999-2019, so its `era4` (2018+) bucket saw 2018-2019 only. Against this pin the
+  on 1999-2019, so its `era4` (2018+) bucket saw 2018-2019 only. Against the download's
+  pre-#618 `ep` (this pin's source, which also has 2018, 2020 and 2021) the
   1999-2025 booster sat -0.005 to -0.015 in every season before 2018 and a flat +0.044 to
   +0.049 in every season 2018-2025 (on the EP training domain; +0.048 to +0.051 on the
   gate's frame): one shift for the whole bucket, not per-season drift.
-  Adding 2020-2021 (mean next-score points per play 2.17 and 2.04, against 1.92 and 1.87
-  in 2018-2019) is enough to produce it: refit on 1999-2021 and scored on held-out
+  Adding 2020-2021 to the window is enough to produce it: refit on 1999-2021 and scored on held-out
   2022-2025, it sat +0.048 above the pin, with holdout log loss 1.2917 against 1.2909 for
-  a 1999-2019 refit (not significance-tested). The 1999-2019 refit, held out on 2022-2025:
+  a 1999-2019 refit (not significance-tested). Why those two seasons do it is not
+  established: they scored more next-score points per play (2.17 and 2.04, against 1.92
+  and 1.87 in 2018-2019), but on 2022-2025 the 1999-2021 refit also sits +0.052 above the
+  points actually scored, where the 1999-2019 refit sits -0.012. The 1999-2019 refit, held
+  out on 2022-2025:
 
   | season | plays | r | MAE | bias | gate |
   |---|---:|---:|---:|---:|---|
@@ -175,7 +182,7 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   | 2025 | 40,778 | 0.9967 | 0.1046 | +0.0512 | fail |
   | pool | 324,927 | 0.9967 | 0.0904 | +0.0288 | pass |
 
-  The +0.05 bias from 2019 on exists independently of #618; its cause is the training
+  The +0.05 bias from 2018 on exists independently of #618; its cause is the training
   window above.
 - **Check**: on the threshold seasons the pinned gate reproduces the 2026-10-27 numbers
   exactly (r 0.9967, MAE 0.0904, bias +0.0288, 324,927 plays), and on the post-#618

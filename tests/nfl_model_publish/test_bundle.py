@@ -49,10 +49,9 @@ def _tag(staged, *, stale=()):
 def full_sources(tmp_path, monkeypatch):
     """Every bundle model present, as real boosters: sdv-py's where it ships one, else its two_pt booster.
 
-    sdv-py's ep_model.ubj is not the booster models/ep's gate record passed, so the gate check is off here;
-    the check_gated tests cover it.
+    Their cards carry no gate stamp, so the EP gate check is off here; the check_gated tests cover it.
     """
-    monkeypatch.setattr(bundle, "_gate_records", lambda: {})
+    monkeypatch.setattr(bundle, "_gated", set)
     play, decision = tmp_path / "models", tmp_path / "out"
     for suite, d in (("play_level", play), ("decision_models", decision)):
         d.mkdir()
@@ -62,26 +61,31 @@ def full_sources(tmp_path, monkeypatch):
     return play, decision, tmp_path / "stage"
 
 
-def test_ep_ships_only_the_booster_its_gate_record_passed(tmp_path):
-    record = bundle._gate_records()["ep_model.ubj"]
-    passed = json.loads(record.read_text(encoding="utf-8"))["candidate"]["booster_sha256"]
-    bundle.check_gated("ep_model.ubj", passed, record)
-    with pytest.raises(ValueError, match="only the booster its gate passed ships"):
-        bundle.check_gated("ep_model.ubj", sha256(SDV_MODELS / "ep_model.ubj")[7:], record)
-    failed = tmp_path / "failed.gate.json"
-    failed.write_text(json.dumps({"candidate": {"booster_sha256": passed}, "gate": {"verdict": "FAIL"}}),
-                      encoding="utf-8")
-    with pytest.raises(ValueError, match=r"\(FAIL\)"):
-        bundle.check_gated("ep_model.ubj", passed, failed)
+def test_check_gated_wants_a_passing_stamp():
+    bundle.check_gated("ep_model.ubj", {"gate": {"verdict": "PASS"}})
+    for card in (None, {}, {"gate": {"verdict": "FAIL"}}):
+        with pytest.raises(ValueError, match="no passing gate stamp"):
+            bundle.check_gated("ep_model.ubj", card)
 
 
-def test_staging_an_ungated_ep_booster_is_refused(tmp_path):
+def test_ep_ships_only_with_a_passing_gate_stamp(tmp_path):
+    assert bundle._gated() == {"ep_model.ubj"}
     play, decision = tmp_path / "models", tmp_path / "out"
     play.mkdir()
     decision.mkdir()
-    shutil.copyfile(SDV_MODELS / "ep_model.ubj", play / "ep_model.ubj")
-    with pytest.raises(ValueError, match="ep_model.ubj is"):
-        bundle.stage_bundle(play, decision, tmp_path / "stage", prior=_published())
+    ep = play / "ep_model.ubj"
+    shutil.copyfile(SDV_MODELS / "wp_naive.ubj", ep)  # any booster: its card's stamp decides, not its sha
+    prior = {"assets": {n: {"sha256": "p", "bytes": 1} for ns in bundle.bundle_models().values() for n in ns}}
+    card = {"model_type": "ep_model", "booster_sha256": sha256(ep)[7:]}
+    with pytest.raises(ValueError, match="no passing gate stamp"):  # no trainer card
+        bundle.stage_bundle(play, decision, tmp_path / "s1", prior=prior)
+    for stamp in ({}, {"gate": {"verdict": "FAIL"}}):
+        (play / "ep_model.json").write_text(json.dumps(card | stamp), encoding="utf-8")
+        with pytest.raises(ValueError, match="no passing gate stamp"):
+            bundle.stage_bundle(play, decision, tmp_path / "s2", prior=prior)
+    (play / "ep_model.json").write_text(json.dumps(card | {"gate": {"verdict": "PASS"}}), encoding="utf-8")
+    staged, _ = bundle.stage_bundle(play, decision, tmp_path / "s3", prior=prior)
+    assert "ep_model.ubj" in {f.name for f in staged}
 
 
 def test_every_manifest_model_is_in_the_bundle():

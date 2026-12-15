@@ -74,15 +74,15 @@ like-for-like. The parity gate floors EP at Pearson-r 0.98 and caps WP Brier at
 
 The EP gate scores each held-out season against the pinned pre-#618 nflfastR
 `ep`, not only the pool. The 1999–2025 booster (sdv-py #1027) sat about +0.05
-above the pin in every season from 2018 on, because nflfastR trained on
-1999–2019 and 2020–2021 shifted the whole `era4` bucket. The refit trains on
+above the pre-#618 `ep` in every season from 2018 on: nflfastR trained on
+1999–2019, and adding 2020–2021 shifts the whole `era4` bucket. The refit trains on
 1999–2019. Every column below scores the gate's own frame
 (`validate.run_parity_gate`) and comes from `models/ep/ep_refit_r1.gate.json`
 (written by `python -m model_training.play_level.ep_refit`). Every held-out
 season is `era4`, so the gate also scores one pinned season per earlier era
 inside the training window, to its own ceilings (the refit's worst era
 season, 1999, rounded up). 2020 and 2021 are neither trained on nor gated:
-the pin has no rows for them. The worst held-out MAE (0.0517) sits 0.008
+the pin, exported once, has no rows for them. The worst held-out MAE (0.0517) sits 0.008
 under its ceiling, so a retrain on another xgboost version can land close to
 it. The published
 `model_pbp` was built with the earlier booster, so the tables on the rest of

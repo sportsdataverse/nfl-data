@@ -60,11 +60,12 @@ EP_ROOF_MAPPING = "nflfastr"
 
 #: Inclusive season range the EP booster trains on: nflfastR's ``cal_data`` window (nflfastR-data
 #: ``models/model_data.R``: REG 1999-2019), so ``era4`` (2018+) is fit on 2018-2019 as in the oracle. Training
-#: through 2025 put every season from 2018 on +0.044 to +0.049 above the pinned pre-#618 ep, one shift for the whole
-#: era4 bucket. Adding 2020-2021 alone (mean next-score points per play 2.17 and 2.04, against 1.92 and 1.87 in
-#: 2018-2019) reproduces it: a 1999-2021 refit sat +0.048 above the pin on held-out 2022-2025, with a holdout log loss
-#: of 1.2917 against 1.2909 for 1999-2019 (2026-12-15, not significance-tested). 2020-2021 are neither trained on nor
-#: gated: the pinned oracle (``models/oracles/nflverse_ep_pre618.parquet``) has no rows for them.
+#: through 2025 put every season from 2018 on +0.044 to +0.049 above the download's pre-#618 ep (the pin's source),
+#: one shift for the whole era4 bucket. Adding 2020-2021 alone reproduces it: a 1999-2021 refit sat +0.048 above the
+#: pin on held-out 2022-2025, with a holdout log loss of 1.2917 against 1.2909 for 1999-2019 (2026-12-15, not
+#: significance-tested). Why those two seasons do it is not established. 2020-2021 are neither trained on nor gated:
+#: the pinned oracle (``models/oracles/nflverse_ep_pre618.parquet``), exported once, has no rows for them; extending
+#: it to them is a separate decision.
 EP_TRAINING_SEASONS: tuple[int, int] = (1999, 2019)
 
 #: Held-out seasons the EP parity gate scores, each alone and pooled (``validate.run_parity_gate``); disjoint from

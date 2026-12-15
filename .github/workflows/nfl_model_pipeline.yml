@@ -167,6 +167,12 @@ jobs:
               if [ -n "${NROUNDS}" ]; then EXTRA="--nrounds ${NROUNDS}"; fi
               if [ "${DRY_RUN}" = "true" ]; then EXTRA="--nrounds 20 --force --allow-skip"; fi
               ;;
+            nfl_model_01_*)
+              # EP trains on 1999-2019 only and gates itself on the full window; a dry run's two seasons are
+              # inside it but are not the full window, so that booster is neither gated nor shippable
+              EXTRA="--download"
+              if [ "${DRY_RUN}" = "true" ]; then EXTRA="--download --force --seasons 2018 2019"; fi
+              ;;
             *)
               # play-level stages read local nflverse parquet: a fresh runner has none
               EXTRA="--download"

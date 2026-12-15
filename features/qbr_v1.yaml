@@ -1,0 +1,14 @@
+# Feature set v1 for `qbr` (frozen: sdv-py ships the booster; stage 12 rebuilds and gates it).
+# Ordered equality with the constant is gated by tests/test_feature_sets.py, and with sdv-py's
+# applier (sportsdataverse.nfl.model_vars.qbr_vars) by tests/test_qbr_trainer.py.
+model: qbr
+version: 1
+source_constant: model_training.qbr.QBR_FEATURES
+hyperparams_constant: model_training.qbr.QBR_PARAMS
+columns:
+- qbr_epa
+- pass_epa
+- rush_epa
+- sack_epa
+- pen_epa
+- spread

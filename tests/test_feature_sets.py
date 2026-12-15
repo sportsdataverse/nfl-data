@@ -25,6 +25,7 @@ MODELS = {
     "two_pt": "model_training.decision_models.constants.TWO_PT_FEATURES",
     "fg": "model_training.decision_models.constants.FG_FEATURES",
     "wp": "model_training.decision_models.constants.WP_FEATURES",
+    "qbr": "model_training.qbr.QBR_FEATURES",
 }
 
 

@@ -74,7 +74,7 @@ def decision_parser(name: str) -> argparse.ArgumentParser:
         "--allow-skip",
         action="store_true",
         help=(
-            "a model that cannot train (e.g. wp without cal_data.rds) is recorded as "
+            "a model that cannot train (its stage returns skipped) is recorded as "
             "status=SKIPPED and the stage exits 0; without this flag a skip is a failure (rc 1)"
         ),
     )

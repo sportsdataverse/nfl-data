@@ -336,4 +336,16 @@ def test_stage_bundle_refuses_a_decision_wp_that_is_not_the_registered_booster(f
     play, decision, out = full_sources
     monkeypatch.setattr(bundle, "_registered", lambda: {"wp_model.ubj": "0" * 64})
     with pytest.raises(ValueError, match="only through a registration"):
-        bundle.stage_bundle(play, decision, out)
+        bundle.stage_bundle(play, decision, out, required=("wp_model.ubj",))
+
+
+def test_an_unregistered_decision_wp_not_trained_this_run_is_left_out(full_sources, monkeypatch, capsys):
+    play, decision, out = full_sources
+    monkeypatch.setattr(bundle, "_registered", lambda: {"wp_model.ubj": "0" * 64})
+    prior_wp = {"sha256": "0" * 64, "bytes": 1, "card": "wp_model.card.json"}
+    prior = {"assets": {"wp_model.ubj": prior_wp, "wp_model.card.json": {"sha256": "1" * 64, "bytes": 1}}}
+    staged, _ = bundle.stage_bundle(play, decision, out, prior=prior)
+    assert "wp_model.ubj" not in {s.name for s in staged} and not (out / "wp_model.ubj").exists()
+    manifest = json.loads((out / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert manifest["assets"]["wp_model.ubj"] == prior_wp  # the published entry is kept
+    assert "not the registered wp_model.ubj" in capsys.readouterr().out

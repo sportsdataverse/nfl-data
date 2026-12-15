@@ -39,12 +39,29 @@ oc = rec["oracle_corr"]["shipped"]
 gpu = rec["gpu_check"]
 bst = xgb.Booster()
 bst.load_model(str(wpm_path))
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
-pbp = pl.read_parquet(pbp_path)
+pbp = pl.read_parquet(_release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0])
+
+def _release_asset(tag, name, cache, timeout=600):
+    """A sportsdataverse-data release asset, cached under its upload time.
+
+    The cache key is the asset's ``updated_at``, so a republished asset is fetched again instead of
+    a stale copy being read forever (#119's parity page read one). Returns ``(path, updated_at)``.
+    """
+    import os
+
+    headers = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
+    r = requests.get(f"https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/{tag}",
+                     headers=headers, timeout=60)
+    r.raise_for_status()
+    asset = next(a for a in r.json()["assets"] if a["name"] == name)
+    stamp = asset["updated_at"]
+    path = cache / f"{Path(name).stem}_{stamp.replace(':', '')}{Path(name).suffix}"
+    if not path.exists():
+        r = requests.get(asset["browser_download_url"], timeout=timeout)
+        r.raise_for_status()
+        path.write_bytes(r.content)
+    return path, stamp
+
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))

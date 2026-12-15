@@ -256,7 +256,7 @@ def prepare_wp_data(df: pl.DataFrame, *, keep: Sequence[str] = ()) -> pl.DataFra
     ``as.matrix(wp_model_select(...))`` column order.
 
     Args:
-        df: ``cal_data.rds`` rows. Must carry ``Winner``, ``ep``, ``play_type``,
+        df: WP source rows (``refit_gate.wp_source_rows``: nflverse pbp in cal_data's shape). Must carry ``Winner``, ``ep``, ``play_type``,
             ``game_id``, ``defteam``, ``home_team``, ``posteam``, ``spread_line``.
         keep: Input columns to carry through after ``label``. The default output is unchanged.
 

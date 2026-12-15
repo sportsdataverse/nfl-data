@@ -179,12 +179,17 @@ def rds_raw_vector(data: bytes) -> bytes:
 
     d = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
     if d[:2] != b"X\n":
-        raise ValueError("not an XDR-serialized .rds")
-    version = struct.unpack(">i", d[2:6])[0]
-    off = 14
-    if version == 3:  # the native-encoding string follows the three version ints
-        off += 4 + struct.unpack(">i", d[off : off + 4])[0]
-    flags, length = struct.unpack(">ii", d[off : off + 8])
+        raise ValueError("not a gzip or uncompressed XDR-serialized .rds (xz/bzip2 are not read)")
+    try:
+        version = struct.unpack(">i", d[2:6])[0]
+        if version not in (2, 3):
+            raise ValueError(f"R serialization format {version}, not 2 or 3")
+        off = 14
+        if version == 3:  # the native-encoding string follows the three version ints
+            off += 4 + struct.unpack(">i", d[off : off + 4])[0]
+        flags, length = struct.unpack(">ii", d[off : off + 8])
+    except struct.error as exc:
+        raise ValueError(f"a truncated .rds header: {exc}") from exc
     if flags & 0xFF != 24:
         raise ValueError(f"the .rds holds R type {flags & 0xFF}, not a raw vector (24)")
     if length < 0 or off + 8 + length > len(d):  # -1 marks a long vector, which this reader does not handle
@@ -192,11 +197,14 @@ def rds_raw_vector(data: bytes) -> bytes:
     return d[off + 8 : off + 8 + length]
 
 
-def fetch_wp_oracle(dest: Path = WP_ORACLE_CACHE) -> Path:
+def fetch_wp_oracle(dest: Path | None = None) -> Path:
     """Download nfl4th's ``wp_model.rds``, write its booster bytes to ``dest``, refuse a sha256 mismatch."""
     import requests
 
-    raw = rds_raw_vector(requests.get(WP_ORACLE_URL, timeout=300).content)
+    dest = WP_ORACLE_CACHE if dest is None else dest
+    r = requests.get(WP_ORACLE_URL, timeout=300)
+    r.raise_for_status()
+    raw = rds_raw_vector(r.content)
     got = hashlib.sha256(raw).hexdigest()
     if got != WP_ORACLE_SHA256:
         raise ValueError(f"{WP_ORACLE_URL} holds a booster with sha256 {got[:12]}, not the pinned {WP_ORACLE_SHA256[:12]}")

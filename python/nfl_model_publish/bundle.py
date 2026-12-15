@@ -89,6 +89,9 @@ def check_registered(name: str, sha: str, registered: dict[str, str]) -> None:
     """Refuse ``name`` unless it is the booster its manifest entry registers (a refit ships only through a
     registration: a new look, then a new ``registered_sha256``).
 
+    :func:`stage_bundle` calls it for a registered artifact this run must ship (``required``); one it
+    only finds in the source dir is left out with a warning and the published entry kept.
+
     Raises:
         ValueError: ``name`` is registered and ``sha`` is another booster.
     """
@@ -230,10 +233,17 @@ def stage_bundle(
             if not f.is_file():
                 missing.append(name)
                 continue
+            if name in registered and sha256(f).removeprefix("sha256:") != registered[name]:
+                if name in required:  # the run that trained it asked to ship it: refuse, loudly
+                    check_registered(name, sha256(f).removeprefix("sha256:"), registered)
+                print(
+                    f"[bundle] WARNING: {f} is not the registered {name} "
+                    f"({registered[name][:12]}): not staged; the published entry is kept"
+                )
+                continue
             dst = out / name
             shutil.copyfile(f, dst)
             entry = {"sha256": sha256(dst).removeprefix("sha256:"), "bytes": dst.stat().st_size}
-            check_registered(name, entry["sha256"], registered)
             if dst.suffix == ".ubj":
                 card = out / f"{dst.stem}.card.json"
                 entry |= booster_entry(dst) | {"card": card.name}

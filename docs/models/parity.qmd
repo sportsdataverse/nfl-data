@@ -31,6 +31,28 @@ _wp_rec = json.loads((ROOT / "models" / "fourth_down" / "wp_stage10_rebuild.json
 def gt_show(g):
     display(HTML(g.as_raw_html()))
 
+def _release_asset(tag, name, cache, timeout=600):
+    """A sportsdataverse-data release asset, cached under its upload time.
+
+    The cache key is the asset's ``updated_at``, so a republished asset is fetched again instead of
+    a stale copy being read forever (#119's parity page read one). Returns ``(path, updated_at)``.
+    """
+    import os
+
+    headers = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
+    r = requests.get(f"https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/{tag}",
+                     headers=headers, timeout=60)
+    r.raise_for_status()
+    asset = next(a for a in r.json()["assets"] if a["name"] == name)
+    stamp = asset["updated_at"]
+    path = cache / f"{Path(name).stem}_{stamp.replace(':', '')}{Path(name).suffix}"
+    if not path.exists():
+        r = requests.get(asset["browser_download_url"], timeout=timeout)
+        r.raise_for_status()
+        path.write_bytes(r.content)
+    return path, stamp
+
+
 def _fetch(url, timeout=600):
     """Fetch bytes, refusing to return a non-200 body.
 
@@ -188,11 +210,7 @@ CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
 update_config(cache_mode="filesystem", cache_dir=str(CACHE / "sdv"))
 
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600))
+pbp_path, _pbp_stamp = _release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)
 ours = pl.read_parquet(pbp_path)
 
 # nflverse's own published values for the same plays. play_id is Float64 in the
@@ -292,8 +310,9 @@ gt_show(
 
 How to read this, because several of these numbers look alarming and are not:
 
-- **Onside kicks (n = 53) and overtime (n = 309) show low `wp` correlation
-  (0.22, 0.25) for a reason that is not disagreement.** Both branches have
+- *Scored on `model_pbp_2025.parquet` as uploaded `{python} _pbp_stamp`.*
+- **Onside kicks (n = `{python} f"{_b['onside kicks']['n']:,}"`) show a low `wp` correlation
+  (`{python} f"{_b['onside kicks']['wp']:.2f}"`) for a reason that is not disagreement.** The branch has
   almost no *variance* in the quantity being correlated — an onside kick happens
   when the game is nearly decided, so every play in the branch sits at a similar
   extreme WP. Pearson r divides by that variance, so a branch where both models
@@ -316,10 +335,12 @@ How to read this, because several of these numbers look alarming and are not:
   branch-sized error is invisible in a 46,000-play average. Correlation hid it,
   and so would the aggregate.
 
-  **The overtime divergence has since been traced and fixed — see the next
-  section.** The numbers above still show it because they score the *published*
-  `model_pbp_2025.parquet`, which was built before the fix; they will move on
-  the next republish, which is the point of leaving them computed.
+  **The overtime gap no longer measures the bug traced in the next section.**
+  Since nflfastR #644, live nflverse no longer publishes the sudden-death form
+  in overtime (the note under "Why overtime diverged" measures how far), so
+  this branch compares two different overtime definitions until sdv-py's
+  overtime overlay follows upstream. The numbers stay computed so they move
+  when either side does.
 - **PATs and two-point tries are the same artefact, deliberately.** Both models
   feature-substitute these rows (down→1, ydstogo→10, fixed yardline), so
   predicted `ep` is near-constant across the branch by construction — on
@@ -330,10 +351,15 @@ How to read this, because several of these numbers look alarming and are not:
   `{python} f"{_b['PATs']['ep_mae']:.4f}"` on PATs. `epa` on two-point tries
   still correlates at `{python} f"{_b['two-point tries']['epa']:.3f}"` because
   the *outcome* varies even when the pre-play state does not.
-- **The branches with real spread agree.** Penalties (n = 3,559) sit at 0.997 /
-  0.994, 4th downs carrying a recommendation (n = 4,290) at 0.993 / 0.992, and
-  the last two minutes of a half (n = 6,262) at 0.981 / 0.964. These are the
-  slices where a genuine construction bug would show, and they do not.
+- **The branches with real spread agree** (`ep` / `wp` r). Penalties
+  (n = `{python} f"{_b['penalties']['n']:,}"`) sit at `{python} f"{_b['penalties']['ep']:.3f}"` /
+  `{python} f"{_b['penalties']['wp']:.3f}"`, 4th downs carrying a recommendation
+  (n = `{python} f"{_b['4th downs w/ a recommendation']['n']:,}"`) at
+  `{python} f"{_b['4th downs w/ a recommendation']['ep']:.3f}"` /
+  `{python} f"{_b['4th downs w/ a recommendation']['wp']:.3f}"`, and the last two minutes of a
+  half (n = `{python} f"{_b['last 2 min of a half']['n']:,}"`) at
+  `{python} f"{_b['last 2 min of a half']['ep']:.3f}"` / `{python} f"{_b['last 2 min of a half']['wp']:.3f}"`.
+  These are the slices where a genuine construction bug would show, and they do not.
 - **Safeties (n = 12) are reported and should not be gated on.** Twelve plays is
   an anecdote; it is in the table so the count is visible rather than implied.
 
@@ -715,9 +741,8 @@ value on exactly those rows with a spread-model number — that overlay is
   (`_apply_ot_wp_overlay`), gated on a committed five-era overtime fixture
   (MAE ceiling 0.035 / |bias| 0.030 / r floor 0.98, each set from the observed
   0.0209 / -0.0149 / 0.9945 and each failing when the overlay is stubbed out).
-  **The branch table above still shows the pre-fix numbers** because it scores
-  the published `model_pbp_2025.parquet`, which predates the fix; republishing
-  `nfl_model_pbp` moves them.
+  The branch table above no longer isolates this bug: live nflverse changed its
+  overtime `wp` in nflfastR #644 (see the note under "Why overtime diverged").
 - **Open issue (found 2026-09-02, PR #32): the PAT / kickoff WP overlays are
   still unported.** `add_wp_variables` applies two more post-prediction fixes
   sdv-py's nflverse path does not: a PAT / two-point fix (L932-1041, no `qtr`

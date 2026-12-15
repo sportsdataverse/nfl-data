@@ -24,8 +24,10 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import tempfile
 from datetime import datetime, timezone
+from importlib.metadata import version as _pkg_version
 from pathlib import Path
 from typing import Any, Dict
 
@@ -52,7 +54,14 @@ RECORD = "wp_stage10_rebuild.json"
 SHIPPED_WP_SHA256 = "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c"
 GPU_CHECK_SEASON = 2024
 FLOOR_IN_FORCE = 0.99  # validate_wp's floor before this record
-CEILINGS_IN_FORCE = None  # no level gate before this record
+CEILINGS_IN_FORCE = {"mae": 0.03, "bias": 0.02}  # set by the 0badd7a9 record; never raised
+
+
+def _version(pkg: str) -> str | None:
+    try:
+        return _pkg_version(pkg)
+    except Exception:  # noqa: BLE001 -- not installed
+        return None
 
 
 def _sha(path: Path) -> str:
@@ -92,16 +101,21 @@ def _oracle_corr(p: np.ndarray, ref: np.ndarray, seasons: np.ndarray) -> Dict[st
 
 def derive_floor(corrs: Dict[str, Dict[str, Any]], in_force: float = FLOOR_IN_FORCE) -> float:
     """The worst per-season oracle corr of every arm, rounded down to 0.01; never below ``in_force``."""
-    worst = min(v for c in corrs.values() for v in c["by_season"].values())
+    vals = [v for c in corrs.values() for v in c["by_season"].values()]
+    if any(math.isnan(v) for v in vals):
+        raise ValueError("a NaN correlation cannot set a floor")
+    worst = min(vals)
     return max(in_force, math.floor(round(worst * 100, 9)) / 100)
 
 
 def derive_ceilings(levels: Dict[str, Dict[str, Any]], in_force: Dict[str, float] | None = None) -> Dict[str, float]:
-    """The worst per-season level gap of every arm, rounded up to 0.01; never above ``in_force``."""
+    """The worst per-season level gap of every arm, rounded up to 0.01 (at least 0.01); never above ``in_force``."""
     out = {}
     for k in ("mae", "bias"):
-        worst = max(abs(v[k]) for lv in levels.values() for v in lv["by_season"].values())
-        c = math.ceil(round(worst * 100, 9)) / 100
+        vals = [abs(v[k]) for lv in levels.values() for v in lv["by_season"].values()]
+        if any(math.isnan(x) for x in vals):
+            raise ValueError(f"a NaN {k} cannot set a ceiling")
+        c = max(0.01, math.ceil(round(max(vals) * 100, 9)) / 100)
         out[k] = c if in_force is None else min(in_force[k], c)
     return out
 
@@ -201,6 +215,8 @@ def run(shipped_wp: Path, out_dir: Path, *, source: str = "nflverse") -> Dict[st
             "holdout_seasons": WP_HOLDOUT_SEASONS,
             "hyperparams": dict(WP_HYPERPARAMS),
             "device": "cpu",
+            "nthread": WP_HYPERPARAMS.get("nthread", f"xgboost default ({os.cpu_count()} logical CPUs)"),
+            "sportsdataverse": _version("sportsdataverse"),
             "xgboost": xgb.__version__,
             "polars": pl.__version__,
         },

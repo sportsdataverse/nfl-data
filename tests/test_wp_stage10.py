@@ -6,6 +6,7 @@ that ``model_training.decision_models.wp_rebuild`` writes from the real pbp.
 
 from __future__ import annotations
 
+import gzip
 import json
 import re
 from pathlib import Path
@@ -81,6 +82,12 @@ def test_derive_ceilings_rounds_the_worst_season_up_and_never_raises():
     }
     assert R.derive_ceilings(levels) == {"mae": 0.03, "bias": 0.02}
     assert R.derive_ceilings(levels, {"mae": 0.025, "bias": 0.05}) == {"mae": 0.025, "bias": 0.02}
+    zero = {"a": {"by_season": {"2022": {"mae": 0.0, "bias": 0.0}}}}
+    assert R.derive_ceilings(zero) == {"mae": 0.01, "bias": 0.01}  # never a 0.0 ceiling
+    with pytest.raises(ValueError, match="NaN"):
+        R.derive_ceilings({"a": {"by_season": {"2022": {"mae": float("nan"), "bias": 0.0}}}})
+    with pytest.raises(ValueError, match="NaN"):
+        R.derive_floor({"a": {"by_season": {"2022": float("nan")}}})
 
 
 def test_the_decision_wp_trains_on_cpu_only(monkeypatch):
@@ -119,6 +126,32 @@ def test_rds_raw_vector_reads_saverds_of_a_raw_vector():
     assert V.rds_raw_vector(_rds(b"abc", version=2)) == b"abc"
     with pytest.raises(ValueError, match="not a raw vector"):
         V.rds_raw_vector(_rds(b"abc", rtype=16))
+    with pytest.raises(ValueError, match="format 4"):
+        V.rds_raw_vector(_rds(b"abc", version=4))
+    with pytest.raises(ValueError, match="truncated"):
+        V.rds_raw_vector(b"X\n\x00\x00")
+    with pytest.raises(ValueError, match="does not fit"):  # declares 6 bytes, holds 3
+        V.rds_raw_vector(gzip.compress(gzip.decompress(_rds(b"abcdef"))[:-3]))
+
+
+def test_the_oracle_is_fetched_into_the_cache_when_its_sha_is_the_pin(monkeypatch, tmp_path):
+    import hashlib
+
+    import requests
+
+    payload = b"{the oracle}"
+    monkeypatch.setattr(V, "WP_ORACLE_SHA256", hashlib.sha256(payload).hexdigest())
+    monkeypatch.setattr(V, "WP_ORACLE_CACHE", tmp_path / "cache" / "wp_model.ubj")
+
+    class Resp:
+        content = _rds(payload)
+
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(requests, "get", lambda url, timeout: Resp())
+    assert V.fetch_wp_oracle() == tmp_path / "cache" / "wp_model.ubj"  # the default resolves at call time
+    assert (tmp_path / "cache" / "wp_model.ubj").read_bytes() == payload
 
 
 def test_the_oracle_is_fetched_and_pinned_when_oracle_dir_has_none(monkeypatch, tmp_path):
@@ -129,6 +162,9 @@ def test_the_oracle_is_fetched_and_pinned_when_oracle_dir_has_none(monkeypatch, 
 
     class Resp:
         content = _rds(b"not the oracle")
+
+        def raise_for_status(self):
+            return None
 
     monkeypatch.setattr(requests, "get", lambda url, timeout: Resp())
     with pytest.raises(ValueError, match="not the pinned"):
@@ -276,6 +312,9 @@ def test_the_registry_names_the_shipped_booster_and_the_record():
 
     assert bundle._registered()["wp_model.ubj"] == R.SHIPPED_WP_SHA256  # the bundle ships this booster only
     assert "only through a registration" in row
+    index = (ROOT / "docs" / "models" / "index.qmd").read_text(encoding="utf-8")
+    pooled = json.loads(RECORD.read_text(encoding="utf-8"))["oracle_corr"]["shipped"]["pooled"]
+    assert f"P(win) **r {pooled:.4f}**" in index
     assert (
         R.SHIPPED_WP_SHA256[:8] in row and R.RECORD in row and "1999–2025 without the 2022–2023 holdout" in row.split("|")[4]
     )

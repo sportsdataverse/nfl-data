@@ -1,8 +1,8 @@
 {
   "status": "complete",
   "decision": "owner 2026-12-15 01:50 ET: 'Refit EP' (instead of pinning the gate to pooled seasons)",
-  "code_commit": "34e114747825483195782b04b11b430c7fc5ee50",
-  "rule": "EP vs the pinned pre-#618 nflfastR ep on held-out seasons [2022, 2023, 2024, 2025], each season alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.06, |bias| <= 0.02 (the worst held-out season rounded up to the next 0.01; they were 0.10 / 0.03); the era seasons [1999, 2005, 2012, 2016, 2019] inside the training window, each alone: r >= 0.98, MAE <= 0.08, |bias| <= 0.03 (the worst era season rounded up the same way); gate seasons disjoint from the training_seasons of a card whose booster_sha256 is the booster's (validate.run_parity_gate)",
+  "code_commit": "bc794d26e324c82b616b83c31bec75aa6c591fdf",
+  "rule": "EP vs the pinned pre-#618 nflfastR ep on held-out seasons [2022, 2023, 2024, 2025], each season alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.06, |bias| <= 0.02 (the worst held-out season rounded up to the next 0.01; they were 0.10 / 0.03); the era seasons [1999, 2005, 2012, 2016, 2019] inside the training window, each alone: r >= 0.98, MAE <= 0.08, |bias| <= 0.03 (the worst era season rounded up the same way); gate seasons disjoint from the training_seasons of a card whose booster_sha256 is the booster's (validate.run_ep_gate); the verdict is stamped into the card, which the bundle requires",
   "candidate": {
     "booster_sha256": "93d409a1221989363538e1908dfc4a87d25ae857d7c5a9d6cc06ab7b900854a9",
     "card": {
@@ -58,7 +58,94 @@
         2023,
         2024,
         2025
-      ]
+      ],
+      "gate": {
+        "verdict": "PASS",
+        "ceilings": {
+          "r_min": 0.98,
+          "mae": 0.06,
+          "bias": 0.02,
+          "era_mae": 0.08,
+          "era_bias": 0.03,
+          "min_plays": 50000,
+          "min_season_plays": 35000
+        },
+        "pooled": {
+          "plays": 165790,
+          "r": 0.9987,
+          "mae": 0.0506,
+          "bias": -0.0134,
+          "pass": true
+        },
+        "seasons": {
+          "2022": {
+            "plays": 41604,
+            "r": 0.9987,
+            "mae": 0.0499,
+            "bias": -0.0129,
+            "pass": true
+          },
+          "2023": {
+            "plays": 41925,
+            "r": 0.9987,
+            "mae": 0.0494,
+            "bias": -0.0132,
+            "pass": true
+          },
+          "2024": {
+            "plays": 41483,
+            "r": 0.9986,
+            "mae": 0.0517,
+            "bias": -0.0138,
+            "pass": true
+          },
+          "2025": {
+            "plays": 40778,
+            "r": 0.9986,
+            "mae": 0.0513,
+            "bias": -0.0137,
+            "pass": true
+          }
+        },
+        "era_seasons": {
+          "1999": {
+            "plays": 39099,
+            "r": 0.9931,
+            "mae": 0.0711,
+            "bias": -0.0201,
+            "pass": true
+          },
+          "2005": {
+            "plays": 39780,
+            "r": 0.9987,
+            "mae": 0.0541,
+            "bias": -0.0155,
+            "pass": true
+          },
+          "2012": {
+            "plays": 40426,
+            "r": 0.9988,
+            "mae": 0.0473,
+            "bias": -0.011,
+            "pass": true
+          },
+          "2016": {
+            "plays": 40241,
+            "r": 0.9988,
+            "mae": 0.0481,
+            "bias": -0.0068,
+            "pass": true
+          },
+          "2019": {
+            "plays": 39832,
+            "r": 0.9988,
+            "mae": 0.0493,
+            "bias": -0.0125,
+            "pass": true
+          }
+        },
+        "oracle_pin_sha256": "ad6ba793242f9893ec9fd81496f2b3a728dea5d4e654b37722593851db3eb9dc"
+      }
     },
     "trained_by": "model_training.play_level.ep_refit: run_ep_pipeline(range(1999, 2026)) keeps 1999-2019"
   },
@@ -175,7 +262,7 @@
     "wp_note": "in-sample: the WP boosters train on 1999-2025"
   },
   "diagnosis": {
-    "cause": "nflfastR's pre-#618 EP trained on cal_data REG 1999-2019 (nflfastR-data models/model_data.R), so its era4 (2018+) saw 2018-2019 only; the 2026-10-27 booster trained era4 on 2018-2025, and 2020-2021 scored more next-score points per play, which shifts the whole era4 bucket",
+    "cause": "nflfastR's pre-#618 EP trained on cal_data REG 1999-2019 (nflfastR-data models/model_data.R), so its era4 (2018+) saw 2018-2019 only; the 2026-10-27 booster trained era4 on 2018-2025; adding 2020-2021 to the window reproduces the whole-bucket shift (holdout_window_comparison), though the record does not show why those two seasons cause it",
     "reference_booster_sha256": "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521",
     "reference_on_gate_frame": {
       "2022": {

@@ -79,8 +79,10 @@ def test_registry_and_manifest_agree_per_artifact():
         assert art in registry, f"manifest artifact {art} has no REGISTRY.md row"
     # ...and every artifact-looking token in the registry is in the manifest
     # (a model added to the registry without a manifest entry goes red too).
+    # a frozen model's committed training frame is an input the registry names, not an artifact
+    inputs = {Path(m["training_frame"]).name for m in _frozen().values()}
     for art in set(re.findall(r"[a-z0-9_]+\.(?:ubj|parquet)", registry)):
-        if "pbp" not in art and art not in EXTERNAL_ARTIFACTS:
+        if "pbp" not in art and art not in EXTERNAL_ARTIFACTS | inputs:
             assert art in manifest_artifacts, f"registry names {art}, manifest does not"
 
 

@@ -1,0 +1,181 @@
+{
+  "what": "stage 12 (nfl_model_12_qbr -> model_training.qbr) CPU rebuild of sdv-py's NFL QBR booster vs the shipped one",
+  "run_utc": "2026-12-15T13:07:59.284864+00:00",
+  "code": {
+    "head": "fba9cc2333b43620d6f82dbc8ef9da68706bbc40",
+    "qbr_dirty": false
+  },
+  "inputs_sha256": {
+    "shipped_qbr": "25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1",
+    "training_frame": "2054b9c4bb3721f03dfd6a4b52877b82a6ce742ab320d1082a44990354a63173",
+    "nfl_slice": "9567ee80525f9eb9c0ded7401eba33acc655c01f83c140cd35329a1cbbc559a3"
+  },
+  "source": {
+    "first_commit_of_the_blob": "akeaswaran/game-on-paper-app ef4fadba6 2021-09-19T15:48:57-04:00 (git blob eac4ba3b)",
+    "recipe": "akeaswaran/cfb_qbr 9ef6010 qbr_xgb.R (2021-09-19T14:25:16-04:00) with nrounds 25 -> 45, uncommitted",
+    "frame": "akeaswaran/cfb_qbr 9ef6010 xqbr_xgb.csv, all 10,172 rows (models/qbr/xqbr_cfb_2014_2021.parquet)",
+    "trained_with": "R xgboost (1.4 era), CPU, exact greedy, session RNG with no set.seed"
+  },
+  "recipe": {
+    "frame": "models/qbr/xqbr_cfb_2014_2021.parquet",
+    "params": {
+      "booster": "gbtree",
+      "objective": "reg:squarederror",
+      "eval_metric": "mae",
+      "eta": 0.2,
+      "gamma": 0,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "max_depth": 4,
+      "min_child_weight": 1,
+      "base_score": 0.5,
+      "tree_method": "exact"
+    },
+    "nrounds": 45,
+    "seed": 0,
+    "device": "cpu",
+    "xgboost": "3.2.0",
+    "polars": "2.0.0",
+    "sportsdataverse": "0.2.0"
+  },
+  "rebuild": {
+    "sha256": "8c3f0261d19df2785504abf49ee605d0c1c4978410eaf24824045a6c7e6620ca",
+    "matches_shipped": false
+  },
+  "byte_identity": "not attainable: qbr_xgb.R sets no seed and R xgboost draws subsample and colsample from R's session RNG, so the 2021 random stream is unknown; the shipped file is also a 2026 UBJ re-save of the 2021 binary (sdv-py #795). The gate holds the rebuild to the recovered recipe exactly and to the shipped predictions within seed noise.",
+  "fingerprints": {
+    "shipped": {
+      "feature_names": [
+        "qbr_epa",
+        "pass_epa",
+        "rush_epa",
+        "sack_epa",
+        "pen_epa",
+        "spread"
+      ],
+      "n_trees": 45,
+      "depths": [
+        4
+      ],
+      "base_score": 0.5,
+      "leaf_over_base_weight": [
+        0.19999998399220867,
+        0.20000002387685084
+      ],
+      "max_features_per_tree": 4,
+      "root_cover_mean": 8133.222222222223,
+      "frame_rows": 10172,
+      "split_points": 620,
+      "split_points_at_frame_midpoints": 620
+    },
+    "rebuild": {
+      "feature_names": [
+        "qbr_epa",
+        "pass_epa",
+        "rush_epa",
+        "sack_epa",
+        "pen_epa",
+        "spread"
+      ],
+      "n_trees": 45,
+      "depths": [
+        4
+      ],
+      "base_score": 0.5,
+      "leaf_over_base_weight": [
+        0.1999999802393333,
+        0.20000002778956327
+      ],
+      "max_features_per_tree": 4,
+      "root_cover_mean": 8131.066666666667,
+      "frame_rows": 10172,
+      "split_points": 600,
+      "split_points_at_frame_midpoints": 600
+    }
+  },
+  "recipe_checks": {
+    "shipped": {
+      "feature_names": true,
+      "rounds": true,
+      "max_depth": true,
+      "base_score": true,
+      "eta": true,
+      "colsample_bytree": true,
+      "subsample_rows": true,
+      "exact_splits_on_frame": true
+    },
+    "rebuild": {
+      "feature_names": true,
+      "rounds": true,
+      "max_depth": true,
+      "base_score": true,
+      "eta": true,
+      "colsample_bytree": true,
+      "subsample_rows": true,
+      "exact_splits_on_frame": true
+    }
+  },
+  "nfl_2023": {
+    "n": 573,
+    "r": 0.9933590743969323,
+    "mae": 1.5719659328460693,
+    "p95_abs_diff": 4.301600456237793,
+    "max_abs_diff": 11.524269104003906,
+    "spearman_vs_truth": {
+      "candidate": 0.8320277580723547,
+      "reference": 0.833997720447249
+    },
+    "spearman_gap": 0.0019699623748942185,
+    "bounds": {
+      "min_r": 0.99,
+      "max_mae": 2.0,
+      "max_p95": 5.0,
+      "max_spearman_gap": 0.01
+    },
+    "pass": true
+  },
+  "cfb_training_frame": {
+    "n": 10172,
+    "r": 0.9948458020536719,
+    "mae": 1.5804131031036377,
+    "p95_abs_diff": 4.3871541023254395,
+    "max_abs_diff": 12.25168228149414,
+    "spearman_vs_truth": {
+      "candidate": 0.8182142767444937,
+      "reference": 0.819952328130035
+    },
+    "spearman_gap": 0.0017380513855413948
+  },
+  "seed_sweep": {
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "r": [
+      0.9928002240485486,
+      0.9944996723298599
+    ],
+    "mae": [
+      1.4356627464294434,
+      1.6772288084030151
+    ],
+    "p95_abs_diff": [
+      3.7445003986358643,
+      4.642483711242676
+    ],
+    "spearman_gap": [
+      0.0016561760501815348,
+      0.007639553130365573
+    ],
+    "all_within_bounds": true
+  },
+  "verdict": "PASS"
+}

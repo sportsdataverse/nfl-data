@@ -7,10 +7,12 @@ in that folder's README). The shipped booster is pinned by sha256 (sdv-py #795, 
 What guards what. Ten seeds of the port (2026-12-14) scored, against the shipped booster on this slice, r
 0.9932-0.9946, MAE 1.41-1.66, p95 |diff| 3.76-4.42 QBR points, and Spearman vs ESPN 0.829-0.836 (shipped 0.834); two
 seeds differ from each other by r 0.9954, MAE 1.41. The prediction bounds sit just outside that noise and catch a
-wrong feature mapping or a gross error. They do NOT catch a wrong round count (25/35/60 rounds pass), eta, depth,
-subsample or min_child_weight, so the structural test pins what it can: 45 trees, every tree depth 4, base_score
-0.5, and the first tree's largest leaf within 30% of the shipped 17.35 (it scales with eta: 0.1 gives 9.0, 0.3 gives
-26.9). subsample, colsample_bytree and min_child_weight stay unguarded. Never widen these bounds to make a port pass.
+wrong feature mapping and gross errors (depth 6, eta 0.3) but not a wrong round count (25 and 60 pass), depth 3, eta
+0.1, subsample or min_child_weight. So the structural check pins the port to the shipped booster's own structure,
+as literals, never to qbr.py's constants: 45 trees, every tree depth 4, base_score 0.5, and the first tree's largest
+leaf within 30% of the shipped 17.35 (it scales with eta: 0.1 gives 9.0, 0.3 gives 26.9; eta 0.25 gives 22.4 and
+still passes). subsample, colsample_bytree and min_child_weight stay unguarded. Never widen these bounds to make a
+port pass.
 """
 
 from __future__ import annotations
@@ -30,7 +32,8 @@ SLICE = Path(__file__).parent / "fixtures" / "espn_qbr_2023_slice.parquet"
 SLICE_SHA256 = "9567ee80525f9eb9c0ded7401eba33acc655c01f83c140cd35329a1cbbc559a3"
 SHIPPED_QBR_SHA256 = "25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1"
 MIN_R, MAX_MAE, MAX_P95, MAX_SPEARMAN_GAP = 0.99, 2.0, 5.0, 0.01
-SHIPPED_TREE0_MAX_LEAF = 17.35
+#: The shipped booster's structure, as literals (test_shipped_booster_structure_is_what_the_port_targets checks them).
+SHIPPED_TREES, SHIPPED_DEPTHS, SHIPPED_BASE_SCORE, SHIPPED_TREE0_MAX_LEAF = 45, {4}, 0.5, 17.35
 
 
 @cache
@@ -107,9 +110,9 @@ def _structure(booster) -> tuple[int, set[int], float, float]:
 def _matches_shipped_structure(booster) -> bool:
     n, depths, base, leaf = _structure(booster)
     return (
-        n == qbr.QBR_ROUNDS
-        and depths == {qbr.QBR_PARAMS["max_depth"]}
-        and base == 0.5
+        n == SHIPPED_TREES
+        and depths == SHIPPED_DEPTHS
+        and base == SHIPPED_BASE_SCORE
         and (0.7 * SHIPPED_TREE0_MAX_LEAF <= leaf <= 1.3 * SHIPPED_TREE0_MAX_LEAF)
     )
 
@@ -126,7 +129,7 @@ def test_shipped_booster_structure_is_what_the_port_targets():
     shipped = _shipped()
     assert shipped.feature_names == qbr.QBR_FEATURES
     n, depths, base, leaf = _structure(shipped)
-    assert (n, depths, base) == (45, {4}, 0.5) and leaf == pytest.approx(
+    assert (n, depths, base) == (SHIPPED_TREES, SHIPPED_DEPTHS, SHIPPED_BASE_SCORE) and leaf == pytest.approx(
         SHIPPED_TREE0_MAX_LEAF, abs=0.01
     )
 
@@ -149,9 +152,13 @@ def test_a_port_on_scrambled_features_is_caught():
     assert not _within_tolerance(qbr.train_qbr(scrambled))
 
 
-@pytest.mark.parametrize("override", [{"eta": 0.1}, {"eta": 0.3}, {"max_depth": 3}])
-def test_wrong_parameters_are_caught_by_structure(monkeypatch, override):
+@pytest.mark.parametrize(
+    "override", [{"eta": 0.1}, {"eta": 0.3}, {"max_depth": 3}, {"QBR_ROUNDS": 25}, {"QBR_ROUNDS": 60}]
+)
+def test_a_wrong_constant_in_qbr_py_is_caught(monkeypatch, override):
+    # Edit qbr.py's constants the way a bad commit would, and leave them edited while checking.
+    rounds = override.pop("QBR_ROUNDS", None)
+    if rounds is not None:
+        monkeypatch.setattr(qbr, "QBR_ROUNDS", rounds)
     monkeypatch.setattr(qbr, "QBR_PARAMS", {**qbr.QBR_PARAMS, **override})
-    booster = qbr.train_qbr()
-    monkeypatch.undo()
-    assert not _matches_shipped_structure(booster)
+    assert not _matches_shipped_structure(qbr.train_qbr())

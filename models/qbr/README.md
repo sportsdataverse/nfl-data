@@ -40,15 +40,17 @@ It exists so the QBR booster sdv-py ships has a trainer in this repo
   every commit from 1501e38 to HEAD. Its rounds went to 45 in a050718 ("adjust rounds",
   2021-10-05), a week before sdv-py took the booster, but from 7f2fceb on the script
   trains on CFB 2004–2020 and its saved final fit adds opponent and era one-hots, which
-  the six-feature booster does not have. Every model committed to cfb_qbr has 25 trees.
+  the six-feature booster does not have. Every XGBoost model committed to cfb_qbr has 25 trees.
   So no committed state produces it; `qbr.py` ports the parameters at 45 rounds (and
   the 2021 default base_score 0.5) onto this 2014–2021 frame.
 - `tests/test_qbr_trainer.py` holds the port to the shipped booster on 573 NFL 2023
   quarterback-games. Ten seeds of the port scored r 0.9932–0.9946, MAE 1.41–1.66 and
   p95 |diff| 3.76–4.42 QBR points against it; two seeds differ from each other by r
   0.9954 and MAE 1.41. The bounds (r ≥ 0.99, MAE ≤ 2.0, p95 ≤ 5.0, Spearman vs ESPN
-  within 0.01) catch a wrong feature mapping but not a wrong round count, eta, depth,
-  subsample or min_child_weight, so the test also checks the tree count, depths,
-  base_score and first-tree leaf scale (which tracks eta). A port on 2014–2019 only, or
-  with label noise, also passes: the test shows the port is consistent with the
-  shipped booster, not that the shipped booster was trained on this frame.
+  within 0.01) catch a wrong feature mapping and gross errors (depth 6, eta 0.3) but
+  not a wrong round count, depth 3, eta 0.1, subsample or min_child_weight, so the test
+  also checks the port against the shipped booster's structure, as literals: 45 trees,
+  all depth 4, base_score 0.5, first-tree leaf scale (which tracks eta). A port on
+  2014–2019 only, or with label noise, also passes: the test shows the port is
+  consistent with the shipped booster, not that the shipped booster was trained on this
+  frame.

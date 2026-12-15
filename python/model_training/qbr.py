@@ -8,7 +8,7 @@ re-saved with feature names in sdv-py #795 (2026-10-11, same trees). It has neve
 
 Its exact training state is unknown. It has 45 trees on six features. ``qbr_xgb.R`` reached ``nrounds <- 45`` in
 cfb_qbr a050718 (2021-10-05), but that script trains on CFB 2004-2020 and its saved final fit adds opponent and era
-one-hots; every model committed to cfb_qbr has 25 trees. No committed state produces a six-feature, 45-round booster,
+one-hots; every XGBoost model committed to cfb_qbr has 25 trees. No committed state produces a six-feature, 45-round booster,
 so this module is a port, not a recovery: ``qbr_xgb.R``'s parameters at 45 rounds, fit on the 2014-2021 frame the
 25-round script wrote at 9ef6010 (committed here as ``models/qbr/xqbr_cfb_2014_2021.parquet``). It reproduces the
 shipped booster's predictions within training-seed noise (``tests/test_qbr_trainer.py``).

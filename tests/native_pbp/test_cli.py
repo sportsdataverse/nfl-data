@@ -293,7 +293,7 @@ def test_jersey_numbers_join_on_gsis_id_and_week_then_the_season_roster():
 def test_rusher_jersey_follows_nflverse_on_scrambles_and_kneels():
     """nflverse gives a scramble (no rusher_id: the passer ran) the passer's number as the rusher's, and a kneel
     none (2025: 1,221 scrambles and 452 kneels). Rusher jersey parity with both rules: 0.964 -> 0.9997 (2025),
-    0.97 -> 0.9991 (2010, 2018), 0.969 -> 0.986 (2001)."""
+    0.97 -> 0.9991 (2010), 0.97 -> 0.9990 (2018), 0.969 -> 0.986 (2001)."""
     df = pl.DataFrame(
         {
             "game_id": ["g"] * 3,

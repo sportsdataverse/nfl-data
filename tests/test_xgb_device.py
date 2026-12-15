@@ -131,6 +131,7 @@ def test_the_punt_surface_records_its_training_window(tmp_path):
             "fumble_lost": [0] * n,
         }
     )
-    build_punt_data(raw, output_path=tmp_path / "punt_data.parquet")
+    plays = pl.concat([raw, raw.head(50).with_columns(pl.lit("PASS").alias("play_type_nfl"))])
+    build_punt_data(plays, output_path=tmp_path / "punt_data.parquet")
     meta = pq.read_metadata(tmp_path / "punt_data.parquet").metadata
-    assert meta[b"training_seasons"] == b"2010-2025" and meta[b"n_punts"] == b"400"
+    assert meta[b"training_seasons"] == b"2010-2025" and meta[b"n_punts"] == b"400"  # punts, not plays

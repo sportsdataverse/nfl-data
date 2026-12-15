@@ -12,7 +12,10 @@ if [ -z "${QUARTO_PYTHON:-}" ]; then
 fi
 export QUARTO_PYTHON="${QUARTO_PYTHON:?no venv python under $ROOT/.venv; uv sync first or set QUARTO_PYTHON}"
 QUARTO_BIN="${QUARTO_BIN:-quarto}"
-command -v "$QUARTO_BIN" >/dev/null 2>&1 || QUARTO_BIN="${LOCALAPPDATA:-}/Programs/Quarto/bin/quarto.cmd"
+if ! command -v "$QUARTO_BIN" >/dev/null 2>&1; then
+  [ -n "${LOCALAPPDATA:-}" ] || { echo "FATAL: quarto not on PATH (set QUARTO_BIN)" >&2; exit 1; }
+  QUARTO_BIN="$LOCALAPPDATA/Programs/Quarto/bin/quarto.cmd"
+fi
 for q in "$ROOT"/docs/models/*.qmd; do
   case "$(basename "$q")" in index.qmd) continue;; esac
   echo "== rendering $q"

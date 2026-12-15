@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,7 +34,7 @@ from ..xgb_device import xgb_device
 from . import refit_gate as RG
 from . import validate as V
 from .constants import FD_HYPERPARAMS, XPASS_FEATURES, XPASS_HYPERPARAMS
-from .features import make_model_mutations, prepare_fd_data, prepare_xpass_data
+from .features import make_model_mutations, prepare_xpass_data
 from .ingest import load_training_pbp
 from .trainer import train_fd, train_xpass
 
@@ -42,7 +43,7 @@ __all__ = ["run_r3", "xpass_rows"]
 # --- the registration, frozen (PREREG_xpass_fd_refit_r3.md sections 2-4); not read from pipeline.py on purpose
 PREREG = "PREREG_xpass_fd_refit_r3.md"
 #: sha256 of the pre-registration as amended before any fit, LF line endings.
-PREREG_SHA256 = "2726fcfabc54c3364450aa884587144d1dc2923c5bf61f6f34c8df9c88546a75"
+PREREG_SHA256 = "70e90a7f8bb71def1907c108d40395b0dd1da91b754022d614d01037435bd54d"
 GATE = "xpass_fd_refit_r3.gate.json"
 GAMES = "xpass_fd_refit_r3_games.json"
 GAMES_SHA256 = "bc0ec24ed58263af78a17710731d3b79fc5439296c03d75df78dc900a579c238"
@@ -67,10 +68,14 @@ def xpass_rows(
     return prepare_xpass_data(make_model_mutations(pbp), keep=keep)
 
 
+def _frame(model: str, pbp: pl.DataFrame, keep: Sequence[str]) -> pl.DataFrame:
+    """The stage 06 frame (xpass) or R1's ``fd_rows`` (fd), plus ``keep``: PREREG section 3."""
+    return xpass_rows(pbp, keep) if model == "xpass" else RG.fd_rows(pbp, keep=keep)
+
+
 def _training_frame(model: str, seasons: Sequence[int]) -> pl.DataFrame:
-    """The stage 06/07 frame for ``seasons`` (``load_training_pbp``, as the stages read it)."""
-    prep = prepare_xpass_data if model == "xpass" else prepare_fd_data
-    return prep(make_model_mutations(load_training_pbp(list(seasons))))
+    """:func:`_frame` on ``load_training_pbp(seasons)`` (as stages 06/07 read it), with ``game_id`` and ``season``."""
+    return _frame(model, load_training_pbp(list(seasons)), ("game_id", "season"))
 
 
 def _fit(model: str, train: pl.DataFrame, artifact_dir: Path) -> xgb.Booster:
@@ -94,12 +99,17 @@ def _read_2026(path: Path) -> pl.DataFrame:
     return RG.read_season(path)
 
 
-def _frame(model: str, pbp: pl.DataFrame, keep: Sequence[str]) -> pl.DataFrame:
-    return (
-        xpass_rows(pbp, keep)
-        if model == "xpass"
-        else prepare_fd_data(make_model_mutations(pbp), keep=keep)
+def _prior_looks() -> list:
+    """Commits on any fetched ref that touch the R3 gate record: a look taken from another checkout."""
+    root = Path(__file__).resolve().parents[3]
+    subprocess.run(["git", "-C", str(root), "fetch", "-q", "--all"], check=True, timeout=300)
+    out = subprocess.run(
+        ["git", "-C", str(root), "log", "--all", "--format=%H", "--", f"models/fourth_down/{GATE}"],
+        capture_output=True,
+        text=True,
+        check=True,
     )
+    return out.stdout.split()
 
 
 def _score(
@@ -154,8 +164,16 @@ def run_r3(
     if gate.exists():
         print(f"{gate} exists: R3 has run; another look needs a new pre-registration")
         return 2
+    prior = _prior_looks()
+    if prior:
+        print(f"a gate record exists on another ref ({prior[0][:12]}): R3 has run elsewhere")
+        return 2
     if xgb_device() != "cpu":
         print(f"NFL_XGB_DEVICE resolves to {xgb_device()!r}: R3 registers CPU fits; unset it")
+        return 2
+    code = RG._code_commit()
+    if code["head"] is None or code["decision_models_dirty"] is not False:
+        print(f"the gate must run from a clean, committed checkout: {code}")
         return 2
     shipped = {"xpass": Path(shipped_xpass), "fd": Path(shipped_fd)}
     got, exp = _inputs(Path(pbp_2026), shipped, out_dir), _expected()
@@ -173,13 +191,14 @@ def run_r3(
             f"--artifact-dir would overwrite the shipped booster(s) {clash}: choose another directory"
         )
         return 2
+    games = json.loads((out_dir / GAMES).read_text(encoding="utf-8"))["game_ids"]
     record: dict = {
         "prereg": PREREG,
         "status": "fitting",
         "started_utc": datetime.now(timezone.utc).isoformat(),
         "inputs_sha256": got,
         "oracle_sha256": {m: V.NFL4TH_ORACLE_SHA256[MODEL_FILES[m]] for m in MODEL_FILES},
-        "code": RG._code_commit(),
+        "code": code,
         "xgboost": xgb.__version__,
         "polars": pl.__version__,
         "device": "cpu",
@@ -188,22 +207,32 @@ def run_r3(
         "stage_seasons": list(STAGE_SEASONS),
         "models": {},
     }
-    # claim the one look before the fit: an interrupted run leaves this record and the guard refuses a retry
+    # claim the one look before the fit: an interrupted run leaves this record and the guard refuses a retry.
+    # PREREG section 4: commit and push this record as soon as it appears, so no other checkout can look.
     if not RG._claim(gate, record):
         return 2
+    RG._log(f"look claimed: commit and push {gate} now")
 
     artifact_dir.mkdir(parents=True, exist_ok=True)
     candidates: Dict[str, xgb.Booster] = {}
     for m in ("xpass", "fd"):
         RG._log(f"{m}: building the {TRAIN_SEASONS[m][0]}-{TRAIN_SEASONS[m][-1]} training frame")
         train = _training_frame(m, TRAIN_SEASONS[m])
+        got_seasons = sorted(train["season"].unique().to_list())
+        assert got_seasons == list(TRAIN_SEASONS[m]), f"{m}: trains on {got_seasons}"
+        leaked = train.filter(pl.col("game_id").is_in(games)).height
+        assert leaked == 0, f"{m}: {leaked} training rows are frozen 2026 games"
         frame_sha = _frame_sha256(train, artifact_dir / f"{m}_train_frame.parquet")
         RG._log(f"{m}: fitting R3 on {train.height:,} rows (cpu)")
-        booster = candidates[m] = _fit(m, train, artifact_dir)
-        stage = _stage_gate(m, booster, _training_frame(m, STAGE_SEASONS))
+        booster = candidates[m] = _fit(m, train.drop("game_id", "season"), artifact_dir)
+        hold = _training_frame(m, STAGE_SEASONS).drop("game_id", "season")
+        stage = _stage_gate(m, booster, hold)
         record["models"][m] = {
             "candidate_sha256": RG.sha256(artifact_dir / MODEL_FILES[m]),
             "n_training_rows": train.height,
+            "training_rows_by_season": {
+                str(k): v for k, v in train.group_by("season").len().sort("season").iter_rows()
+            },
             "training_frame_sha256": frame_sha,
             "stage_gate": stage,
         }
@@ -214,8 +243,8 @@ def run_r3(
     RG._write(gate, record)
 
     RG._log("reading the frozen 2026 games")
-    games = json.loads((out_dir / GAMES).read_text(encoding="utf-8"))["game_ids"]
     pbp = _read_2026(Path(pbp_2026)).filter(pl.col("game_id").is_in(games))
+    record["n_games_frozen"] = len(games)
     passed_all = True
     for m in ("xpass", "fd"):
         frame = _frame(m, pbp, ("game_id", "season", "week"))
@@ -246,13 +275,13 @@ def run_r3(
             "non_inferior": RG.decide(pair),
             "passed": passed,
         }
+        RG._write(gate, record)  # each model's result survives a failure in the next
     record |= {
         "status": "complete",
         "rule": f"per model: stage gate corr >= {STAGE_FLOOR} on {list(STAGE_SEASONS)}, every frozen game present, "
         f"and upper {RG.UPPER_PCT} pct of mean(Brier_R3 - Brier_A) < {RG.BRIER_MARGIN} and of "
         f"(cal_err_R3 - cal_err_A) < {RG.CAL_MARGIN}; game-clustered bootstrap B={RG.N_BOOT}, seed {RG.SEED}",
         "run_utc": datetime.now(timezone.utc).isoformat(),
-        "n_games_frozen": len(games),
         "passed": passed_all,
     }
     RG._write(gate, record)
@@ -276,12 +305,13 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--shipped-xpass", type=Path, required=True)
     ap.add_argument("--shipped-fd", type=Path, required=True)
-    ap.add_argument("--out-dir", type=Path, default=root / "models" / "fourth_down")
     ap.add_argument(
         "--artifact-dir", type=Path, required=True, help="where the candidates and their cards go"
     )
     a = ap.parse_args(argv)
-    return run_r3(a.pbp_2026, a.shipped_xpass, a.shipped_fd, a.out_dir, a.artifact_dir)
+    # the record lives in this checkout's models/fourth_down, nowhere else: a copied prereg is not a new look
+    out_dir = root / "models" / "fourth_down"
+    return run_r3(a.pbp_2026, a.shipped_xpass, a.shipped_fd, out_dir, a.artifact_dir)
 
 
 if __name__ == "__main__":

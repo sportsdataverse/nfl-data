@@ -152,13 +152,30 @@ def test_premise_margin_floor_bites():
 
 
 def test_constants_are_the_recorded_floors():
-    """The floors in code are the ones models/dakota/dakota_gate.json derived and published."""
-    rec = json.loads(GATE_RECORD.read_text(encoding="utf-8"))
-    assert rec["floors"], "empty gate record"
-    for row in rec["floors"].values():
-        assert getattr(V, row["constant"]) == row["new_floor"], row["constant"]
-        assert row["new_observed"] >= row["new_floor"], row["constant"]
+    """Every floor in code is the one its rule gives on the recorded observation. Never lower a floor to pass.
 
+    Each rule must also give back its 2026-09-01 floor from the 2026-09-01 observation (the "consistent with"
+    claim), and the record must cover exactly the five gated measures.
+    """
+    from model_training.play_level.dakota_record import RULES
+
+    rec = json.loads(GATE_RECORD.read_text(encoding="utf-8"))
+    assert set(rec["floors"]) == set(RULES)
+    assert {r[4] for r in RULES.values()} == {
+        "DAKOTA_CPOE_STABILITY_FLOOR",
+        "DAKOTA_PREMISE_MARGIN_FLOOR",
+        "DAKOTA_STABILITY_FLOOR",
+        "DAKOTA_STABILITY_MARGIN_FLOOR",
+        "DAKOTA_GAM_FIDELITY_FLOOR",
+    }
+    for k, (_, rule, old_obs, old_floor, const) in RULES.items():
+        row = rec["floors"][k]
+        assert row["constant"] == const
+        assert getattr(V, const) == row["new_floor"] == rule(row["new_observed"]), const
+        assert row["new_observed"] >= row["new_floor"], const
+        if old_obs is not None:
+            assert rule(old_obs) == old_floor == row["old_floor"], const
+    assert rec["gate_pass"] is True
 
 def test_small_sample_fails_rather_than_passing_vacuously():
     res = validate_dakota(_pbp(10, (2023, 2024), cpoe_stability=0.95, seed=3))

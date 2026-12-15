@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
+import xgboost as xgb
 from model_training.decision_models import refit_gate as RG
 from model_training.decision_models import refit_gate_r3 as G
 from model_training.decision_models.constants import FD_FEATURES, XPASS_FEATURES
@@ -63,7 +64,7 @@ def test_prepare_xpass_data_keep_is_opt_in():
 # --- the one look -------------------------------------------------------------------------------
 
 
-def _frame(model, games, seed):
+def _frame(model, games, seed, seasons=(2026,)):
     rng = np.random.default_rng(seed)
     gid = [g for g in games for _ in range(30)]
     n = len(gid)
@@ -76,9 +77,15 @@ def _frame(model, games, seed):
         )
     else:
         out = out.with_columns(pl.Series("label", rng.integers(0, 2, n).astype(np.int32)))
+    season = [seasons[i % len(seasons)] for i in range(n)]
     return out.with_columns(
-        pl.Series("game_id", gid), pl.lit(2026).alias("season"), pl.lit(3).alias("week")
+        pl.Series("game_id", gid), pl.Series("season", season), pl.lit(3).alias("week")
     )
+
+
+def _train(model, seasons):
+    """A training frame holding exactly ``seasons`` (what the gate asserts) and no frozen game."""
+    return _frame(model, [f"t{i}" for i in range(10)], 2, tuple(seasons)).drop("week")
 
 
 @pytest.fixture
@@ -95,12 +102,12 @@ def synthetic(tmp_path, monkeypatch):
         b = fit(_frame(m, [f"t{i}" for i in range(10)], 1).select([*feats, "label"]), nrounds=2)
         shipped[m] = tmp_path / f"shipped_{m}.ubj"
         b.save_model(str(shipped[m]))
-    monkeypatch.setattr(G, "_inputs", lambda *a, **k: G._expected())
+    monkeypatch.setattr(G, "_prior_looks", lambda: [])
     monkeypatch.setattr(
-        G,
-        "_training_frame",
-        lambda m, s: _frame(m, [f"t{i}" for i in range(10)], 2).drop("game_id", "season", "week"),
+        RG, "_code_commit", lambda: {"head": "c0ffee", "decision_models_dirty": False}
     )
+    monkeypatch.setattr(G, "_inputs", lambda *a, **k: G._expected())
+    monkeypatch.setattr(G, "_training_frame", _train)
 
     def small_fit(model, train, artifact_dir):
         fit = train_xpass if model == "xpass" else train_fd
@@ -134,11 +141,59 @@ def test_run_writes_a_complete_record_once(synthetic):
         assert r["n_games"] == len(games) and not r["missing_games"]
         assert r["candidate_sha256"] == RG.sha256(kwargs["artifact_dir"] / G.MODEL_FILES[m])
         assert len(r["training_frame_sha256"]) == 64
+        assert set(r["training_rows_by_season"]) == {str(s) for s in G.TRAIN_SEASONS[m]}
         assert r["passed"] == RG.decide(r["paired"]["R3-A"])
     assert (rc == 0) == rec["passed"]
     before = (out_dir / G.GATE).read_bytes()
     assert G.run_r3(**kwargs) == 2  # the second look is refused
     assert (out_dir / G.GATE).read_bytes() == before
+
+
+def test_a_candidate_equal_to_the_shipped_booster_passes(synthetic, monkeypatch):
+    """The pass path runs: identical arms differ by exactly 0, inside both margins."""
+    kwargs, out_dir, _ = synthetic
+    shipped = {"xpass": kwargs["shipped_xpass"], "fd": kwargs["shipped_fd"]}
+
+    def same(model, train, artifact_dir):
+        b = xgb.Booster()
+        b.load_model(str(shipped[model]))
+        b.save_model(str(artifact_dir / G.MODEL_FILES[model]))
+        return b
+
+    monkeypatch.setattr(G, "_fit", same)
+    assert G.run_r3(**kwargs) == 0
+    rec = _rec(out_dir)
+    for m in ("xpass", "fd"):
+        pair = rec["models"][m]["paired"]["R3-A"]
+        assert pair["brier_diff_hi"] == 0 and pair["cal_err_diff_hi"] == 0
+        assert rec["models"][m]["passed"] is True
+    assert rec["passed"] is True
+
+
+@pytest.mark.parametrize("key", ["pbp_2026", "games", "shipped_xpass", "shipped_fd", "prereg"])
+def test_run_refuses_any_one_input_other_than_the_registered(tmp_path, monkeypatch, key):
+    monkeypatch.delenv("NFL_XGB_DEVICE", raising=False)
+    monkeypatch.setattr(G, "_prior_looks", lambda: [])
+    monkeypatch.setattr(
+        RG, "_code_commit", lambda: {"head": "c0ffee", "decision_models_dirty": False}
+    )
+    out = tmp_path / "models"
+    out.mkdir()
+    paths = {
+        "pbp_2026": tmp_path / "pbp.parquet",
+        "games": out / G.GAMES,
+        "shipped_xpass": tmp_path / "x.ubj",
+        "shipped_fd": tmp_path / "f.ubj",
+        "prereg": out / G.PREREG,
+    }
+    for k, p in paths.items():
+        p.write_text(json.dumps({"game_ids": []}) if k == "games" else k, encoding="utf-8")
+    args = (paths["pbp_2026"], paths["shipped_xpass"], paths["shipped_fd"], out, tmp_path / "art")
+    registered = G._inputs(paths["pbp_2026"], {"xpass": args[1], "fd": args[2]}, out)
+    monkeypatch.setattr(G, "_expected", lambda: registered)
+    paths[key].write_text(paths[key].read_text(encoding="utf-8") + " ", encoding="utf-8")
+    assert G.run_r3(*args) == 2
+    assert not (out / G.GATE).exists()  # a refused run claims nothing
 
 
 def test_run_refuses_a_gpu_device_before_claiming(synthetic, monkeypatch):
@@ -148,18 +203,55 @@ def test_run_refuses_a_gpu_device_before_claiming(synthetic, monkeypatch):
     assert not (out_dir / G.GATE).exists()
 
 
-def test_run_refuses_inputs_other_than_the_registered(tmp_path, monkeypatch):
-    monkeypatch.delenv("NFL_XGB_DEVICE", raising=False)
-    out = tmp_path / "models"
-    out.mkdir()
-    for name in (G.GAMES, G.PREREG):
-        (out / name).write_text("x", encoding="utf-8")
-    files = []
-    for name in ("pbp.parquet", "x.ubj", "f.ubj"):
-        (tmp_path / name).write_bytes(b"not the pinned file")
-        files.append(tmp_path / name)
-    assert G.run_r3(*files, out, tmp_path / "art") == 2
-    assert not (out / G.GATE).exists()  # a refused run claims nothing
+def test_run_refuses_a_look_already_taken_on_another_ref(synthetic, monkeypatch):
+    kwargs, out_dir, _ = synthetic
+    monkeypatch.setattr(G, "_prior_looks", lambda: ["a" * 40])
+    assert G.run_r3(**kwargs) == 2
+    assert not (out_dir / G.GATE).exists()
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        {"head": None, "decision_models_dirty": None},
+        {"head": "c0ffee", "decision_models_dirty": True},
+    ],
+)
+def test_run_refuses_an_uncommitted_or_dirty_checkout(synthetic, monkeypatch, code):
+    kwargs, out_dir, _ = synthetic
+    monkeypatch.setattr(RG, "_code_commit", lambda: code)
+    assert G.run_r3(**kwargs) == 2
+    assert not (out_dir / G.GATE).exists()
+
+
+def test_the_look_is_claimed_before_the_fit(synthetic, monkeypatch):
+    kwargs, out_dir, _ = synthetic
+
+    def boom(model, train, artifact_dir):
+        raise RuntimeError("died fitting")
+
+    monkeypatch.setattr(G, "_fit", boom)
+    with pytest.raises(RuntimeError):
+        G.run_r3(**kwargs)
+    assert _rec(out_dir)["status"] == "fitting"
+    assert G.run_r3(**kwargs) == 2  # an interrupted look is still the look
+
+
+@pytest.mark.parametrize("bad", ["seasons", "frozen_game"])
+def test_a_training_frame_off_the_registration_is_refused(synthetic, monkeypatch, bad):
+    kwargs, _, games = synthetic
+    if bad == "seasons":
+        monkeypatch.setattr(G, "_training_frame", lambda m, s: _train(m, tuple(s)[:-1]))
+        match = "trains on"
+    else:
+        monkeypatch.setattr(
+            G,
+            "_training_frame",
+            lambda m, s: pl.concat([_train(m, s), _frame(m, games[:1], 4, tuple(s)).drop("week")]),
+        )
+        match = "frozen 2026 games"
+    with pytest.raises(AssertionError, match=match):
+        G.run_r3(**kwargs)
 
 
 def test_fits_and_stage_gate_are_recorded_before_a_2026_row_is_read(synthetic, monkeypatch):

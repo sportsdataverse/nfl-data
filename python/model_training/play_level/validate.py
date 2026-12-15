@@ -909,6 +909,22 @@ def dakota_passer_seasons(pbp: pl.DataFrame, *, min_dropbacks: int = DAKOTA_MIN_
     )
 
 
+def dakota_pairs(pbp: pl.DataFrame, *, min_dropbacks: int = DAKOTA_MIN_DROPBACKS) -> pl.DataFrame:
+    """Consecutive qualifying passer-seasons: one row per passer and season with that season's and the next's inputs.
+
+    Columns: :func:`dakota_passer_seasons`'s plus ``epa_play_next`` / ``cpoe_next``. The gate and the record's
+    bootstrap (``play_level.dakota_record``) both read these pairs, so their numbers describe the same sample.
+    """
+    seasons = dakota_passer_seasons(pbp, min_dropbacks=min_dropbacks)
+    nxt = seasons.select(
+        pl.col("passer_player_id"),
+        (pl.col("season") - 1).alias("season"),
+        pl.col("epa_play").alias("epa_play_next"),
+        pl.col("cpoe").alias("cpoe_next"),
+    )
+    return seasons.join(nxt, on=["passer_player_id", "season"], how="inner")
+
+
 def validate_dakota(
     pbp: pl.DataFrame,
     *,
@@ -962,13 +978,7 @@ def validate_dakota(
     """
     a, b = DAKOTA_LINEAR_COEFFICIENTS
     seasons = dakota_passer_seasons(pbp, min_dropbacks=min_dropbacks)
-    nxt = seasons.select(
-        pl.col("passer_player_id"),
-        (pl.col("season") - 1).alias("season"),
-        pl.col("epa_play").alias("epa_play_next"),
-        pl.col("cpoe").alias("cpoe_next"),
-    )
-    pairs = seasons.join(nxt, on=["passer_player_id", "season"], how="inner")
+    pairs = dakota_pairs(pbp, min_dropbacks=min_dropbacks)
 
     if pairs.height < min_pairs:
         return {

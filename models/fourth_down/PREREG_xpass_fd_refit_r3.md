@@ -81,9 +81,13 @@ A candidate **ships only if both hold:**
   per-week row counts.
 - **One look:** the gate (`python -m model_training.decision_models.refit_gate_r3`) runs once. It refuses a second
   run, and any input other than the two shipped boosters, the 2026 file, the frozen game list and this file at their
-  recorded sha256 (the oracles are held to theirs by `validate`). It claims the gate record before the fit, so an
-  interrupted run still counts as the look, and records `status: started`, with both candidates and both stage gates,
-  before it reads a 2026 row.
+  recorded sha256 (the oracles are held to theirs by `validate`). It also refuses when any fetched ref of the repo
+  already holds a gate record (a look from another checkout), when the checkout is uncommitted or its
+  `decision_models` code is dirty, and when a training frame holds a season outside section 2 or a frozen 2026 game.
+  It writes the record only to the repo's own `models/fourth_down`. It claims the gate record before the fit, so an
+  interrupted run still counts as the look; the claim (`status: fitting`) is committed and pushed as soon as it
+  appears, so no other checkout can take a second look. It records `status: started`, with both candidates, their
+  training rows per season and both stage gates, before it reads a 2026 row.
 
 ## 5. Power (stated before the look; from the 2022-2023 runs in disclosure 1, not from 2026)
 

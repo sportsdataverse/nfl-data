@@ -76,29 +76,31 @@ RULES = {
 }
 
 
-def _bootstrap(pbp: pl.DataFrame, n: int = 500, seed: int = 0) -> dict:
-    """95% percentile interval of each margin, resampling passers (all of a passer's pairs move together)."""
-    seasons = V.dakota_passer_seasons(pbp)
-    nxt = seasons.select(
-        "passer_player_id",
-        (pl.col("season") - 1).alias("season"),
-        pl.col("epa_play").alias("e1"),
-        pl.col("cpoe").alias("c1"),
-    )
-    pairs = seasons.join(nxt, on=["passer_player_id", "season"])
+N_BOOT, BOOT_SEED = 500, 0
+
+
+def _margins(pairs: pl.DataFrame) -> dict:
+    """The gate's two margins on ``pairs`` (:func:`validate.dakota_pairs` rows)."""
     a, b = V.DAKOTA_LINEAR_COEFFICIENTS
-    ids = (
-        pairs["passer_player_id"].unique().sort().to_list()
+    e, c, e1, c1 = (pairs[k].to_numpy() for k in ("epa_play", "cpoe", "epa_play_next", "cpoe_next"))
+    r = lambda x, y: float(np.corrcoef(x, y)[0, 1])  # noqa: E731
+    return {
+        "premise_margin": r(c, c1) - r(e, e1),
+        "stability_margin": r(a * e + b * c, a * e1 + b * c1) - r(e, e1),
+    }
+
+
+def _bootstrap(pairs: pl.DataFrame, n: int = N_BOOT, seed: int = BOOT_SEED) -> dict:
+    """95% percentile interval of each margin, resampling passers (all of a passer's pairs move together)."""
+    ids = sorted(
+        pairs["passer_player_id"].unique().to_list()
     )  # sorted: unique() order varies run to run
     rng = np.random.default_rng(seed)
-    out = {"premise_margin": [], "stability_margin": []}
+    out: dict = {"premise_margin": [], "stability_margin": []}
     for _ in range(n):
         pick = pl.DataFrame({"passer_player_id": rng.choice(ids, len(ids))})
-        s = pick.join(pairs, on="passer_player_id")
-        e, c, e1, c1 = (s[k].to_numpy() for k in ("epa_play", "cpoe", "e1", "c1"))
-        r = lambda x, y: float(np.corrcoef(x, y)[0, 1])  # noqa: E731
-        out["premise_margin"].append(r(c, c1) - r(e, e1))
-        out["stability_margin"].append(r(a * e + b * c, a * e1 + b * c1) - r(e, e1))
+        for k, v in _margins(pick.join(pairs, on="passer_player_id")).items():
+            out[k].append(v)
     return {
         k: [round(float(np.percentile(v, 2.5)), 4), round(float(np.percentile(v, 97.5)), 4)]
         for k, v in out.items()
@@ -112,6 +114,10 @@ def run(nflverse: bool = True) -> dict:
         frames.append(pl.read_parquet(path, columns=COLS))
     pbp = pl.concat(frames, how="vertical_relaxed")
     g = V.validate_dakota(pbp)
+    pairs = V.dakota_pairs(pbp)
+    full = _margins(pairs)
+    for k in full:  # the bootstrap resamples exactly the gate's sample
+        assert abs(full[k] - g[k]) < 1e-9, (k, full[k], g[k])
     floors = {}
     for k, (text, rule, old_obs, old_floor, const) in RULES.items():
         if old_obs is not None:
@@ -153,7 +159,14 @@ def run(nflverse: bool = True) -> dict:
             "n_passer_seasons": g["n_passer_seasons"],
         },
         "floors": floors,
-        "margin_ci95_passer_bootstrap": _bootstrap(pbp),
+        "gate_pass": g["gate_pass"],
+        "margin_ci95_passer_bootstrap": _bootstrap(pairs),
+        "bootstrap": {
+            "n_boot": N_BOOT,
+            "seed": BOOT_SEED,
+            "unit": "passer (all of a passer's pairs together)",
+            "interval": "percentile, 2.5 to 97.5",
+        },
         "reported_not_gated": {
             k: round(g[k], 4)
             for k in (

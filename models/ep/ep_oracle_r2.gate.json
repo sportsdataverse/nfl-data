@@ -1,7 +1,7 @@
 {
   "status": "complete",
-  "code_commit": "7fe469aab3988e4c99844d9de5371e9fea164830",
-  "rule": "EP vs the published pre-#618 nflfastR EP model on held-out seasons [2022, 2023, 2024, 2025], each alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.05, |bias| <= 0.02; era seasons [1999, 2005, 2012, 2016, 2019] each alone: MAE <= 0.06, |bias| <= 0.03. Before any model is scored, the oracle must reproduce the pinned pre-#618 ep (|diff| <= 0.0001) on >= 99.9% of each season's model plays ({1999: 0.98} by season) and on <= 10% of its ['fg_attempt', 'own_side_kneel'] plays",
+  "code_commit": "c592b6a0ac0c42e9af45dd18e3c1c4f7981e7e0e",
+  "rule": "EP vs the published pre-#618 nflfastR EP model on held-out seasons [2022, 2023, 2024, 2025], each alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.05, |bias| <= 0.02; era seasons [1999, 2005, 2012, 2016, 2019] each alone: MAE <= 0.06, |bias| <= 0.03. Before any model is scored, the oracle must reproduce the pinned pre-#618 ep (|diff| <= 0.0001) on >= 99.9% of each season's model plays and on <= 10% of its ['fg_attempt', 'own_side_kneel'] plays, and on its next_play_fill plays the pinned ep must equal the next pinned play's on >= 88%",
   "oracle": {
     "url": "https://github.com/nflverse/fastrmodels/releases/download/model_archive/ep_model.ubj",
     "sha256": "6ad9af10bd5335b4d379b9f5c034e4dfc812f03e9c02c608708e1e1cc3ae0c2e",
@@ -174,8 +174,13 @@
         "pin_agreement": 0.0
       },
       "model": {
-        "plays": 37940,
-        "pin_agreement": 0.98951
+        "plays": 37534,
+        "pin_agreement": 1.0
+      },
+      "next_play_fill": {
+        "plays": 406,
+        "pin_agreement": 0.019704,
+        "pin_equals_next": 1.0
       },
       "own_side_kneel": {
         "plays": 165,
@@ -188,8 +193,13 @@
         "pin_agreement": 0.001002
       },
       "model": {
-        "plays": 38576,
-        "pin_agreement": 0.999819
+        "plays": 38575,
+        "pin_agreement": 0.999844
+      },
+      "next_play_fill": {
+        "plays": 1,
+        "pin_agreement": 0.0,
+        "pin_equals_next": 1.0
       },
       "own_side_kneel": {
         "plays": 206,
@@ -202,8 +212,13 @@
         "pin_agreement": 0.002852
       },
       "model": {
-        "plays": 39150,
-        "pin_agreement": 0.999872
+        "plays": 39149,
+        "pin_agreement": 0.999898
+      },
+      "next_play_fill": {
+        "plays": 1,
+        "pin_agreement": 0.0,
+        "pin_equals_next": 1.0
       },
       "own_side_kneel": {
         "plays": 224,
@@ -474,11 +489,18 @@
             "bias_vs_pin": 0.1099
           },
           "model": {
-            "plays": 37940,
+            "plays": 37534,
             "mae": 0.0506,
-            "bias": -0.0214,
-            "mae_vs_pin": 0.0659,
-            "bias_vs_pin": -0.0246
+            "bias": -0.0213,
+            "mae_vs_pin": 0.0506,
+            "bias_vs_pin": -0.0213
+          },
+          "next_play_fill": {
+            "plays": 406,
+            "mae": 0.0517,
+            "bias": -0.0269,
+            "mae_vs_pin": 1.4823,
+            "bias_vs_pin": -0.3233
           },
           "own_side_kneel": {
             "plays": 165,
@@ -504,11 +526,18 @@
             "bias_vs_pin": 0.0919
           },
           "model": {
-            "plays": 38576,
+            "plays": 38575,
             "mae": 0.048,
             "bias": -0.0195,
-            "mae_vs_pin": 0.0481,
+            "mae_vs_pin": 0.048,
             "bias_vs_pin": -0.0195
+          },
+          "next_play_fill": {
+            "plays": 1,
+            "mae": 0.0131,
+            "bias": 0.0131,
+            "mae_vs_pin": 3.3427,
+            "bias_vs_pin": -3.3427
           },
           "own_side_kneel": {
             "plays": 206,
@@ -534,11 +563,18 @@
             "bias_vs_pin": 0.0701
           },
           "model": {
-            "plays": 39150,
+            "plays": 39149,
             "mae": 0.0408,
             "bias": -0.0146,
             "mae_vs_pin": 0.0408,
             "bias_vs_pin": -0.0146
+          },
+          "next_play_fill": {
+            "plays": 1,
+            "mae": 0.0355,
+            "bias": -0.0355,
+            "mae_vs_pin": 0.4836,
+            "bias_vs_pin": -0.4836
           },
           "own_side_kneel": {
             "plays": 224,

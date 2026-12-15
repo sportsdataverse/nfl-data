@@ -96,9 +96,10 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
 ## The EP oracle: nflfastR's pre-#618 EP model (not committed: 9.7 MB)
 
 `play_level.validate.run_ep_gate` scores an EP booster against nflfastR's pre-#618 EP model itself, run on the
-same plays: `ep = clip(sum_k p_k * points_k, -10, 10)` over the booster's seven classes (7, -7, 3, -3, 2, -2, 0),
-with `home` set the way nflfastR fed it, 0 at a neutral site and missing where `location` is
-(`get_preds_stacked`, `R/helper_add_ep_wp.R` line 148 at nflfastR `7ce05bed`, the last commit before #618).
+same plays: `ep = sum_k p_k * points_k` over the booster's seven classes (7, -7, 3, -3, 2, -2, 0; the gate's
+`_ep_expected_points` also clips to +-10, which these weights never reach), with `home` set the way nflfastR fed it,
+0 at a neutral site and missing where `location` is (`get_preds_stacked`, `R/helper_add_ep_wp.R` line 148 at
+nflfastR `7ce05bed`; the file is unchanged at `db8568ea`, the parent of #618's merge).
 This repo's own features keep `home = posteam == home_team` there; that is the candidate's input, not the oracle's.
 
 - **Source**: release `model_archive` of `nflverse/fastrmodels`, asset `ep_model.ubj` (GitHub asset id 253928625,
@@ -109,37 +110,43 @@ This repo's own features keep `home = posteam == home_team` there; that is the c
   (`gh api repos/nflverse/fastrmodels/releases/assets/253928625`; `validate.EP_ORACLE_PUBLISHED`, stamped into the
   card), the day fastrmodels re-saved its models as raw vectors (commit `4ddfd43`, "raw models"). nflfastR #618
   merged 2026-11-16 and #644 replaced the EP model on 2026-11-23, both later. fastrmodels 2.1.0 (CRAN, 2026-02)
-  re-saved the same models for xgboost 3 (its NEWS.md); the check below shows this booster is the one behind the
-  `ep` nflverse published before #618.
+  re-saved the same models for xgboost 3 (its NEWS.md), and its `data-raw/DATASET.R` builds
+  `fastrmodels::ep_model` from this asset. The check below shows this booster is the one behind the `ep` nflverse
+  published before #618.
 - **Why it replaces the pin as the gate's reference**: an oracle gates only with a verifiable publish time. The
   pin's is lost (its cache dropped nflverse's `nflverse_timestamp`), so the pin now checks the oracle instead of
   gating a model. nflverse's live `ep` cannot gate at all: it moved off the pin on 164,878 of the 165,790 held-out
   gate plays (mean -0.38).
 - **The check, by partition** (`validate._check_oracle_against_pin`, before any model is scored). Pre-#618
-  nflfastR scored two kinds of play by rule, not with the booster: a field goal attempt (`play_type ==
-  "field_goal"`) mixes `fastrmodels::fg_model`'s make probability with the missed-kick state, and a kneel on the
-  kneeling team's side of midfield (`qb_kneel`, `yardline_100 > 50`) is forced to No_Score
-  (`helper_add_ep_wp.R` lines 310-418 at `7ce05bed`). Every other play is `model`. Per season, the oracle must
-  reproduce the pinned `ep` (|diff| <= 1e-4) on at least 99.9% of `model` plays (1999: 98%) and on at most 10% of
-  each rule part's plays. On the 2026-12-15 download (`models/ep/ep_oracle_r2.gate.json`):
+  nflfastR scored three kinds of play without the booster (`helper_add_ep_wp.R` at `7ce05bed`):
+  - `fg_attempt` (`play_type == "field_goal"`, line 310): `fastrmodels::fg_model`'s make probability mixed with
+    the missed-kick state;
+  - `own_side_kneel` (`qb_kneel` with `yardline_100 > 50`, lines 412-418): forced to No_Score;
+  - `next_play_fill` (no `play_type`, or a timeout `no_play` whose `desc` names no play; `missing_i`, lines
+    472-480): `ExpPts = NA`, then the next play's `ep` in the game (`nafill(type = "nocb")`, lines 529-539).
 
-  | season | model plays | agree | fg_attempt plays | agree | own_side_kneel plays | agree |
-  |---|---:|---:|---:|---:|---:|---:|
-  | 1999 | 37,940 | 98.9510% | 994 | 0.00% | 165 | 0.00% |
-  | 2005 | 38,576 | 99.9819% | 998 | 0.10% | 206 | 4.85% |
-  | 2012 | 39,150 | 99.9872% | 1,052 | 0.29% | 224 | 7.14% |
-  | 2016 | 38,980 | 99.9923% | 1,050 | 0.10% | 211 | 0.00% |
-  | 2019 | 38,566 | 99.9741% | 1,017 | 0.10% | 249 | 0.40% |
-  | 2022 | 40,283 | 99.9926% | 1,105 | 0.00% | 216 | 0.00% |
-  | 2023 | 40,602 | 99.9901% | 1,107 | 0.09% | 216 | 0.00% |
-  | 2024 | 40,069 | 99.9800% | 1,166 | 0.17% | 248 | 0.00% |
-  | 2025 | 39,406 | 99.9924% | 1,140 | 0.00% | 232 | 0.43% |
+  Every other play is `model`. Per season, the oracle must reproduce the pinned `ep` (|diff| <= 1e-4) on at least
+  99.9% of `model` plays and on at most 10% of each of the first two rule parts' plays, and on `next_play_fill` the
+  pinned `ep` must equal the next pinned play's on at least 88%. On the 2026-12-15 download
+  (`models/ep/ep_oracle_r2.gate.json`):
 
-  The June download the pin came from gives the same `model` shares (2016: 100%, 2024: 99.9925%) and kneel shares
-  of at most 0.43%: the 2005 and 2012 kneel shares above are runs that the post-#618 republish relabelled as
-  `qb_kneel` after the pin was taken (15 in 2005), which nflfastR had scored with the model. 1999's 398
-  disagreeing `model` plays are penalty plays with no `play_type`; its asset is the oldest build (uploaded
-  2025-04-30), so their pinned values predate the features it ships now.
+  | season | model | agree | fg_attempt | agree | own_side_kneel | agree | next_play_fill | pin = next |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|
+  | 1999 | 37,534 | 100.0000% | 994 | 0.00% | 165 | 0.00% | 406 | 100% |
+  | 2005 | 38,575 | 99.9844% | 998 | 0.10% | 206 | 4.85% | 1 | 100% |
+  | 2012 | 39,149 | 99.9898% | 1,052 | 0.29% | 224 | 7.14% | 1 | 100% |
+  | 2016 | 38,980 | 99.9923% | 1,050 | 0.10% | 211 | 0.00% | 0 | - |
+  | 2019 | 38,566 | 99.9741% | 1,017 | 0.10% | 249 | 0.40% | 0 | - |
+  | 2022 | 40,283 | 99.9926% | 1,105 | 0.00% | 216 | 0.00% | 0 | - |
+  | 2023 | 40,602 | 99.9901% | 1,107 | 0.09% | 216 | 0.00% | 0 | - |
+  | 2024 | 40,069 | 99.9800% | 1,166 | 0.17% | 248 | 0.00% | 0 | - |
+  | 2025 | 39,406 | 99.9924% | 1,140 | 0.00% | 232 | 0.43% | 0 | - |
+
+  On the June download the pin came from, the `model` part agrees on 100.000% of plays in every season, the kneel
+  part on at most 0.43%, and `next_play_fill` equals the next play on 100% (2005: 8 of 9). The 2005 and 2012 kneel
+  shares above are runs the post-#618 republish relabelled as `qb_kneel` after the pin was taken (15 in 2005),
+  which nflfastR had scored with the model; the same republish gave most `next_play_fill` plays a `play_type`
+  (1999's asset, uploaded 2025-04-30, keeps its 406).
 - **The gate** (r2): the EP booster refit on 1999-2019 (`93d409a1…`, `models/ep/ep_refit_r1.gate.json`) against the
   oracle, every play of each season's EP domain:
 
@@ -169,10 +176,12 @@ This repo's own features keep `home = posteam == home_team` there; that is the c
 
   Against the pin, the rule plays scored the booster against a value no booster produces; that is most of the gap
   between the r1 numbers (vs the pin) and these.
-- **Each assertion can fail** (`tests/test_ep_oracle_pin.py`, on the real 2016 fixtures): dropping the
+- **Each assertion can fail** (`tests/test_ep_oracle_pin.py`, on real 2016 and 1999 fixtures): dropping the
   neutral-site rule (model agreement 96.3%), leaving field goals in the model part (97.3%), moving the kneel rule
-  to the other side of midfield (99.4%), a class-order slip in the oracle (0%), and classing every play as a rule
-  play (96.8% on the rule part) are each refused; the same booster shifted +0.04 after scoring fails |bias|.
+  to the other side of midfield (99.4%), leaving next-play-fill plays in the model part (1999), a class-order slip
+  in the oracle (0%), classing every play as a rule play (96.8% on the rule part), and filling from the previous
+  play instead of the next are each refused; the oracle itself, scored on this repo's features, passes today's
+  ceilings and fails |bias| once shifted by 0.03.
 - **Reproduce**: `PYTHONPATH=python python -m model_training.play_level.ep_oracle_record --ep-model <ep_model.ubj>
   --data-dir <dir of pbp_{season}.parquet> --data-source "<where they came from>" --out
   models/ep/ep_oracle_r2.gate.json`.

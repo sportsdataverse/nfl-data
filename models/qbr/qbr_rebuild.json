@@ -1,9 +1,10 @@
 {
   "what": "stage 12 (nfl_model_12_qbr -> model_training.qbr) CPU rebuild of sdv-py's NFL QBR booster vs the shipped one",
-  "run_utc": "2026-12-15T13:07:59.284864+00:00",
+  "run_utc": "2026-12-15T13:29:58.510628+00:00",
   "code": {
-    "head": "fba9cc2333b43620d6f82dbc8ef9da68706bbc40",
-    "qbr_dirty": false
+    "head": "427c97fe188181172d907325709ef922b52f1040",
+    "qbr_dirty": false,
+    "qbr_code_digest": "53ed988f67460f73ecb689c0b41901456cd04ffcbb47b94ee295c66c0c60e906"
   },
   "inputs_sha256": {
     "shipped_qbr": "25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1",

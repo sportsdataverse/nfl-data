@@ -449,6 +449,17 @@ def _add_jersey_numbers(df: pl.DataFrame, jerseys: pl.DataFrame | None) -> pl.Da
         )
     if out.height != df.height:
         raise ValueError(f"jersey join changed the row count: {df.height} -> {out.height}")
+    if "qb_scramble" in out.columns and "qb_kneel" in out.columns:
+        # nflverse's rusher number on two kinds of row (2025: 1,221 scrambles, 452 kneels): a scramble has no
+        # rusher_id (the passer ran) yet carries the passer's number; a kneel carries none
+        out = out.with_columns(
+            pl.when(pl.col("qb_kneel") == 1)
+            .then(pl.lit(None, out.schema["rusher_jersey_number"]))
+            .when(pl.col("rusher_id").is_null() & (pl.col("qb_scramble") == 1))
+            .then(pl.col("passer_jersey_number"))
+            .otherwise(pl.col("rusher_jersey_number"))
+            .alias("rusher_jersey_number")
+        )
     return out.with_columns(
         pl.coalesce("passer_jersey_number", "rusher_jersey_number").alias("jersey_number")
     )

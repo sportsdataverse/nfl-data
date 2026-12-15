@@ -288,6 +288,29 @@ def test_jersey_numbers_join_on_gsis_id_and_week_then_the_season_roster():
     assert _add_jersey_numbers(df, None)["jersey_number"].null_count() == 3
 
 
+def test_rusher_jersey_follows_nflverse_on_scrambles_and_kneels():
+    """nflverse gives a scramble (no rusher_id: the passer ran) the passer's number as the rusher's, and a kneel
+    none (2025: 1,221 scrambles and 452 kneels; rusher jersey parity 0.964 -> 0.99999 with both rules)."""
+    df = pl.DataFrame(
+        {
+            "game_id": ["g"] * 3,
+            "week": [1, 1, 1],
+            "passer_id": ["qb", "qb", None],
+            "rusher_id": [None, "qb", "rb"],
+            "receiver_id": pl.Series([None, None, None], dtype=pl.String),
+            "qb_scramble": [1, 0, 0],
+            "qb_kneel": [0, 1, 0],
+        }
+    )
+    jerseys = pl.DataFrame(
+        {"gsis_id": ["qb", "rb"], "week": [None, None], "jersey_number": [8, 22]},
+        schema_overrides={"week": pl.Int64},
+    )
+    out = _add_jersey_numbers(df, jerseys)
+    assert out["rusher_jersey_number"].to_list() == [8, None, 22]
+    assert out["jersey_number"].to_list() == [8, 8, 22]  # the passer's, else the rusher's, as before
+
+
 def test_an_ambiguous_weekly_jersey_stays_null_and_never_falls_back(monkeypatch):
     """Two numbers for one (player, week) leave it null; only a week the roster lacks falls back."""
     import sportsdataverse.nfl as nfl

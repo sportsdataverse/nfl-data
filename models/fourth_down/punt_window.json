@@ -1,0 +1,137 @@
+{
+ "what": "punt_data training window vs the stage 11 gates (ACC-2026-0238 lane B, 2026-12-15)",
+ "method": "build_punt_data on nflverse pbp (load_training_pbp, play_type_nfl == PUNT) for each window; validate_punt (freq-weighted TV vs release nfl4th_oracle punt_data.parquet, gate <= 0.10) and validate_punt_holdout",
+ "out_of_sample": {
+  "note": "trained through 2022, scored on the 2023-2025 punts (not in training)",
+  "1999_2022": {
+   "oracle_tv": 0.1132,
+   "oracle_gate": false,
+   "heldout_weighted_ks": 0.1581,
+   "heldout_tv": 0.2892,
+   "mean_landing_diff_yd": 2.765
+  },
+  "2006_2022": {
+   "oracle_tv": 0.0924,
+   "oracle_gate": true,
+   "heldout_weighted_ks": 0.1394,
+   "heldout_tv": 0.2793,
+   "mean_landing_diff_yd": 2.23
+  },
+  "2010_2022": {
+   "oracle_tv": 0.0704,
+   "oracle_gate": true,
+   "heldout_weighted_ks": 0.1186,
+   "heldout_tv": 0.2633,
+   "mean_landing_diff_yd": 1.613
+  }
+ },
+ "in_sample": {
+  "note": "trained on the window, recent gate on 2023-2025 (inside every window that reaches 2025)",
+  "full_1999_2025": {
+   "oracle": {
+    "weighted_mean_total_variation": 0.10542933799305008,
+    "mean_total_variation": 0.14898696231300054,
+    "median_total_variation": 0.12038719617564025,
+    "max_total_variation": 0.7680700905640296,
+    "gate_pass": false,
+    "n_yardlines": 69
+   },
+   "holdout": {
+    "weighted_ks": 0.14661812399773938,
+    "max_ks": 0.2733470603365503,
+    "weighted_total_variation": 0.282375095003533,
+    "mean_landing_surface": 24.863008037330847,
+    "mean_landing_realized": 22.387137254901962,
+    "mean_landing_diff": 2.475870782428885,
+    "n_punts": 6511,
+    "n_yardlines": 55,
+    "gate_pass": true
+   }
+  },
+  "nfl4th_2010_2019": {
+   "oracle": {
+    "weighted_mean_total_variation": 0.06519579941111832,
+    "mean_total_variation": 0.09436290096747309,
+    "median_total_variation": 0.059935353945884846,
+    "max_total_variation": 0.6364852455798417,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "holdout": {
+    "weighted_ks": 0.1236296944900532,
+    "max_ks": 0.2636222670631887,
+    "weighted_total_variation": 0.26552461936086014,
+    "mean_landing_surface": 24.162076454229858,
+    "mean_landing_realized": 22.387137254901962,
+    "mean_landing_diff": 1.7749391993278962,
+    "n_punts": 6511,
+    "n_yardlines": 55,
+    "gate_pass": true
+   }
+  },
+  "2006_2025": {
+   "oracle": {
+    "weighted_mean_total_variation": 0.0875903927755568,
+    "mean_total_variation": 0.12603903985450224,
+    "median_total_variation": 0.098732879158725,
+    "max_total_variation": 0.6923202982072578,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "holdout": {
+    "weighted_ks": 0.12935835889984737,
+    "max_ks": 0.26881866541694643,
+    "weighted_total_variation": 0.27354963750469674,
+    "mean_landing_surface": 24.355713833074272,
+    "mean_landing_realized": 22.387137254901962,
+    "mean_landing_diff": 1.9685765781723106,
+    "n_punts": 6511,
+    "n_yardlines": 55,
+    "gate_pass": true
+   }
+  },
+  "2010_2025": {
+   "oracle": {
+    "weighted_mean_total_variation": 0.0761910070195207,
+    "mean_total_variation": 0.11293339514057792,
+    "median_total_variation": 0.0827956170860434,
+    "max_total_variation": 0.6292663001719124,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "holdout": {
+    "weighted_ks": 0.1103260526908873,
+    "max_ks": 0.2572703722819641,
+    "weighted_total_variation": 0.2577558136674115,
+    "mean_landing_surface": 23.759073495495937,
+    "mean_landing_realized": 22.387137254901962,
+    "mean_landing_diff": 1.3719362405939748,
+    "n_punts": 6511,
+    "n_yardlines": 55,
+    "gate_pass": true
+   }
+  },
+  "2010_2021": {
+   "oracle": {
+    "weighted_mean_total_variation": 0.06775903542328941,
+    "mean_total_variation": 0.10068780045674566,
+    "median_total_variation": 0.07744557388684888,
+    "max_total_variation": 0.6329333951448624,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "holdout": {
+    "weighted_ks": 0.12096746982973193,
+    "max_ks": 0.2624628485695531,
+    "weighted_total_variation": 0.264285047211854,
+    "mean_landing_surface": 24.086629411707737,
+    "mean_landing_realized": 22.387137254901962,
+    "mean_landing_diff": 1.6994921568057748,
+    "n_punts": 6511,
+    "n_yardlines": 55,
+    "gate_pass": true
+   }
+  }
+ },
+ "chosen": "2010-2025"
+}

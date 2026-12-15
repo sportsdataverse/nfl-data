@@ -21,11 +21,16 @@ KNOWN_TAGS = {"nfl_model_artifacts"}
 
 # Registry rows for artifacts NOT trained in this repo (honest TODO rows) --
 # excluded from the reverse check deliberately; adding one here is a decision.
-EXTERNAL_ARTIFACTS = {"qbr_model.ubj"}
+EXTERNAL_ARTIFACTS: set[str] = set()
 
 
 def _suites() -> dict:
     return yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))["suites"]
+
+
+def _frozen() -> dict:
+    """``frozen_models``: trained and gated here, published from elsewhere (QBR ships as sdv-py package data)."""
+    return yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))["frozen_models"]
 
 
 def _stage_files() -> list[Path]:
@@ -51,7 +56,7 @@ def test_every_model_has_artifact_stage_known_tag_and_feature_file():
 
 def test_stage_scripts_and_manifest_agree_bidirectionally():
     stage_models = {p.stem.split("_", 3)[3] for p in _stage_files()}
-    manifest_models = {m for spec in _suites().values() for m in spec["models"]}
+    manifest_models = {m for spec in _suites().values() for m in spec["models"]} | set(_frozen())
     assert stage_models == manifest_models, (
         f"stage-only={stage_models - manifest_models}, "
         f"manifest-only={manifest_models - stage_models}"
@@ -68,14 +73,16 @@ def test_registry_and_manifest_agree_per_artifact():
     registry = REGISTRY.read_text(encoding="utf-8")
     manifest_artifacts = {
         m["artifact"] for spec in _suites().values() for m in spec["models"].values()
-    }
+    } | {m["artifact"] for m in _frozen().values()}
     # every manifest artifact is a registry row...
     for art in sorted(manifest_artifacts):
         assert art in registry, f"manifest artifact {art} has no REGISTRY.md row"
     # ...and every artifact-looking token in the registry is in the manifest
     # (a model added to the registry without a manifest entry goes red too).
+    # a frozen model's committed training frame is an input the registry names, not an artifact
+    inputs = {Path(m["training_frame"]).name for m in _frozen().values()}
     for art in set(re.findall(r"[a-z0-9_]+\.(?:ubj|parquet)", registry)):
-        if "pbp" not in art and art not in EXTERNAL_ARTIFACTS:
+        if "pbp" not in art and art not in EXTERNAL_ARTIFACTS | inputs:
             assert art in manifest_artifacts, f"registry names {art}, manifest does not"
 
 
@@ -173,3 +180,54 @@ def test_the_ep_dry_run_trains_inside_the_ep_window():
     block = block[: block.index(";;")]
     lo, hi = (int(s) for s in re.search(r"--seasons (\d{4}) (\d{4})", block).groups())
     assert EP_TRAINING_SEASONS[0] <= lo <= hi <= EP_TRAINING_SEASONS[1]
+
+
+def test_frozen_models_have_a_stage_a_feature_set_and_a_gate_record_and_no_release_tag():
+    from model_training.qbr.lineage import SHIPPED_SHA256
+
+    frozen = _frozen()
+    assert set(frozen) == {"qbr"}
+    for model, m in frozen.items():
+        stage = ROOT / m["stage"]
+        assert stage.is_file() and stage.stem.endswith(f"_{model}"), m["stage"]
+        assert m["release_tag"] is None, f"{model} is frozen: nothing here publishes it"
+        assert (ROOT / m["features"]).is_file(), m["features"]
+        assert (ROOT / m["gate_record"]).is_file(), m["gate_record"]
+        assert (ROOT / m["training_frame"]).is_file(), m["training_frame"]
+    assert frozen["qbr"]["registered_sha256"] == SHIPPED_SHA256
+
+
+def test_the_bundle_never_stages_a_frozen_model():
+    from nfl_model_publish import bundle
+
+    frozen = {m["artifact"] for m in _frozen().values()}
+    assert not frozen & {a for arts in bundle.bundle_models().values() for a in arts}
+    assert not frozen & set(bundle.stage_artifacts([]))
+    # selecting the frozen stage for a publish run is valid and ships nothing
+    for sel in ("12", "qbr", "nfl_model_12_qbr"):
+        assert bundle.stage_artifacts([sel]) == []
+    assert bundle.stage_artifacts(["12", "fg"]) == ["fg_model.ubj"]
+
+
+
+def test_publishing_only_a_frozen_stage_is_a_clear_no_op(capsys):
+    from types import SimpleNamespace
+
+    from nfl_model_publish import bundle
+
+    args = SimpleNamespace(stages="12", publish=True, dry_run=False)  # returns before it reads any other field
+    assert bundle.main(args) == 0
+    assert "nothing to publish" in capsys.readouterr().out
+
+
+def test_the_pipeline_runs_every_stage_and_publish_never_waits_on_a_frozen_one():
+    """The matrix runs every suite stage. Each frozen stage runs in its own job, which ``publish`` does not need, so a
+    frozen gate's failure turns the run red without blocking the publish of the rest."""
+    wf_text = (ROOT / ".github" / "workflows" / "nfl_model_pipeline.yml").read_text(encoding="utf-8")
+    jobs = yaml.safe_load(wf_text)["jobs"]
+    frozen = {Path(m["stage"]).stem for m in _frozen().values()}
+    assert set(jobs["stage"]["strategy"]["matrix"]["stage"]) == {p.stem for p in _stage_files()} - frozen
+    assert jobs["publish"]["needs"] == "stage"
+    for stem in frozen:
+        runs = [j for j in jobs.values() if any(f"python -m {stem}" in (st.get("run") or "") for st in j["steps"])]
+        assert len(runs) == 1 and "continue-on-error" not in runs[0], stem

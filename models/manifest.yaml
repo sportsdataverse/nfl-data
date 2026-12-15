@@ -99,6 +99,21 @@ suites:
         release_tag: nfl_model_artifacts
         # distribution artifact, not a fitted booster — no feature set
 
+# Frozen models: trained and gated here, never published from here. They sit outside `suites`, so
+# `nfl_model_publish bundle` (which reads only `suites`) cannot stage them; selecting their stage for a
+# publish run contributes no artifact. The shipped booster is the registered one; the stage rebuilds it
+# on the CPU and writes the gate record.
+frozen_models:
+  qbr:
+    stage: python/nfl_model_12_qbr.py
+    module: model_training.qbr
+    artifact: qbr_model.ubj
+    release_tag: null  # sdv-py package data (sportsdataverse/nfl/models/qbr_model.ubj)
+    features: features/qbr_v1.yaml
+    training_frame: models/qbr/xqbr_cfb_2014_2021.parquet
+    gate_record: models/qbr/qbr_rebuild.json  # python -m nfl_model_12_qbr --seed-sweep 10 --record ../models/qbr/qbr_rebuild.json
+    registered_sha256: 25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1
+
 # Data pipelines (Option A: numbered domain packages). Same discipline as the
 # model stages: python/nfl_data_NN_*.py are thin entries over
 # the library packages; run subsets with scripts/nfl_data.sh. Data stages do

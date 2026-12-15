@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       stages:
-        description: 'Stage selectors, space-separated (numbers 01-11 or model names, e.g. "01 05 fg"); empty = all stages'
+        description: 'Stage selectors, space-separated (numbers 01-12 or model names, e.g. "01 05 fg"); empty = all stages'
         required: false
         default: ''
       publish:
@@ -194,6 +194,71 @@ jobs:
             nfl-data/python/models/*.json
             nfl-data/python/out/**
             nfl-data/models/ledger.jsonl
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Stage 12 (frozen QBR) in its own job: it gates a booster sdv-py ships, not one this workflow publishes, so
+  # `publish` does not need it, and its failure (sdv-py replaced the booster, or the lineage broke) turns the run
+  # red. CPU only (exact greedy, as the 2021 fit). Needs only committed inputs, so a dry run runs it too.
+  qbr:
+    name: nfl_model_12_qbr (frozen)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check stage selection
+        id: sel
+        env:
+          STAGES: ${{ inputs.stages }}
+        run: |
+          SELECTED=true
+          if [ -n "${STAGES//[[:space:]]/}" ]; then
+            SELECTED=false
+            for want in ${STAGES}; do
+              case "${want}" in 12|qbr|nfl_model_12_qbr) SELECTED=true ;; esac
+            done
+          fi
+          echo "selected=${SELECTED}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout nfl-data
+        if: steps.sel.outputs.selected == 'true'
+        uses: actions/checkout@v5
+        with:
+          path: nfl-data
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        if: steps.sel.outputs.selected == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        if: steps.sel.outputs.selected == 'true'
+        uses: astral-sh/setup-uv@v8.1.0
+
+      - name: Sync nfl-data Python deps
+        if: steps.sel.outputs.selected == 'true'
+        working-directory: nfl-data
+        run: uv sync --frozen
+
+      - name: Install sportsdataverse from git (main)
+        if: steps.sel.outputs.selected == 'true'
+        working-directory: nfl-data
+        run: |
+          uv pip install --reinstall --refresh \
+            "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"
+
+      - name: Rebuild and gate the shipped QBR booster
+        if: steps.sel.outputs.selected == 'true'
+        working-directory: nfl-data/python
+        run: uv run --no-sync --project .. python -m nfl_model_12_qbr --force
+
+      - name: Upload the rebuild and its gate record
+        if: always() && steps.sel.outputs.selected == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nfl-qbr-rebuild
+          path: nfl-data/python/out/qbr/**
           if-no-files-found: warn
           retention-days: 30
 

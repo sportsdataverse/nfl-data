@@ -603,6 +603,7 @@ Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `s
 - `python/nfl_model_09_fg.py`
 - `python/nfl_model_10_wp.py`
 - `python/nfl_model_11_punt.py`
+- `python/nfl_model_12_qbr.py` (frozen: CPU rebuild of sdv-py's QBR booster, gated against it; publishes nothing)
 
 Model release tags published from here: `nfl_model_artifacts` (every model, one bundle), `nfl_model_pbp`;
 `nfl_4th_down_models` is frozen until sdv-py's loaders read the bundle

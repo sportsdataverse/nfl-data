@@ -35,13 +35,18 @@ blow-up plays (`EPA < −5 → −5`, fumble → −3.5).
 ## The model
 
 **Algorithm.** XGBoost regression (`objective=reg:squarederror`, 45
-rounds, depth 4; eta 0.2 per `qbr_xgb.R`, consistent with the first
-tree’s leaf scale). The training target is ESPN’s opponent-adjusted
-*college* Total QBR (`adj_qbr`): the booster is Akshay Easwaran’s 2021
-xQBR (akeaswaran/cfb_qbr), never refit on NFL data. Its exact college
-training seasons are unknown; the in-repo port
-(`python/model_training/qbr.py`) fits 10,172 FBS quarterback-games from
-2014–2021 and matches it within training-seed noise. ESPN’s NFL QBR (the
+rounds, depth 4, eta 0.2, subsample and colsample_bytree 0.8, base_score
+0.5, exact greedy splits) from `qbr_xgb.R`; the shipped trees confirm
+eta, depth, rounds and base_score, and the frame given the script’s
+subsample. The
+training target is ESPN’s opponent-adjusted *college* Total QBR
+(`adj_qbr`): the booster is Akshay Easwaran’s 2021 xQBR
+(akeaswaran/cfb_qbr), never refit on NFL data. It was fit on 2021-09-19
+on the 10,172 FBS quarterback-games 2014–2021 of cfb_qbr 9ef6010, with
+`qbr_xgb.R` raised to 45 rounds; its split points and root covers
+confirm that frame given the script’s subsample (`models/qbr/README.md`).
+`python/model_training/qbr/` refits that recipe on the CPU, and stage 12
+gates the rebuild against the shipped booster. ESPN’s NFL QBR (the
 `nfl_espn_qbr` release) is the evaluation reference below, not the
 training label. The EPA components come from the [EP model](ep.md), so
 QBR composes on top of EP/EPA. The leverage weighting mirrors ESPN’s
@@ -231,8 +236,8 @@ inherits the EP model’s drift through the EPA components.
 | `model_type` | qbr |
 | `objective` | reg:squarederror |
 | `features` | qbr_epa, pass_epa, rush_epa, sack_epa, pen_epa, spread |
-| `target` | ESPN opponent-adjusted college Total QBR (`adj_qbr`; shipped booster’s seasons unknown, port fits FBS 2014–2021) |
-| `lineage` | akeaswaran/cfb_qbr `qbr_xgb.R` (2021) → sdv-py 2021-10-13, UBJ 2026-05-07, re-saved with feature names in sdv-py \#795; trainer port `python/model_training/qbr.py` |
+| `target` | ESPN opponent-adjusted college Total QBR (`adj_qbr`), FBS 2014–2021, 10,172 QB-games (cfb_qbr 9ef6010) |
+| `lineage` | akeaswaran/cfb_qbr 9ef6010 `qbr_xgb.R` at 45 rounds (2021-09-19, R, CPU) → game-on-paper-app ef4fadba6 → sdv-py 2021-10-13, UBJ 2026-05-07, re-saved with feature names in sdv-py \#795; trainer `python/model_training/qbr/`, stage 12 `nfl_model_12_qbr` (gate record `models/qbr/qbr_rebuild.json`) |
 | `distribution` | bundled in sportsdataverse (`qbr_model.ubj`) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
@@ -242,6 +247,10 @@ inherits the EP model’s drift through the EPA components.
   pregame spread is the model’s only opponent proxy; a college spread is
   not an NFL defense adjustment, so NFL predictions are at best loosely
   adjusted.
-- **Trainer:** `python/model_training/qbr.py` ports the 2021 R fit and
-  reproduces the shipped booster within training-seed noise
-  (`tests/test_qbr_trainer.py`); no NFL refit has been made.
+- **Trainer:** `python/model_training/qbr/` is the recovered 2021
+  recipe. Stage 12 rebuilds it on the CPU (default device; the exact
+  greedy method the 2021 fit used has no GPU implementation) and gates the
+  rebuild: both it and the shipped booster pass the recipe checks, and its
+  NFL predictions sit within seed noise of the shipped booster. It is not
+  byte-identical, because the 2021 R session set no seed. No NFL refit has
+  been made, and the frame derives from cfb_qbr, which carries no license.

@@ -30,7 +30,10 @@ sys.path.insert(0, str(ROOT / "python"))
 from model_training.docs_release import release_asset
 metrics = json.loads((FIG / "metrics.json").read_text())
 _wp_rec = json.loads((ROOT / "models" / "fourth_down" / "wp_stage10_rebuild.json").read_text(encoding="utf-8"))
-_punt_win = json.loads((ROOT / "models" / "fourth_down" / "punt_window.json").read_text(encoding="utf-8"))["in_sample"]
+_punt_win = {
+    ("full_1999_2025" if k == "1999_2025" else k): {"oracle": w["oracle_own_weights"], "holdout": w["selection_holdout"]["holdout"]}
+    for k, w in json.loads((ROOT / "models" / "fourth_down" / "punt_window.json").read_text(encoding="utf-8"))["windows"].items()
+}
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))

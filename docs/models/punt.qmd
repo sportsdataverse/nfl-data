@@ -126,9 +126,13 @@ def punt_counts(seasons):
 
 tv = validate_punt(punt, punt_weights=punt_counts(range(1999, 2026)))
 win = json.loads((ROOT / "models" / "fourth_down" / "punt_window.json").read_text(encoding="utf-8"))
-w_full, w_2010 = win["in_sample"]["full_1999_2025"], win["in_sample"]["2010_2025"]
-w_nfl4th = win["in_sample"]["nfl4th_2010_2019"]
-oos_full, oos_2010 = win["out_of_sample"]["1999_2022"], win["out_of_sample"]["2010_2022"]
+_W = win["windows"]  # decision_models.punt_window: oracle TV per window, and each window cut at 2022 vs 2023-2025
+w_full, w_2010, w_nfl4th = ({"oracle": _W[k]["oracle_own_weights"]} for k in ("1999_2025", "2010_2025", "nfl4th_2010_2019"))
+oos_full, oos_2010 = (
+    {"heldout_weighted_ks": _W[k]["selection_holdout"]["holdout"]["weighted_ks"],
+     "mean_landing_diff_yd": _W[k]["selection_holdout"]["holdout"]["mean_landing_diff"]}
+    for k in ("1999_2025", "2010_2025")
+)
 ```
 
 Distributional parity against nfl4th's punt distribution (`punt_data.parquet` in

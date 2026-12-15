@@ -55,8 +55,9 @@ def run(ep_model: Path, data_dir: Path, data_source: str) -> Dict[str, Any]:
             f"{v.EP_MAE_THRESHOLD}, |bias| <= {v.EP_BIAS_THRESHOLD}; era seasons {EP_ERA_SEASONS} each alone: MAE <= "
             f"{v.EP_ERA_MAE_THRESHOLD}, |bias| <= {v.EP_ERA_BIAS_THRESHOLD}. Before any model is scored, the oracle "
             f"must reproduce the pinned pre-#618 ep (|diff| <= {v.EP_ORACLE_PIN_TOL}) on >= "
-            f"{v.EP_ORACLE_PIN_AGREEMENT:.1%} of each season's model plays ({v.EP_ORACLE_PIN_AGREEMENT_BY_SEASON} "
-            f"by season) and on <= {v.EP_RULE_PIN_AGREEMENT_MAX:.0%} of its {list(v.EP_RULE_PARTS)} plays"
+            f"{v.EP_ORACLE_PIN_AGREEMENT:.1%} of each season's model plays and on <= "
+            f"{v.EP_RULE_PIN_AGREEMENT_MAX:.0%} of its {list(v.EP_RULE_PARTS)} plays, and on its {v.EP_FILL_PART} "
+            f"plays the pinned ep must equal the next pinned play's on >= {v.EP_FILL_PIN_AGREEMENT:.0%}"
         ),
         "oracle": {
             "url": v.EP_ORACLE_URL,

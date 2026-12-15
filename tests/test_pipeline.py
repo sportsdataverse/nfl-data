@@ -72,8 +72,29 @@ class TestRunEpPipeline:
         monkeypatch.setattr(pipeline_mod, "_build_ep", lambda df: _ep_frame())
         monkeypatch.setattr(pipeline_mod, "_train_ep", lambda df, output_path: _mock_booster())
 
-        run_ep_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path, download=False)
-        assert called["seasons"] == [2024]
+        run_ep_pipeline([2019], data_dir=tmp_path, models_dir=tmp_path, download=False)
+        assert called["seasons"] == [2019]
+
+    def test_loads_only_the_ep_training_window_and_records_it_in_the_card(self, tmp_path, monkeypatch):
+        import json
+
+        called = {}
+        monkeypatch.setattr(pipeline_mod, "_load_pbp", lambda seasons, data_dir: (called.update({"seasons": seasons}) or _raw_pbp()))
+        monkeypatch.setattr(pipeline_mod, "_build_ep", lambda df: _ep_frame())
+        monkeypatch.setattr(pipeline_mod, "_train_ep", lambda df, output_path: _mock_booster())
+
+        run_ep_pipeline(list(range(2017, 2026)), data_dir=tmp_path, models_dir=tmp_path, download=False)
+        assert called["seasons"] == [2017, 2018, 2019]  # EP_TRAINING_SEASONS ends at 2019
+        card = json.loads((tmp_path / "ep_model.json").read_text(encoding="utf-8"))
+        assert card["training_seasons"] == [2017, 2019]
+        assert card["roof_mapping"] == "nflfastr" and card["gate_seasons"] == [2022, 2023, 2024, 2025]
+
+    def test_refuses_seasons_all_outside_the_ep_window(self, tmp_path, monkeypatch):
+        import pytest
+
+        monkeypatch.setattr(pipeline_mod, "_load_pbp", lambda seasons, data_dir: _raw_pbp())
+        with pytest.raises(ValueError, match="EP trains on 1999-2019"):
+            run_ep_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path, download=False)
 
     def test_calls_download_when_download_true(self, tmp_path, monkeypatch):
         called = {}
@@ -82,7 +103,7 @@ class TestRunEpPipeline:
         monkeypatch.setattr(pipeline_mod, "_build_ep", lambda df: _ep_frame())
         monkeypatch.setattr(pipeline_mod, "_train_ep", lambda df, output_path: _mock_booster())
 
-        run_ep_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path, download=True)
+        run_ep_pipeline([2019], data_dir=tmp_path, models_dir=tmp_path, download=True)
         assert called.get("downloaded")
 
     def test_model_saved_to_models_dir(self, tmp_path, monkeypatch):
@@ -95,7 +116,7 @@ class TestRunEpPipeline:
         monkeypatch.setattr(pipeline_mod, "_build_ep", lambda df: _ep_frame())
         monkeypatch.setattr(pipeline_mod, "_train_ep", fake_train)
 
-        run_ep_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path, download=False)
+        run_ep_pipeline([2019], data_dir=tmp_path, models_dir=tmp_path, download=False)
         assert saved["path"] == tmp_path / "ep_model.ubj"
 
     def test_returns_booster_path(self, tmp_path, monkeypatch):
@@ -103,7 +124,7 @@ class TestRunEpPipeline:
         monkeypatch.setattr(pipeline_mod, "_build_ep", lambda df: _ep_frame())
         monkeypatch.setattr(pipeline_mod, "_train_ep", lambda df, output_path: _mock_booster())
 
-        result = run_ep_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path, download=False)
+        result = run_ep_pipeline([2019], data_dir=tmp_path, models_dir=tmp_path, download=False)
         assert result == tmp_path / "ep_model.ubj"
 
 
@@ -200,12 +221,12 @@ class TestRunFullPipeline:
 
     def test_returns_all_four_paths(self, tmp_path, monkeypatch):
         self._patch_all(monkeypatch, tmp_path)
-        result = run_full_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path)
+        result = run_full_pipeline([2019, 2024], data_dir=tmp_path, models_dir=tmp_path)
         assert set(result.keys()) == {"ep", "wp_spread", "wp_naive", "cp"}
 
     def test_ep_path_points_to_models_dir(self, tmp_path, monkeypatch):
         self._patch_all(monkeypatch, tmp_path)
-        result = run_full_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path)
+        result = run_full_pipeline([2019, 2024], data_dir=tmp_path, models_dir=tmp_path)
         assert result["ep"] == tmp_path / "ep_model.ubj"
         assert result["wp_spread"] == tmp_path / "wp_spread.ubj"
         assert result["wp_naive"] == tmp_path / "wp_naive.ubj"
@@ -224,11 +245,27 @@ class TestRunFullPipeline:
         monkeypatch.setattr(pipeline_mod, "_train_wp_naive", lambda df, output_path: _mock_booster())
         monkeypatch.setattr(pipeline_mod, "_train_cp", lambda df, output_path: _mock_booster())
 
-        run_full_pipeline([2024], data_dir=tmp_path, models_dir=tmp_path, download=True)
+        run_full_pipeline([2019, 2024], data_dir=tmp_path, models_dir=tmp_path, download=True)
         assert len(download_calls) == 1
 
     def test_models_dir_created_if_missing(self, tmp_path, monkeypatch):
         self._patch_all(monkeypatch, tmp_path)
         new_models = tmp_path / "new_models"
-        run_full_pipeline([2024], data_dir=tmp_path, models_dir=new_models)
+        run_full_pipeline([2019, 2024], data_dir=tmp_path, models_dir=new_models)
         assert new_models.is_dir()
+
+    def test_ep_trains_on_its_window_while_the_others_take_every_season(self, tmp_path, monkeypatch):
+        import json
+
+        self._patch_all(monkeypatch, tmp_path)
+        raw = _raw_pbp()
+        raw = raw.with_columns(season=pl.Series([2019 if i % 2 else 2024 for i in range(raw.height)]))
+        monkeypatch.setattr(pipeline_mod, "_load_pbp", lambda seasons, data_dir: raw)
+        seen = {}
+        monkeypatch.setattr(pipeline_mod, "_build_ep", lambda df: seen.update(ep=df) or _ep_frame())
+        monkeypatch.setattr(pipeline_mod, "_build_wp", lambda df, variant: seen.update(wp=df) or _wp_frame())
+        run_full_pipeline([2019, 2024], data_dir=tmp_path, models_dir=tmp_path)
+        assert seen["ep"]["season"].unique().to_list() == [2019]
+        assert sorted(seen["wp"]["season"].unique().to_list()) == [2019, 2024]
+        card = json.loads((tmp_path / "ep_model.json").read_text(encoding="utf-8"))
+        assert card["training_seasons"] == [2019, 2019] and card["gate_seasons"] == [2022, 2023, 2024, 2025]

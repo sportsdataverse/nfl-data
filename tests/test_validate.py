@@ -9,7 +9,13 @@ import model_training.play_level.validate as val_mod
 import numpy as np
 import polars as pl
 import pytest
-from model_training.play_level.constants import EP_FEATURES, WP_SPREAD_FEATURES
+from model_training.play_level.constants import (
+    EP_ERA_SEASONS,
+    EP_FEATURES,
+    EP_GATE_SEASONS,
+    EP_TRAINING_SEASONS,
+    WP_SPREAD_FEATURES,
+)
 from model_training.play_level.validate import (
     brier_score,
     pearson_correlation,
@@ -217,10 +223,20 @@ class TestValidateWp:
 # ---------------------------------------------------------------------------
 
 
+def _write_booster_and_card(ubj, **card):
+    """A stand-in booster file and a card that names its sha256, as model_card.write_model_card does."""
+    import hashlib
+    import json
+
+    ubj.write_bytes(b"booster")
+    card["booster_sha256"] = hashlib.sha256(b"booster").hexdigest()
+    ubj.with_suffix(".json").write_text(json.dumps(card), encoding="utf-8")
+
+
 class TestRunParityGate:
     def _setup(self, monkeypatch, ep_corr: float = 0.99, wp_brier: float = 0.15, tmp_path=None):
-        if tmp_path is not None:  # the EP booster's card, as model_training.play_level writes it
-            (tmp_path / "ep.json").write_text('{"roof_mapping": "nflfastr"}', encoding="utf-8")
+        if tmp_path is not None:  # the EP booster and its card, as model_training.play_level writes them
+            _write_booster_and_card(tmp_path / "ep.ubj", roof_mapping="nflfastr", training_seasons=[1999, 2019])
         monkeypatch.setattr(val_mod, "_load_model", lambda path: MagicMock())
         monkeypatch.setattr(val_mod, "_load_pbp_for_validation", lambda seasons, data_dir: (_ep_frame(), _wp_frame()))
         monkeypatch.setattr(
@@ -245,7 +261,6 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         assert result["overall_pass"] is True
 
@@ -254,7 +269,6 @@ class TestRunParityGate:
         run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         out = capsys.readouterr().out
         assert "EP 2022:" in out and "EP 2023:" in out
@@ -264,7 +278,6 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         assert result["overall_pass"] is False
         assert result["ep"]["gate_pass"] is False
@@ -274,19 +287,112 @@ class TestRunParityGate:
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2022, 2023],
         )
         assert result["overall_pass"] is False
         assert result["wp"]["gate_pass"] is False
+
+    def test_one_failing_season_fails_the_gate_even_when_the_pool_passes(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+
+        def ep(model, df, **kw):  # 2023 alone misses a floor; the pooled frame (both seasons) passes
+            fails = set(df["season"].unique().to_list()) == {2023}
+            return {"correlation": 0.99, "mae": 0.09, "bias": 0.05 if fails else 0.02,
+                    "gate_pass": not fails, "n_plays": df.height}
+
+        monkeypatch.setattr(val_mod, "validate_ep", ep)
+        result = run_parity_gate(
+            ep_model_path=tmp_path / "ep.ubj",
+            wp_model_path=tmp_path / "wp.ubj",
+        )
+        assert result["ep"]["pooled_pass"] is True
+        assert result["ep"]["by_season"][2022]["gate_pass"] is True
+        assert result["ep"]["by_season"][2023]["gate_pass"] is False
+        assert result["ep"]["gate_pass"] is False and result["overall_pass"] is False
+
+    def test_defaults_to_the_held_out_gate_seasons_and_the_era_seasons(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        loads = []
+        monkeypatch.setattr(
+            val_mod, "_load_pbp_for_validation",
+            lambda seasons, data_dir: (loads.append(seasons) or _ep_frame(), _wp_frame()),
+        )
+        result = run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj")
+        assert loads == [EP_GATE_SEASONS, EP_ERA_SEASONS, EP_GATE_SEASONS]  # EP, era, then the WP frame
+        assert EP_GATE_SEASONS == [2022, 2023, 2024, 2025] and EP_ERA_SEASONS == [1999, 2005, 2012, 2016, 2019]
+        assert sorted(result["ep"]["by_season"]) == EP_GATE_SEASONS
+        assert sorted(result["ep"]["era"]) == EP_ERA_SEASONS
+
+    def test_a_failing_era_season_fails_the_gate(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        seen = []
+
+        def ep(model, df, **kw):  # the era seasons are scored against their own ceilings; 2005 misses them
+            seen.append((df["season"].to_list(), kw))
+            fails = kw.get("mae_threshold") == val_mod.EP_ERA_MAE_THRESHOLD and "2005" in str(df["season"].to_list())
+            return {"correlation": 0.99, "mae": 0.05, "bias": 0.01, "gate_pass": not fails, "n_plays": df.height}
+
+        monkeypatch.setattr(val_mod, "_load_pbp_for_validation", lambda seasons, data_dir: (
+            pl.DataFrame({"season": seasons}), _wp_frame()))
+        monkeypatch.setattr(val_mod, "validate_ep", ep)
+        result = run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj")
+        assert result["ep"]["pooled_pass"] is True
+        assert all(r["gate_pass"] for r in result["ep"]["by_season"].values())
+        assert result["ep"]["era"][2005]["gate_pass"] is False
+        assert result["ep"]["gate_pass"] is False and result["overall_pass"] is False
+        per_season = {s[0]: kw for s, kw in seen if "min_plays" in kw}
+        assert sorted(per_season) == sorted(EP_GATE_SEASONS + EP_ERA_SEASONS)
+        assert {kw["min_plays"] for kw in per_season.values()} == {val_mod.EP_MIN_SEASON_PLAYS}
+        for s, kw in per_season.items():  # held-out seasons get the tight ceilings, era seasons their own
+            held = s in EP_GATE_SEASONS
+            assert kw["mae_threshold"] == (val_mod.EP_MAE_THRESHOLD if held else val_mod.EP_ERA_MAE_THRESHOLD), s
+            assert kw["bias_threshold"] == (val_mod.EP_BIAS_THRESHOLD if held else val_mod.EP_ERA_BIAS_THRESHOLD), s
+
+    def test_the_era_seasons_cannot_be_switched_off(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        with pytest.raises(ValueError, match="era seasons"):
+            run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj", era_seasons=[])
+
+    def test_a_subset_of_the_default_seasons_is_refused(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        with pytest.raises(ValueError, match=r"missing \[2022, 2025\]"):
+            run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj",
+                            sample_seasons=[2023, 2024])
+        with pytest.raises(ValueError, match=r"missing \[2019\]"):
+            run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj",
+                            era_seasons=[1999, 2005, 2012, 2016])
+
+    def test_a_season_the_booster_trained_on_is_refused(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        with pytest.raises(ValueError, match=r"\[2019\] are inside ep.ubj's training seasons 1999-2019"):
+            run_parity_gate(
+                ep_model_path=tmp_path / "ep.ubj",
+                wp_model_path=tmp_path / "wp.ubj",
+                sample_seasons=[2019, 2022],
+            )
 
     def test_result_has_ep_and_wp_keys(self, tmp_path, monkeypatch):
         self._setup(monkeypatch, tmp_path=tmp_path)
         result = run_parity_gate(
             ep_model_path=tmp_path / "ep.ubj",
             wp_model_path=tmp_path / "wp.ubj",
-            sample_seasons=[2023],
         )
         assert "ep" in result and "wp" in result
+
+
+class TestStampEpCard:
+    def test_the_verdict_lands_in_the_card_beside_its_sha(self, tmp_path):
+        import json
+
+        _write_booster_and_card(tmp_path / "ep.ubj", roof_mapping="nflfastr")
+        row = {"n_plays": 40_000, "correlation": 0.99, "mae": 0.05, "bias": -0.01, "gate_pass": True}
+        res = {**row, "by_season": {2022: row}, "era": {1999: {**row, "gate_pass": False}}, "gate_pass": False,
+               "r_min": 0.98}
+        val_mod.stamp_ep_card(tmp_path / "ep.ubj", res)
+        card = json.loads((tmp_path / "ep.json").read_text(encoding="utf-8"))
+        assert card["gate"]["verdict"] == "FAIL" and card["gate"]["era_seasons"]["1999"]["pass"] is False
+        assert card["gate"]["seasons"]["2022"] == {"plays": 40000, "r": 0.99, "mae": 0.05, "bias": -0.01, "pass": True}
+        assert card["booster_sha256"] and card["roof_mapping"] == "nflfastr"
+        assert card["gate"]["ceilings"] == val_mod.ep_gate_ceilings()
 
 
 class TestEpRoofMapping:
@@ -301,3 +407,39 @@ class TestEpRoofMapping:
             check_ep_roof_mapping(ubj)  # a card that predates the mapping
         (tmp_path / "ep_model.json").write_text('{"roof_mapping": "nflfastr"}', encoding="utf-8")
         check_ep_roof_mapping(ubj)
+
+
+class TestEpHoldout:
+    def test_gate_seasons_are_outside_the_training_window(self):
+        lo, hi = EP_TRAINING_SEASONS
+        assert (lo, hi) == (1999, 2019)  # nflfastR-data models/model_data.R cal_data window
+        assert not [s for s in EP_GATE_SEASONS if lo <= s <= hi]
+
+    def test_a_card_without_a_training_range_is_refused(self, tmp_path):
+        from model_training.play_level.validate import check_ep_holdout
+
+        ubj = tmp_path / "ep_model.ubj"
+        with pytest.raises(ValueError, match="no training_seasons range"):
+            check_ep_holdout(ubj, [2022])  # no card at all
+        (tmp_path / "ep_model.json").write_text('{"roof_mapping": "nflfastr"}', encoding="utf-8")
+        with pytest.raises(ValueError, match="no training_seasons range"):
+            check_ep_holdout(ubj, [2022])
+        (tmp_path / "ep_model.json").write_text('{"training_seasons": [1999, 2025]}', encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[2022\] are inside"):
+            check_ep_holdout(ubj, [2022])  # the 2026-10-27 booster's window: every gate season is in-sample
+        with pytest.raises(ValueError, match="at least one season"):
+            check_ep_holdout(ubj, [])
+        _write_booster_and_card(ubj, training_seasons=[1999, 2019])
+        check_ep_holdout(ubj, EP_GATE_SEASONS)
+
+    def test_a_card_that_is_not_the_boosters_is_refused(self, tmp_path):
+        from model_training.play_level.validate import check_ep_holdout
+
+        ubj = tmp_path / "ep_model.ubj"
+        _write_booster_and_card(ubj, training_seasons=[1999, 2019])
+        ubj.write_bytes(b"a retrained booster")  # the card left behind still names the old one
+        with pytest.raises(ValueError, match="cannot vouch"):
+            check_ep_holdout(ubj, EP_GATE_SEASONS)
+        (tmp_path / "ep_model.json").write_text('{"training_seasons": [1999, 2019]}', encoding="utf-8")
+        with pytest.raises(ValueError, match="cannot vouch"):
+            check_ep_holdout(ubj, EP_GATE_SEASONS)  # a card with no booster_sha256

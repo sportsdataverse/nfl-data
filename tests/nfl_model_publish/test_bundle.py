@@ -46,8 +46,12 @@ def _tag(staged, *, stale=()):
 
 
 @pytest.fixture()
-def full_sources(tmp_path):
-    """Every bundle model present, as real boosters: sdv-py's where it ships one, else its two_pt booster."""
+def full_sources(tmp_path, monkeypatch):
+    """Every bundle model present, as real boosters: sdv-py's where it ships one, else its two_pt booster.
+
+    Their cards carry no gate stamp, so the EP gate check is off here; the check_gated tests cover it.
+    """
+    monkeypatch.setattr(bundle, "_gated", dict)
     play, decision = tmp_path / "models", tmp_path / "out"
     for suite, d in (("play_level", play), ("decision_models", decision)):
         d.mkdir()
@@ -55,6 +59,48 @@ def full_sources(tmp_path):
             src = SDV_MODELS / name
             shutil.copyfile(src if src.is_file() else SDV_MODELS / "two_pt_model.ubj", d / name)
     return play, decision, tmp_path / "stage"
+
+
+def _stamped(spec, **gate):
+    """A card whose gate stamp is a pass of today's gate on ``spec``'s window, with ``gate`` overriding it."""
+    from model_training.play_level.validate import EP_ORACLE_PIN_SHA256, ep_gate_ceilings
+
+    stamp = {"verdict": "PASS", "seasons": {str(s): {} for s in spec["gate_seasons"]},
+             "oracle_pin_sha256": EP_ORACLE_PIN_SHA256, "ceilings": ep_gate_ceilings()}
+    return {"training_seasons": spec["training_seasons"], "gate": stamp | gate}
+
+
+def test_check_gated_wants_a_pass_of_todays_gate():
+    spec = bundle._gated()["ep_model.ubj"]
+    bundle.check_gated("ep_model.ubj", _stamped(spec), spec)
+    for card in (
+        None, {}, _stamped(spec, verdict="FAIL"), _stamped(spec, seasons={"2023": {}}),
+        _stamped(spec, oracle_pin_sha256="another"), _stamped(spec, ceilings={}),
+        {**_stamped(spec), "training_seasons": [2018, 2019]},
+    ):
+        with pytest.raises(ValueError, match="no passing gate stamp"):
+            bundle.check_gated("ep_model.ubj", card, spec)
+
+
+def test_ep_ships_only_with_a_passing_gate_stamp(tmp_path):
+    assert set(bundle._gated()) == {"ep_model.ubj"}
+    spec = bundle._gated()["ep_model.ubj"]
+    play, decision = tmp_path / "models", tmp_path / "out"
+    play.mkdir()
+    decision.mkdir()
+    ep = play / "ep_model.ubj"
+    shutil.copyfile(SDV_MODELS / "wp_naive.ubj", ep)  # any booster: its card's stamp decides, not its sha
+    prior = {"assets": {n: {"sha256": "p", "bytes": 1} for ns in bundle.bundle_models().values() for n in ns}}
+    card = {"model_type": "ep_model", "booster_sha256": sha256(ep)[7:]}
+    with pytest.raises(ValueError, match="no passing gate stamp"):  # no trainer card
+        bundle.stage_bundle(play, decision, tmp_path / "s1", prior=prior)
+    for stamp in ({}, _stamped(spec, verdict="FAIL")):
+        (play / "ep_model.json").write_text(json.dumps(card | stamp), encoding="utf-8")
+        with pytest.raises(ValueError, match="no passing gate stamp"):
+            bundle.stage_bundle(play, decision, tmp_path / "s2", prior=prior)
+    (play / "ep_model.json").write_text(json.dumps(card | _stamped(spec)), encoding="utf-8")
+    staged, _ = bundle.stage_bundle(play, decision, tmp_path / "s3", prior=prior)
+    assert "ep_model.ubj" in {f.name for f in staged}
 
 
 def test_every_manifest_model_is_in_the_bundle():

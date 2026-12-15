@@ -38,7 +38,7 @@ on:
         required: false
         default: ''
       dry_run:
-        description: 'Smoke test: play-level stages on 2023-2024 only, decision stages at nrounds 20; never publishes'
+        description: 'Smoke test: play-level stages on 2023-2024 only (EP on 2018-2019, its gate for information), decision stages at nrounds 20; never publishes'
         required: false
         type: boolean
         default: false
@@ -167,6 +167,12 @@ jobs:
               if [ -n "${NROUNDS}" ]; then EXTRA="--nrounds ${NROUNDS}"; fi
               if [ "${DRY_RUN}" = "true" ]; then EXTRA="--nrounds 20 --force --allow-skip"; fi
               ;;
+            nfl_model_01_*)
+              # EP trains on 1999-2019 only and gates itself on the full window; a dry run's two seasons are
+              # inside it but are not the full window, so that booster is neither gated nor shippable
+              EXTRA="--download"
+              if [ "${DRY_RUN}" = "true" ]; then EXTRA="--download --force --seasons 2018 2019"; fi
+              ;;
             *)
               # play-level stages read local nflverse parquet: a fresh runner has none
               EXTRA="--download"
@@ -178,7 +184,8 @@ jobs:
       # Retained even when publishing is off, so a retrain can be inspected and
       # compared against the released models before anyone overwrites them.
       - name: Upload stage artifact
-        if: steps.sel.outputs.selected == 'true'
+        # always: a stage whose gate FAILs keeps its booster and stamped card for inspection
+        if: always() && steps.sel.outputs.selected == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: nfl-model-${{ matrix.stage }}

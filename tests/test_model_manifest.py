@@ -117,3 +117,59 @@ def test_data_stage_modules_import_and_expose_main():
     for p in sorted(DATA_STAGES_DIR.glob("nfl_data_[0-9][0-9]_*.py")):
         mod = import_module(p.stem)
         assert callable(getattr(mod, "main", None)), f"{p.stem} has no main()"
+
+
+def test_ep_training_and_gate_seasons_match_the_code_and_are_disjoint():
+    from model_training.play_level.constants import EP_GATE_SEASONS, EP_TRAINING_SEASONS
+
+    ep = _suites()["play_level"]["models"]["ep"]
+    assert tuple(ep["training_seasons"]) == EP_TRAINING_SEASONS
+    assert ep["gate_seasons"] == EP_GATE_SEASONS
+    lo, hi = EP_TRAINING_SEASONS
+    assert not [s for s in ep["gate_seasons"] if lo <= s <= hi], "EP gate seasons must be held out of training"
+    assert (ROOT / ep["gate_record"]).is_file(), f"missing {ep['gate_record']}"
+
+
+def test_ep_gate_record_matches_the_code_and_passes_its_ceilings():
+    """The committed record is ep_refit's output for today's seasons and ceilings; rerun it when either moves."""
+    import json
+
+    from model_training.play_level.constants import (
+        EP_ERA_SEASONS,
+        EP_GATE_SEASONS,
+        EP_TRAINING_SEASONS,
+    )
+    from model_training.play_level.validate import (
+        EP_BIAS_THRESHOLD,
+        EP_ERA_BIAS_THRESHOLD,
+        EP_ERA_MAE_THRESHOLD,
+        EP_MAE_THRESHOLD,
+        EP_MIN_PLAYS,
+        EP_MIN_SEASON_PLAYS,
+    )
+
+    rec = json.loads((ROOT / _suites()["play_level"]["models"]["ep"]["gate_record"]).read_text(encoding="utf-8"))
+    assert rec["candidate"]["card"]["training_seasons"] == list(EP_TRAINING_SEASONS)
+    assert [int(s) for s in rec["gate"]["seasons"]] == EP_GATE_SEASONS
+    assert [int(s) for s in rec["gate"]["era_seasons"]] == EP_ERA_SEASONS
+    assert rec["gate"]["pooled"]["plays"] >= EP_MIN_PLAYS
+    for row in [*rec["gate"]["seasons"].values(), rec["gate"]["pooled"]]:
+        assert row["r"] >= 0.98 and row["mae"] <= EP_MAE_THRESHOLD and abs(row["bias"]) <= EP_BIAS_THRESHOLD, row
+    for row in rec["gate"]["era_seasons"].values():
+        assert row["r"] >= 0.98 and row["mae"] <= EP_ERA_MAE_THRESHOLD and abs(row["bias"]) <= EP_ERA_BIAS_THRESHOLD, row
+    for row in [*rec["gate"]["seasons"].values(), *rec["gate"]["era_seasons"].values()]:
+        assert row["plays"] >= EP_MIN_SEASON_PLAYS, row
+    assert not rec["code_commit"].endswith("-dirty")
+    assert rec["gate"]["verdict"] == "PASS"
+    assert rec["candidate"]["card"]["gate"]["verdict"] == "PASS"  # the stamp the bundle requires
+
+
+def test_the_ep_dry_run_trains_inside_the_ep_window():
+    """The pipeline's stage-01 dry run must train inside EP_TRAINING_SEASONS, or stage 01 raises."""
+    from model_training.play_level.constants import EP_TRAINING_SEASONS
+
+    wf = (ROOT / ".github" / "workflows" / "nfl_model_pipeline.yml").read_text(encoding="utf-8")
+    block = wf[wf.index("nfl_model_01_*)"):]
+    block = block[: block.index(";;")]
+    lo, hi = (int(s) for s in re.search(r"--seasons (\d{4}) (\d{4})", block).groups())
+    assert EP_TRAINING_SEASONS[0] <= lo <= hi <= EP_TRAINING_SEASONS[1]

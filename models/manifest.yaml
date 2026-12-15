@@ -22,7 +22,7 @@ driver: scripts/nfl_models.sh
 suites:
   play_level:
     module: model_training.play_level
-    gate: "python -m model_training.play_level validate --ep-model ... --wp-model ... (EP vs the pinned pre-#618 ep: r >= 0.98, MAE <= 0.10, |bias| <= 0.03, >= 50,000 plays; WP Brier <= 0.20)"
+    gate: "python -m model_training.play_level validate --ep-model ... --wp-model ... (EP vs the pinned pre-#618 ep on the held-out ep.gate_seasons 2022-2025, each season alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.06, |bias| <= 0.02; the era seasons 1999/2005/2012/2016/2019 inside the training window, each alone: r >= 0.98, MAE <= 0.08, |bias| <= 0.03; a gate season inside the training seasons of a card whose booster_sha256 is the booster's is refused; stage 01 runs this EP gate when it trains the full window and stamps its card; the bundle ships EP only with a PASS stamp; WP Brier <= 0.20, in-sample)"
     publish: "python -m nfl_model_publish bundle --models models --decision-out out --publish"
     models:
       ep:
@@ -30,6 +30,11 @@ suites:
         artifact: ep_model.ubj
         release_tag: nfl_model_artifacts
         features: features/ep_v1.yaml
+        # nflfastR's cal_data window (constants.EP_TRAINING_SEASONS) and the held-out seasons the parity gate scores
+        # (constants.EP_GATE_SEASONS); tests/test_model_manifest.py keeps both in lockstep with the code.
+        training_seasons: [1999, 2019]
+        gate_seasons: [2022, 2023, 2024, 2025]
+        gate_record: models/ep/ep_refit_r1.gate.json  # written by python -m model_training.play_level.ep_refit
       wp_spread:
         stage: python/nfl_model_02_wp_spread.py
         artifact: wp_spread.ubj

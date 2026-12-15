@@ -1,0 +1,384 @@
+{
+  "status": "complete",
+  "decision": "owner 2026-12-15 01:50 ET: 'Refit EP' (instead of pinning the gate to pooled seasons)",
+  "code_commit": "bc794d26e324c82b616b83c31bec75aa6c591fdf",
+  "rule": "EP vs the pinned pre-#618 nflfastR ep on held-out seasons [2022, 2023, 2024, 2025], each season alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.06, |bias| <= 0.02 (the worst held-out season rounded up to the next 0.01; they were 0.10 / 0.03); the era seasons [1999, 2005, 2012, 2016, 2019] inside the training window, each alone: r >= 0.98, MAE <= 0.08, |bias| <= 0.03 (the worst era season rounded up the same way); gate seasons disjoint from the training_seasons of a card whose booster_sha256 is the booster's (validate.run_ep_gate); the verdict is stamped into the card, which the bundle requires",
+  "candidate": {
+    "booster_sha256": "93d409a1221989363538e1908dfc4a87d25ae857d7c5a9d6cc06ab7b900854a9",
+    "card": {
+      "model_type": "ep",
+      "xgboost_version": "3.2.0",
+      "objective": "multi:softprob",
+      "features": [
+        "half_seconds_remaining",
+        "yardline_100",
+        "home",
+        "retractable",
+        "dome",
+        "outdoors",
+        "ydstogo",
+        "era0",
+        "era1",
+        "era2",
+        "era3",
+        "era4",
+        "down1",
+        "down2",
+        "down3",
+        "down4",
+        "posteam_timeouts_remaining",
+        "defteam_timeouts_remaining"
+      ],
+      "n_features": 18,
+      "label": "next_score_class",
+      "training_seasons": [
+        1999,
+        2019
+      ],
+      "n_training_rows": 790244,
+      "hyperparameters": {
+        "objective": "multi:softprob",
+        "num_class": 7,
+        "eval_metric": "mlogloss",
+        "eta": 0.025,
+        "gamma": 1.0,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "max_depth": 5,
+        "min_child_weight": 1,
+        "nrounds": 525,
+        "seed": 2013
+      },
+      "source": "nflverse",
+      "trained_date": "2026-12-15",
+      "booster_sha256": "93d409a1221989363538e1908dfc4a87d25ae857d7c5a9d6cc06ab7b900854a9",
+      "roof_mapping": "nflfastr",
+      "gate_seasons": [
+        2022,
+        2023,
+        2024,
+        2025
+      ],
+      "gate": {
+        "verdict": "PASS",
+        "ceilings": {
+          "r_min": 0.98,
+          "mae": 0.06,
+          "bias": 0.02,
+          "era_mae": 0.08,
+          "era_bias": 0.03,
+          "min_plays": 50000,
+          "min_season_plays": 35000
+        },
+        "pooled": {
+          "plays": 165790,
+          "r": 0.9987,
+          "mae": 0.0506,
+          "bias": -0.0134,
+          "pass": true
+        },
+        "seasons": {
+          "2022": {
+            "plays": 41604,
+            "r": 0.9987,
+            "mae": 0.0499,
+            "bias": -0.0129,
+            "pass": true
+          },
+          "2023": {
+            "plays": 41925,
+            "r": 0.9987,
+            "mae": 0.0494,
+            "bias": -0.0132,
+            "pass": true
+          },
+          "2024": {
+            "plays": 41483,
+            "r": 0.9986,
+            "mae": 0.0517,
+            "bias": -0.0138,
+            "pass": true
+          },
+          "2025": {
+            "plays": 40778,
+            "r": 0.9986,
+            "mae": 0.0513,
+            "bias": -0.0137,
+            "pass": true
+          }
+        },
+        "era_seasons": {
+          "1999": {
+            "plays": 39099,
+            "r": 0.9931,
+            "mae": 0.0711,
+            "bias": -0.0201,
+            "pass": true
+          },
+          "2005": {
+            "plays": 39780,
+            "r": 0.9987,
+            "mae": 0.0541,
+            "bias": -0.0155,
+            "pass": true
+          },
+          "2012": {
+            "plays": 40426,
+            "r": 0.9988,
+            "mae": 0.0473,
+            "bias": -0.011,
+            "pass": true
+          },
+          "2016": {
+            "plays": 40241,
+            "r": 0.9988,
+            "mae": 0.0481,
+            "bias": -0.0068,
+            "pass": true
+          },
+          "2019": {
+            "plays": 39832,
+            "r": 0.9988,
+            "mae": 0.0493,
+            "bias": -0.0125,
+            "pass": true
+          }
+        },
+        "oracle_pin_sha256": "ad6ba793242f9893ec9fd81496f2b3a728dea5d4e654b37722593851db3eb9dc"
+      }
+    },
+    "trained_by": "model_training.play_level.ep_refit: run_ep_pipeline(range(1999, 2026)) keeps 1999-2019"
+  },
+  "inputs_sha256": {
+    "ep_oracle_pin": "ad6ba793242f9893ec9fd81496f2b3a728dea5d4e654b37722593851db3eb9dc",
+    "wp_spread": "6a47b082bf6d06a2024217f48e5bc33eb49979dc30ece1e5616942c089fe9a24",
+    "pbp_1999": "6263ca0dcafed4110f1da80be5126eedc2fba948b3de111dc2e8dd94165ce595",
+    "pbp_2000": "29a0904f123de7fe9c10ff07e7605bb29d753ff87f2026659605e60b2c0aa243",
+    "pbp_2001": "2f094fe50b8d8b2e2745dc4cb3ebfeedd4c602e8995e9277a26d282a501ffd85",
+    "pbp_2002": "9f6905785cd1ffb50227d88a8a79ea8875e208f086ff51d2dbd91f066a037461",
+    "pbp_2003": "c405b4f2d5fbeb4c99879447cc92f0e716432e682683a021089da4abec65a0d4",
+    "pbp_2004": "e0b33431075837f58cdd4b906f5a68e64dda67d70d41b5d1648a52f242710af4",
+    "pbp_2005": "f8292af789c9cbcd4ba80029866f37640316aaee8d5f8c9199dbc134aa19b6f5",
+    "pbp_2006": "64e97269f5ce3afe2353a812c8a78be87932eeb4d1e962ef18e616f410a3b086",
+    "pbp_2007": "df6b3414d5b67bf5a86b32d259794f4972204daee0a7818fda7fe2d84a5d288d",
+    "pbp_2008": "f438d7121a3f95260a73fbcccc202fc1dd780992c4c3753224946a5cf75dab09",
+    "pbp_2009": "e5da271b9cf40d46aa683aa8dce39c539b4184eadd31cca9d906bc62e0f955b6",
+    "pbp_2010": "dc0e08d57eb24a9ff1338152744f6ca456bf98b762ee929a94de4d89e89807f4",
+    "pbp_2011": "b639c14b9da217bf95d900302da9c17cc22959e03f89d28b221b9784c80b8d20",
+    "pbp_2012": "6f0d93d05188c3614ad39ce454a9b269d9509c0aa8ba931c7b4ba5f1a4390ebe",
+    "pbp_2013": "a78ae07485a55b63c8c01a18a89de7b36629ba4138f76c96caade9c241efe2a8",
+    "pbp_2014": "db5f70b59bc6e3cd358b4ff3691738c4fab2f3023a2b792ee8f817f9a326c4a3",
+    "pbp_2015": "c7861f6051aaa8dc41b4012c305172d5535c2910b5141ac17bd7e3b87051bf1b",
+    "pbp_2016": "b463991a756f6c36edefc91fd458e373f27e99dda0aed4560f73c53e5b681e79",
+    "pbp_2017": "7369228d478a06ed9234f065308242187889fcc695cde557c70c09e4ca3a866f",
+    "pbp_2018": "c9477ef3065e906f5de0e8489f82f4673fd317c8cf84ab3064388027c78f95be",
+    "pbp_2019": "21e17daf6f4fa4654bebfc3bf97e0077731ab8ecc43f9b3125d879be3d4e37ff",
+    "pbp_2020": "699c3ad78d1d84389f9b4bcc661ad9552ce354afce0a0ac9c99600cd8d274c8c",
+    "pbp_2021": "aa8dec05bb188140f08ad56345395a1708e9012c102f90988c76e149e9b9d074",
+    "pbp_2022": "ea18c6b92fb2390327a0dcaef628d7b1a726b9b9399c668839244716e302048b",
+    "pbp_2023": "dd42da597b12a47b00c4ced90888e7b7b16152f0019c8f5a059e9902a571f8a1",
+    "pbp_2024": "418ceb1b794c61d6f9d23aecc76bb6c8cc2f3a63941a8b5aed0c5ee928591844",
+    "pbp_2025": "1b72717cbad9219dd91e80bd339f18612a0f69d519dfb7e8f2366359d1206b6b"
+  },
+  "pbp_source": "nflverse pbp downloaded 2026-06-17 (2025: 2026-06-24) through sportsdataverse.nfl.load_nfl_pbp, pre-#618; the files the oracle pin was built from (models/oracles/README.md)",
+  "gate": {
+    "seasons": {
+      "2022": {
+        "plays": 41604,
+        "r": 0.9987,
+        "mae": 0.0499,
+        "bias": -0.0129,
+        "pass": true
+      },
+      "2023": {
+        "plays": 41925,
+        "r": 0.9987,
+        "mae": 0.0494,
+        "bias": -0.0132,
+        "pass": true
+      },
+      "2024": {
+        "plays": 41483,
+        "r": 0.9986,
+        "mae": 0.0517,
+        "bias": -0.0138,
+        "pass": true
+      },
+      "2025": {
+        "plays": 40778,
+        "r": 0.9986,
+        "mae": 0.0513,
+        "bias": -0.0137,
+        "pass": true
+      }
+    },
+    "pooled": {
+      "plays": 165790,
+      "r": 0.9987,
+      "mae": 0.0506,
+      "bias": -0.0134,
+      "pass": true
+    },
+    "era_seasons": {
+      "1999": {
+        "plays": 39099,
+        "r": 0.9931,
+        "mae": 0.0711,
+        "bias": -0.0201,
+        "pass": true
+      },
+      "2005": {
+        "plays": 39780,
+        "r": 0.9987,
+        "mae": 0.0541,
+        "bias": -0.0155,
+        "pass": true
+      },
+      "2012": {
+        "plays": 40426,
+        "r": 0.9988,
+        "mae": 0.0473,
+        "bias": -0.011,
+        "pass": true
+      },
+      "2016": {
+        "plays": 40241,
+        "r": 0.9988,
+        "mae": 0.0481,
+        "bias": -0.0068,
+        "pass": true
+      },
+      "2019": {
+        "plays": 39832,
+        "r": 0.9988,
+        "mae": 0.0493,
+        "bias": -0.0125,
+        "pass": true
+      }
+    },
+    "verdict": "PASS",
+    "features_from": "--data-dir, here the pre-#618 download, so the live-ep drift the gate reports is 0 rows by construction; `validate` on a later download scores features nflverse has since revised and need not reproduce these numbers exactly",
+    "wp_brier": 0.1445,
+    "wp_note": "in-sample: the WP boosters train on 1999-2025"
+  },
+  "diagnosis": {
+    "cause": "nflfastR's pre-#618 EP trained on cal_data REG 1999-2019 (nflfastR-data models/model_data.R), so its era4 (2018+) saw 2018-2019 only; the 2026-10-27 booster trained era4 on 2018-2025; adding 2020-2021 to the window reproduces the whole-bucket shift (holdout_window_comparison), though the record does not show why those two seasons cause it",
+    "reference_booster_sha256": "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521",
+    "reference_on_gate_frame": {
+      "2022": {
+        "plays": 41604,
+        "r": 0.9969,
+        "mae": 0.1041,
+        "bias": 0.05,
+        "pass": false
+      },
+      "2023": {
+        "plays": 41925,
+        "r": 0.997,
+        "mae": 0.1016,
+        "bias": 0.048,
+        "pass": false
+      },
+      "2024": {
+        "plays": 41483,
+        "r": 0.9967,
+        "mae": 0.1043,
+        "bias": 0.0512,
+        "pass": false
+      },
+      "2025": {
+        "plays": 40778,
+        "r": 0.9967,
+        "mae": 0.1046,
+        "bias": 0.0512,
+        "pass": false
+      },
+      "pooled": {
+        "plays": 165790,
+        "r": 0.9968,
+        "mae": 0.1037,
+        "bias": 0.0501,
+        "pass": false
+      }
+    },
+    "reference_minus_pre618_ep_by_season": {
+      "1999": -0.0118,
+      "2000": -0.0106,
+      "2001": -0.0112,
+      "2002": -0.0102,
+      "2003": -0.0112,
+      "2004": -0.0111,
+      "2005": -0.0108,
+      "2006": -0.0061,
+      "2007": -0.0051,
+      "2008": -0.0066,
+      "2009": -0.0063,
+      "2010": -0.0057,
+      "2011": -0.0069,
+      "2012": -0.0075,
+      "2013": -0.0057,
+      "2014": -0.0145,
+      "2015": -0.0148,
+      "2016": -0.0139,
+      "2017": -0.0135,
+      "2018": 0.049,
+      "2019": 0.0493,
+      "2020": 0.0444,
+      "2021": 0.0458,
+      "2022": 0.0468,
+      "2023": 0.0449,
+      "2024": 0.0478,
+      "2025": 0.0473
+    },
+    "mean_next_score_points_per_play": {
+      "1999": 1.3942,
+      "2000": 1.5055,
+      "2001": 1.4601,
+      "2002": 1.5744,
+      "2003": 1.5241,
+      "2004": 1.5882,
+      "2005": 1.5838,
+      "2006": 1.5404,
+      "2007": 1.6756,
+      "2008": 1.7575,
+      "2009": 1.6081,
+      "2010": 1.683,
+      "2011": 1.5867,
+      "2012": 1.7585,
+      "2013": 1.7095,
+      "2014": 1.7261,
+      "2015": 1.7766,
+      "2016": 1.905,
+      "2017": 1.7714,
+      "2018": 1.9154,
+      "2019": 1.869,
+      "2020": 2.1706,
+      "2021": 2.0361,
+      "2022": 2.0127,
+      "2023": 1.9275,
+      "2024": 2.0754,
+      "2025": 2.1181
+    },
+    "holdout_window_comparison": [
+      {
+        "training_seasons": [
+          1999,
+          2019
+        ],
+        "logloss": 1.2909,
+        "bias_vs_realized_points": -0.0115,
+        "bias_vs_pre618_ep": -0.0158
+      },
+      {
+        "training_seasons": [
+          1999,
+          2021
+        ],
+        "logloss": 1.2917,
+        "bias_vs_realized_points": 0.0522,
+        "bias_vs_pre618_ep": 0.0479
+      }
+    ],
+    "note": "reference_on_gate_frame scores the reference booster on the gate's frame, like gate.seasons; the by-season shift and the window comparison use the EP training domain (REG snaps with a down; holdout [2022, 2023, 2024, 2025] is 156,498 plays there); the log-loss difference is not significance-tested"
+  }
+}

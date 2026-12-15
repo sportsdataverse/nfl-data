@@ -295,7 +295,9 @@ def build_training_frame(df: pl.DataFrame) -> pl.DataFrame:
     return make_model_mutations(out.sort("_row")).drop(c for c in out.columns if c.startswith("_"))
 
 
-def build_ep_training_set(df: pl.DataFrame, *, era: str = "nflfastr5") -> pl.DataFrame:
+def build_ep_training_set(
+    df: pl.DataFrame, *, era: str = "nflfastr5", extra_cols: tuple[str, ...] = ()
+) -> pl.DataFrame:
     """Full EP training set pipeline from raw nflverse PBP.
 
     1. Compute ``Next_Score_Half`` label (+ ``next_score_drive``).
@@ -307,9 +309,10 @@ def build_ep_training_set(df: pl.DataFrame, *, era: str = "nflfastr5") -> pl.Dat
     Args:
         df: Raw nflverse PBP frame (multiple seasons).
         era: Era bucketing (:data:`features.ERA_VARIANTS`); a variant adds ``era5``.
+        extra_cols: Input columns to carry through (e.g. ``season``, ``ep`` for an evaluation frame).
 
     Returns:
-        Training-ready DataFrame with EP_FEATURES columns + ``next_score_class`` + ``weight``.
+        Training-ready DataFrame with EP_FEATURES columns + ``next_score_class`` + ``weight`` + ``extra_cols``.
     """
     df = compute_next_score_half(df)
     # nflfastR-data models/model_data.R: label every regular-season play, then train only on snaps with a down
@@ -330,7 +333,7 @@ def build_ep_training_set(df: pl.DataFrame, *, era: str = "nflfastr5") -> pl.Dat
         & pl.col("posteam_timeouts_remaining").is_not_null()
         & pl.col("defteam_timeouts_remaining").is_not_null()
     )
-    return df.select([*era_features(EP_FEATURES, era), "next_score_class", "weight"])
+    return df.select([*era_features(EP_FEATURES, era), "next_score_class", "weight", *extra_cols])
 
 
 def build_wp_training_set(

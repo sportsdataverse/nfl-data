@@ -58,6 +58,25 @@ EP_CLASS_ORDER: list[str] = [
 #: the parity gate and sdv-py's applier score EP with the same one.
 EP_ROOF_MAPPING = "nflfastr"
 
+#: Inclusive season range the EP booster trains on: nflfastR's ``cal_data`` window (nflfastR-data
+#: ``models/model_data.R``: REG 1999-2019), so ``era4`` (2018+) is fit on 2018-2019 as in the oracle. Training
+#: through 2025 put every season from 2018 on +0.044 to +0.049 above the download's pre-#618 ep (the pin's source),
+#: one shift for the whole era4 bucket. Adding 2020-2021 alone reproduces it: a 1999-2021 refit sat +0.048 above the
+#: pin on held-out 2022-2025, with a holdout log loss of 1.2917 against 1.2909 for 1999-2019 (2026-12-15, not
+#: significance-tested). Why those two seasons do it is not established. 2020-2021 are neither trained on nor gated:
+#: the pinned oracle (``models/oracles/nflverse_ep_pre618.parquet``), exported once, has no rows for them; extending
+#: it to them is a separate decision.
+EP_TRAINING_SEASONS: tuple[int, int] = (1999, 2019)
+
+#: Held-out seasons the EP parity gate scores, each alone and pooled (``validate.run_parity_gate``); disjoint from
+#: :data:`EP_TRAINING_SEASONS` and all in the pinned pre-#618 oracle. ``models/manifest.yaml`` names the same list.
+EP_GATE_SEASONS: list[int] = [2022, 2023, 2024, 2025]
+
+#: One pinned season per era inside :data:`EP_TRAINING_SEASONS` (era0 1999, era1 2005, era2 2012, era3 2016, era4
+#: 2019). Every held-out season is era4, so the gate also holds these to their own ceilings
+#: (``validate.EP_ERA_MAE_THRESHOLD``): parity with nflfastR's fit on the seasons both trained on, not a holdout.
+EP_ERA_SEASONS: list[int] = [1999, 2005, 2012, 2016, 2019]
+
 EP_HYPERPARAMS: dict = {
     "objective": "multi:softprob",
     "num_class": EP_NUM_CLASSES,

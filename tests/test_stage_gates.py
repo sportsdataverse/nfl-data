@@ -97,6 +97,14 @@ def test_skip_does_not_record_a_fingerprint(stage_env):
     assert not store.exists() or "wp" not in json.loads(store.read_text(encoding="utf-8"))
 
 
+def test_a_failed_gate_does_not_record_a_fingerprint(stage_env):
+    """An unchanged rerun must retrain and fail again, not skip past the FAIL with rc 0."""
+    _ledger, out = stage_env
+    assert _run(out, _trainer(out, {"gate_pass": False})) == 1
+    store = out / _stage.fp.FINGERPRINT_STORE
+    assert not store.exists() or "wp" not in json.loads(store.read_text(encoding="utf-8"))
+
+
 def _trainer(out, result):
     def train():
         (out / "wp_model.ubj").write_bytes(b"x")

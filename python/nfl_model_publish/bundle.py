@@ -15,7 +15,10 @@ so. ``nfl_4th_down_models`` is frozen as it is until sdv-py's loaders read this 
 a model name or a stage name; ``""`` is every stage): each one's artifact must be staged, so a stage
 that wrote nothing fails the publish instead of silently keeping the old MANIFEST entry. A trainer's
 card must record ``booster_sha256`` (every trainer writes it after saving the booster) and it must be
-the booster's: a card without it, or with another booster's, is from another run and is refused.
+the booster's: a card without it, or with another booster's, is from another run and is refused. A
+model whose ``models/manifest.yaml`` entry names ``gate_seasons`` (EP) ships only with a passing ``gate``
+stamp in that card: stage 01 runs the EP gate and stamps it when it trains the full window, as ``ep_refit``
+does; a partial-window (dry) run is unstamped.
 
 Recovery from a publish that died part way. Changed files upload in staging order and MANIFEST.json
 last, so a run that stopped after uploading some models leaves the tag holding them while the
@@ -63,6 +66,42 @@ def bundle_models(manifest: Path = MODEL_MANIFEST) -> dict[str, list[str]]:
     """``{suite: [artifact, ...]}`` from ``models/manifest.yaml`` -- every model the bundle carries."""
     suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
     return {s: [m["artifact"] for m in spec["models"].values()] for s, spec in suites.items()}
+
+
+def _gated(manifest: Path = MODEL_MANIFEST) -> dict[str, dict]:
+    """``{artifact: manifest entry}`` for each model whose entry names ``gate_seasons``: it ships only with a PASS stamp."""
+    suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
+    return {m["artifact"]: m for s in suites.values() for m in s["models"].values() if m.get("gate_seasons")}
+
+
+def check_gated(name: str, card: dict | None, spec: dict) -> None:
+    """Refuse ``name`` unless its trainer card's ``gate`` stamp is a pass of today's gate (``validate.stamp_ep_card``).
+
+    ``spec`` is the model's ``models/manifest.yaml`` entry. :func:`stage_bundle` checks the card's ``booster_sha256``
+    against the booster first, so the stamp is its own. It must PASS, on the card's ``training_seasons`` equal to
+    the manifest's, scoring every ``gate_seasons`` season, against today's oracle pin and ceilings. EP is the only
+    gated model, so the pin and ceilings are the EP gate's.
+
+    Raises:
+        ValueError: no trainer card, no stamp, or a stamp that did not pass or is not today's gate.
+    """
+    from model_training.play_level.validate import EP_ORACLE_PIN_SHA256, ep_gate_ceilings
+
+    card = card or {}
+    gate = card.get("gate") or {}
+    why = [
+        gate.get("verdict") != "PASS" and f"verdict {gate.get('verdict') or 'none'}",
+        card.get("training_seasons") != spec["training_seasons"] and f"trained on {card.get('training_seasons')}",
+        not {str(s) for s in spec["gate_seasons"]} <= set(gate.get("seasons") or {}) and "a gate season not scored",
+        gate.get("oracle_pin_sha256") != EP_ORACLE_PIN_SHA256 and "another oracle pin",
+        gate.get("ceilings") != ep_gate_ceilings() and "other ceilings",
+    ]
+    why = [w for w in why if w]
+    if why:
+        raise ValueError(
+            f"{name} has no passing gate stamp of today's gate in its card ({'; '.join(why)}): train it with its "
+            "stage on the full window (nfl_model_01_ep gates and stamps it) or with model_training.play_level.ep_refit"
+        )
 
 
 def stage_artifacts(selectors, manifest: Path = MODEL_MANIFEST) -> list[str]:
@@ -144,13 +183,15 @@ def stage_bundle(
     Raises:
         FileNotFoundError: a model is neither in this run nor in the published MANIFEST, so the
             bundle would not carry it; or a ``required`` artifact was not found.
-        ValueError: a trainer's card belongs to another booster (features or ``booster_sha256``).
+        ValueError: a trainer's card belongs to another booster (features or ``booster_sha256``), or a
+            gated model's card carries no passing gate stamp (:func:`check_gated`).
     """
     src = {"play_level": Path(models_dir), "decision_models": Path(decision_dir)}
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     prior = prior or {}
     models = bundle_models()
+    gated = _gated()
     names_all = [n for ns in models.values() for n in ns]
     keep = {*names_all, *(f"{Path(n).stem}.card.json" for n in names_all if n.endswith(".ubj"))}
     assets = {k: v for k, v in prior.get("assets", {}).items() if k in keep}
@@ -185,8 +226,12 @@ def stage_bundle(
                             f"{name} is {entry['sha256'][:12]}: a stale card from another run (retrain, "
                             "or delete the card to ship one derived from the booster)"
                         )
+                    if name in gated:
+                        check_gated(name, card_json, gated[name])
                     shutil.copyfile(trainer_card, card)
                 else:
+                    if name in gated:
+                        check_gated(name, None, gated[name])
                     card.write_text(
                         json.dumps(_derived_card(dst, entry), indent=2) + "\n", encoding="utf-8"
                     )

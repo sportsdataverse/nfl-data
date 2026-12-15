@@ -184,15 +184,15 @@ def test_before_2002_there_are_no_divisions_and_seattle_is_in_the_afc(tmp_path: 
 def test_a_played_game_missing_from_model_pbp_raises(monkeypatch) -> None:
     extra = pl.DataFrame({"game_id": ["2024_02_BAL_LV"], "game_type": ["REG"], "home_score": [10]})
     monkeypatch.setattr(stage, "load_schedule", lambda season: pl.concat([SCHED, extra]))
-    with pytest.raises(ValueError, match="1 played game"):
+    with pytest.raises(ValueError, match="missing 1 game"):
         build_season(BOARDS["special_teams_phase"], 2024, PBP_DIR)
+
+
+def test_a_game_the_schedule_does_not_score_is_logged_not_refused(monkeypatch, caplog) -> None:
+    """2022's suspended BUF-CIN has plays but is not on nflverse's schedule."""
     monkeypatch.setattr(stage, "load_schedule", lambda season: SCHED.head(1))
-    with pytest.raises(ValueError, match="not on the schedule"):
-        build_season(BOARDS["special_teams_phase"], 2024, PBP_DIR)
-
-
-def test_an_unscored_scheduled_game_may_be_in_model_pbp(monkeypatch) -> None:
-    """2022's suspended BUF-CIN has plays but no score."""
+    assert build_season(BOARDS["special_teams_phase"], 2024, PBP_DIR) is not None
+    assert "2024_18_CIN_PIT" in caplog.text
     monkeypatch.setattr(
         stage, "load_schedule", lambda season: SCHED.with_columns(home_score=pl.lit(None))
     )

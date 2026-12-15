@@ -29,8 +29,8 @@ nfl-raw's crosswalk; a played game with none raises from 2002, ESPN's first play
 ``opponent_id`` the opponent's ESPN team id.
 
 **Gate.** A season is built only when its ``nfl_model_pbp`` holds every game the nflverse schedule
-scores as played for its season types, and no game the schedule lacks (an unscored scheduled game,
-such as 2022's suspended BUF-CIN, may be there): the one count not taken from the input itself.
+scores as played for its season types (a game the schedule does not score, such as 2022's suspended
+BUF-CIN, is logged): the one count not taken from the input itself.
 It is written only when its frame has one row per key, team ids on every row and one
 row per team it rates: 12 one per team with two or more regular-season games (the opponent fit rates
 no one before that), 13 one per team that ran a regular-season scrimmage play, 14 four per game,
@@ -182,21 +182,29 @@ def profile_board(rows: pl.DataFrame, season: int, espn_game_ids: pl.DataFrame) 
 def check_against_schedule(
     pbp: pl.DataFrame, sched: pl.DataFrame, season_types: tuple[str, ...], season: int
 ) -> None:
-    """Raise unless ``pbp`` holds every game ``sched`` scores as played, and no game ``sched`` lacks.
+    """Raise unless ``pbp`` holds every game ``sched`` scores as played.
 
     The other gate counts come from the same ``pbp`` sdv-py reads, so a truncated asset would pass them.
-    A scheduled game with no score (in progress, or 2022's suspended BUF-CIN) may be in ``pbp``.
+    A game in ``pbp`` that the schedule does not score is logged, not refused: 2022's suspended
+    2022_17_BUF_CIN has plays but is not on nflverse's schedule.
     """
     kind = pl.when(pl.col("game_type") == "REG").then(pl.lit("REG")).otherwise(pl.lit("POST"))
     sched = sched.filter(kind.is_in(list(season_types)))
     played = set(sched.filter(pl.col("home_score").is_not_null())["game_id"].to_list())
     have = set(pbp["game_id"].cast(pl.String).unique().to_list())
     missing = sorted(played - have)
-    extra = sorted(have - set(sched["game_id"].to_list()))
-    if missing or extra:
+    if missing:
         raise ValueError(
-            f"model_pbp_{season} and the nflverse schedule disagree: {len(missing)} played game(s) "
-            f"missing {missing[:5]}, {len(extra)} game(s) not on the schedule {extra[:5]}"
+            f"model_pbp_{season} is missing {len(missing)} game(s) the nflverse schedule scores as "
+            f"played: {missing[:5]}"
+        )
+    unscored = sorted(have - played)
+    if unscored:
+        logging.warning(
+            "model_pbp_%d: %d game(s) the schedule does not score: %s",
+            season,
+            len(unscored),
+            unscored[:5],
         )
 
 

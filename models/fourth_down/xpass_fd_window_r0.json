@@ -1,0 +1,195 @@
+{
+ "device": "cuda",
+ "xgboost": "3.2.0",
+ "holdout": [
+  2022,
+  2023
+ ],
+ "results": {
+  "xpass": {
+   "shipped_oracle": {
+    "correlation": 0.9892580369403953,
+    "gate_pass": false,
+    "n": 66066,
+    "feature_names_ok": true
+   },
+   "full_1999_2025": {
+    "oracle": {
+     "correlation": 0.9904087286151304,
+     "gate_pass": true,
+     "n": 66066,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": 0.0024468942868768233,
+     "brier_diff_lo": 0.0022604128587646074,
+     "brier_diff_hi": 0.0026445383804090334,
+     "cal_err_diff": 0.0006077256077256128,
+     "cal_err_diff_lo": -0.001472767428993935,
+     "cal_err_diff_hi": 0.003190113225921873
+    },
+    "non_inferior": false,
+    "brier": 0.1775572542159586,
+    "brier_shipped": 0.1751103599290818,
+    "train_rows": 825524,
+    "fit_seconds": 12.9
+   },
+   "nflverse_2006_2025": {
+    "oracle": {
+     "correlation": 0.9904622881051348,
+     "gate_pass": true,
+     "n": 66066,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": 0.0024528948767581047,
+     "brier_diff_lo": 0.002249284178174106,
+     "brier_diff_hi": 0.002655853067982153,
+     "cal_err_diff": 0.0010898192716374544,
+     "cal_err_diff_lo": -0.0015021117661840032,
+     "cal_err_diff_hi": 0.0035192708612601215
+    },
+    "non_inferior": false,
+    "brier": 0.1775632548058399,
+    "brier_shipped": 0.1751103599290818,
+    "train_rows": 597360,
+    "fit_seconds": 14.2
+   },
+   "2006_2021": {
+    "oracle": {
+     "correlation": 0.9934449078927932,
+     "gate_pass": true,
+     "n": 66066,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": 0.002955434486728509,
+     "brier_diff_lo": 0.0027114614714921605,
+     "brier_diff_hi": 0.0032100238496941755,
+     "cal_err_diff": 0.003834801562074299,
+     "cal_err_diff_lo": -0.00011459354293133753,
+     "cal_err_diff_hi": 0.005275149904003186
+    },
+    "non_inferior": false,
+    "brier": 0.1780657944158103,
+    "brier_shipped": 0.1751103599290818,
+    "train_rows": 532325,
+    "fit_seconds": 14.3
+   },
+   "2010_2025": {
+    "oracle": {
+     "correlation": 0.9893707453377192,
+     "gate_pass": false,
+     "n": 66066,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": 0.002530749977891208,
+     "brier_diff_lo": 0.0023230031572466256,
+     "brier_diff_hi": 0.002754022950004529,
+     "cal_err_diff": 0.0008885054339599803,
+     "cal_err_diff_lo": -0.0019228508039661745,
+     "cal_err_diff_hi": 0.0031240381292479595
+    },
+    "non_inferior": false,
+    "brier": 0.17764110990697302,
+    "brier_shipped": 0.1751103599290818,
+    "train_rows": 467498,
+    "fit_seconds": 8.7
+   }
+  },
+  "fd": {
+   "shipped_oracle": {
+    "correlation": 0.9853799923979965,
+    "gate_pass": false,
+    "n": 14816,
+    "feature_names_ok": true
+   },
+   "full_1999_2025": {
+    "oracle": {
+     "correlation": 0.9854785872237958,
+     "gate_pass": false,
+     "n": 14816,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": -4.279361972398653e-06,
+     "brier_diff_lo": -1.9834769589184253e-05,
+     "brier_diff_hi": 1.0220417064426274e-05,
+     "cal_err_diff": 0.00020248380129591834,
+     "cal_err_diff_lo": -0.001190616627222484,
+     "cal_err_diff_hi": 0.0013932336866202151
+    },
+    "non_inferior": true,
+    "brier": 0.21718424450793736,
+    "brier_shipped": 0.21718852386990972,
+    "train_rows": 167257,
+    "fit_seconds": 140.0
+   },
+   "2014_2025": {
+    "oracle": {
+     "correlation": 0.9902626657703539,
+     "gate_pass": true,
+     "n": 14816,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": -8.334047568219342e-06,
+     "brier_diff_lo": -0.00015015721884093368,
+     "brier_diff_hi": 0.000134413064178016,
+     "cal_err_diff": 0.005146463282937372,
+     "cal_err_diff_lo": -0.0015389260177281047,
+     "cal_err_diff_hi": 0.008221474827997536
+    },
+    "non_inferior": false,
+    "brier": 0.2171801898223415,
+    "brier_shipped": 0.21718852386990972,
+    "train_rows": 72245,
+    "fit_seconds": 150.8
+   },
+   "nfl4th_2014_2019": {
+    "oracle": {
+     "correlation": 0.9967903046391637,
+     "gate_pass": true,
+     "n": 14816,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": 0.0002362908087963686,
+     "brier_diff_lo": 2.014238482105707e-05,
+     "brier_diff_hi": 0.00044482882315241253,
+     "cal_err_diff": 0.002021463282937336,
+     "cal_err_diff_lo": -0.004129947850218915,
+     "cal_err_diff_hi": 0.00699847535134119
+    },
+    "non_inferior": false,
+    "brier": 0.2174248146787061,
+    "brier_shipped": 0.21718852386990972,
+    "train_rows": 43366,
+    "fit_seconds": 166.0
+   },
+   "2010_2025": {
+    "oracle": {
+     "correlation": 0.9870245864418994,
+     "gate_pass": false,
+     "n": 14816,
+     "feature_names_ok": true
+    },
+    "vs_shipped": {
+     "brier_diff": -2.9316959314287013e-05,
+     "brier_diff_lo": -0.00013905943605681386,
+     "brier_diff_hi": 7.06738261942151e-05,
+     "cal_err_diff": 0.002237446004319653,
+     "cal_err_diff_lo": -0.0026732666877509973,
+     "cal_err_diff_hi": 0.005574955890170018
+    },
+    "non_inferior": false,
+    "brier": 0.21715920691059545,
+    "brier_shipped": 0.21718852386990972,
+    "train_rows": 101215,
+    "fit_seconds": 149.5
+   }
+  }
+ },
+ "note": "Window selection on the 2022-2023 holdout; disclosed in PREREG_xpass_fd_refit_r3.md section 1."
+}

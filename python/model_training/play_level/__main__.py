@@ -16,7 +16,7 @@ Usage examples::
     uv run python -m model_training.play_level train \\
         --seasons 2020 2021 2022 2023 2024
 
-    # Validate saved models against 2022-2023 reference seasons:
+    # Validate saved models on 2022-2023 (EP is scored against the pinned pre-#618 ep):
     uv run python -m model_training.play_level validate \\
         --ep-model models/ep_model.ubj \\
         --wp-model models/wp_spread.ubj \\
@@ -245,7 +245,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--wp-model", required=True, metavar="PATH",
                        help="Path to wp_spread.ubj")
     p_val.add_argument("--sample-seasons", nargs="+", type=int, required=True,
-                       metavar="YEAR", help="Seasons to compare against nflfastR")
+                       metavar="YEAR", help="Seasons to score (EP against the pinned pre-#618 nflfastR ep, WP against outcomes)")
     p_val.add_argument("--data-dir", default="data", metavar="DIR",
                        help="Directory containing PBP parquet files")
     p_val.add_argument("--ep-threshold", type=float, default=0.98, metavar="R",

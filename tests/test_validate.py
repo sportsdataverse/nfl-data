@@ -28,6 +28,7 @@ def _ep_frame(n: int = 100) -> pl.DataFrame:
     data = {c: rng.uniform(0, 1, n).tolist() for c in EP_FEATURES}
     # nflfastR reference EP values in [-10, 10]
     data["ep"] = rng.uniform(-10, 10, n).tolist()
+    data["season"] = [2022 + i % 2 for i in range(n)]  # _ep_oracle_frame carries it; the gate reports each season
     return pl.DataFrame(data)
 
 
@@ -247,6 +248,16 @@ class TestRunParityGate:
             sample_seasons=[2022, 2023],
         )
         assert result["overall_pass"] is True
+
+    def test_reports_each_season_beside_the_pooled_verdict(self, tmp_path, monkeypatch, capsys):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        run_parity_gate(
+            ep_model_path=tmp_path / "ep.ubj",
+            wp_model_path=tmp_path / "wp.ubj",
+            sample_seasons=[2022, 2023],
+        )
+        out = capsys.readouterr().out
+        assert "EP 2022:" in out and "EP 2023:" in out
 
     def test_returns_overall_fail_when_ep_gate_fails(self, tmp_path, monkeypatch):
         self._setup(monkeypatch, ep_corr=0.95, wp_brier=0.15, tmp_path=tmp_path)

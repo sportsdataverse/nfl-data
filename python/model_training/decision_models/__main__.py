@@ -32,7 +32,6 @@ def _cmd_train_all(args: argparse.Namespace) -> int:
         out_dir=Path(args.out_dir),
         nrounds_override=args.nrounds,
         source=args.source,
-        allow_missing_wp_cal_data=args.allow_missing_cal_data,
     )
     smoke = args.nrounds is not None
     gate_models = [m for m in ("xpass", "fd", "two_pt", "fg", "wp", "punt") if m in results]
@@ -64,14 +63,6 @@ def _build_parser() -> argparse.ArgumentParser:
     t.add_argument("--out-dir", default="out", help="artifact + report output dir")
     t.add_argument("--nrounds", type=int, default=None, help="override nrounds (smoke runs)")
     t.add_argument("--source", default="nflverse", help="PBP source")
-    t.add_argument(
-        "--allow-missing-cal-data",
-        action="store_true",
-        help=(
-            "record the nfl4th WP model as SKIPPED (report.md + summary) when cal_data.rds is "
-            "absent instead of failing the run"
-        ),
-    )
     t.set_defaults(func=_cmd_train_all)
     return p
 

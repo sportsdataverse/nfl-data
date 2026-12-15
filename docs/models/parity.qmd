@@ -26,6 +26,7 @@ while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 FIG = ROOT / "docs" / "models" / "figures"
 metrics = json.loads((FIG / "metrics.json").read_text())
+_wp_rec = json.loads((ROOT / "models" / "fourth_down" / "wp_stage10_rebuild.json").read_text(encoding="utf-8"))
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))
@@ -142,14 +143,15 @@ gt_show(
 The fourth-down / tendency models are **full-history (1999–2025) era-aware retrains**
 (era0..era4 one-hot), so they no longer reproduce nfl4th's narrow-window oracles —
 parity here is **informational** (how far the modern model sits from the frozen
-oracle), not a reproduction gate. The decision WP is the exception: it trains on a
-fixed calibration frame, so it still reproduces its oracle.
+oracle), not a reproduction gate. The decision WP is the exception: its gate is
+P(win) corr against nfl4th's own booster in each 2022–2023 holdout season
+(`models/fourth_down/wp_stage10_rebuild.json`).
 
 | Model | Metric | Parity | Basis |
 |---|---|---|---|
 | [Expected Pass](xpass.md) | P(pass) corr | **0.9895** | informational — era-aware, 1999–2025 |
 | [Fourth-Down Yards](fourth_down.md) | mean-gain corr | **0.9856** | informational — era-aware, 1999–2025 |
-| [Decision WP](nfl4th_wp.md) | P(win) corr | **0.9947** | reproduction — cal_data-bound (unchanged) |
+| [Decision WP](nfl4th_wp.md) | P(win) corr | **`{python} f"{_wp_rec['oracle_corr']['shipped']['pooled']:.4f}"`** | gate ≥ `{python} _wp_rec['floor']['derived']` each season — 1999–2025 without the 2022–2023 holdout |
 | [Field Goal](fg.md) | attempted-cells corr | **0.971** (freq-wt 0.986) | informational — era-aware, 1999–2025 |
 | [Two-Point](two_pt.md) | P(success) corr | **0.806** | informational — 2010–2025, vintage-drift |
 | [Punt distribution](punt.md) | freq-weighted TV dist | **0.105** | informational — full-history |

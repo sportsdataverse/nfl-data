@@ -82,6 +82,8 @@ _ORACLE_DIR = Path(__file__).resolve().parents[3] / "models" / "oracles"
 #: the ceilings, first measured against the pin, over to this oracle. nflverse's live ``ep`` cannot gate either:
 #: #618 values a score net of the next possession and #644 rebuilt the model, so it moved on 99.5% of rows.
 EP_ORACLE_URL = "https://github.com/nflverse/fastrmodels/releases/download/model_archive/ep_model.ubj"
+#: The asset's GitHub id: ``repos/nflverse/fastrmodels/releases/assets/253928625`` answers its publish time and size.
+EP_ORACLE_ASSET_ID = 253928625
 EP_ORACLE_SHA256 = "6ad9af10bd5335b4d379b9f5c034e4dfc812f03e9c02c608708e1e1cc3ae0c2e"
 #: The asset's ``updated_at`` (GitHub API ``repos/nflverse/fastrmodels/releases/assets/253928625``), recorded in the
 #: card's gate stamp; a re-upload changes the bytes, which :data:`EP_ORACLE_SHA256` refuses.
@@ -99,20 +101,27 @@ EP_ORACLE_MIN_MATCH = 0.99
 _EP_ORACLE_KEYS = ["game_id", "play_id"]
 #: An oracle ``ep`` "reproduces" a pinned one within this (the pin stores float64; the oracle is float32 softmax).
 EP_ORACLE_PIN_TOL = 1e-4
-#: The plays nflfastR did not score with its EP model before #618 (``helper_add_ep_wp.R`` at nflfastR 7ce05bed, the
-#: last commit before #618): a field goal attempt mixes ``fastrmodels::fg_model``'s make probability with the
-#: missed-kick state, and a kneel on the kneeling team's side of midfield is forced to No_Score. The pinned ``ep`` is
-#: no model output there, so the oracle is checked against the pin only on the ``model`` part. The gate still scores
-#: every play against the oracle, which is the booster on all of them.
+#: The plays nflfastR did not score with its EP model before #618 (``helper_add_ep_wp.R`` at nflfastR 7ce05bed;
+#: unchanged at db8568ea, #618's parent): a field goal attempt mixes ``fastrmodels::fg_model``'s make probability
+#: with the missed-kick state (line 310), and a kneel on the kneeling team's side of midfield is forced to No_Score
+#: (412-418). The pinned ``ep`` is no model output there, so the oracle must NOT reproduce it on these parts.
 EP_RULE_PARTS = ("fg_attempt", "own_side_kneel")
-#: Least share of ``model``-part plays, per season, on which the oracle reproduces the pin; observed (2026-12-15) at
-#: least 99.974% in 2005-2025 on the June features (2019) and on the live ones (2019), so the floor is 0.999. A
-#: class-order slip in the oracle puts it at 0%.
+#: The third rule (``missing_i``, lines 472-480): a play with no ``play_type``, or a timeout ``no_play`` whose
+#: ``desc`` names no play, gets ``ExpPts = NA`` and then the next play's ``ep`` (``nafill(type = "nocb")`` by game,
+#: 529-539). On this part the pin must equal the next pinned play's ``ep`` in the game (:data:`EP_FILL_PIN_AGREEMENT`).
+EP_FILL_PART = "next_play_fill"
+#: Regex of ``missing_i``'s ``stri_detect_regex``: a timeout ``no_play`` whose ``desc`` matches it is a real play.
+_EP_FILL_PLAY_WORDS = (
+    " (pass|sacked|scramble|punts|up the middle|left end|left guard|left tackle|right end|right guard|right tackle) "
+)
+#: Least share of ``model``-part plays, per season, on which the oracle reproduces the pin; observed (2026-12-15)
+#: 100.000% in every pinned season on the June features the pin came from, and at least 99.974% on the live ones
+#: (2019), so the floor is 0.999. A class-order slip in the oracle puts it at 0%.
 EP_ORACLE_PIN_AGREEMENT = 0.999
-#: 1999's floor: its penalty plays with no ``play_type`` (398 of 406) carry a pinned ep the published booster does
-#: not give on their features (98.951% agree). Its asset is the oldest build (nflverse upload 2025-04-30), so those
-#: values predate the features it now ships; the floor is the observed share rounded down to 0.01.
-EP_ORACLE_PIN_AGREEMENT_BY_SEASON = {1999: 0.98}
+#: Least share of a season's ``next_play_fill`` plays whose pinned ``ep`` equals the next pinned play's: observed
+#: 100% in every season but 2005 on the June features (8 of 9; 406 of 406 in 1999), rounded down to 0.01. The live
+#: download gave most of these plays a ``play_type`` (one left in 2005 and 2012, none from 2016 on); 1999 keeps 406.
+EP_FILL_PIN_AGREEMENT = 0.88
 #: Most share of a season's rule-part plays on which the oracle may reproduce the pin: if it does on more, the
 #: partition no longer isolates nflfastR's rules. On the June features at most 0.43% (2025 kneels, 1 of 232); on the
 #: live ones 7.14% (2012 kneels, 16 of 224) and 4.85% (2005), because the post-#618 republish relabelled runs that
@@ -183,7 +192,9 @@ def fetch_ep_oracle(dest: Path | None = None) -> Path:
     if got != EP_ORACLE_SHA256:
         raise ValueError(f"{EP_ORACLE_URL} has sha256 {got[:12]}, not the pinned EP oracle {EP_ORACLE_SHA256[:12]}")
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(r.content)
+    tmp = dest.with_suffix(".part")
+    tmp.write_bytes(r.content)
+    tmp.replace(dest)  # atomic: a torn download never sits at ``dest``
     return dest
 
 
@@ -197,6 +208,9 @@ def load_ep_oracle():
 
     path = EP_ORACLE_CACHE if EP_ORACLE_CACHE.exists() else fetch_ep_oracle()
     got = hashlib.sha256(path.read_bytes()).hexdigest()
+    if got != EP_ORACLE_SHA256 and path == EP_ORACLE_CACHE:
+        path = fetch_ep_oracle()  # a stale or torn cache: fetch once more; fetch_ep_oracle refuses other bytes
+        got = hashlib.sha256(path.read_bytes()).hexdigest()
     if got != EP_ORACLE_SHA256:
         raise ValueError(f"{path} is not the pinned EP oracle: sha256 {got[:12]}, want {EP_ORACLE_SHA256[:12]}")
     return _load_model(path)
@@ -205,8 +219,9 @@ def load_ep_oracle():
 def nflfastr_ep_features(df: pl.DataFrame) -> pl.DataFrame:
     """``df``'s EP features as nflfastR fed them to the booster before #618.
 
-    ``get_preds_stacked`` (``helper_add_ep_wp.R`` at 7ce05bed) sets ``home`` to 0 at a neutral site and, through R's
-    ``fifelse``, to NA where ``location`` is missing; this repo's features keep ``posteam == home_team`` there.
+    ``get_preds_stacked`` (``helper_add_ep_wp.R`` line 148 at 7ce05bed) sets ``home`` to 0 at a neutral site and,
+    through R's ``fifelse``, to NA where ``location`` is missing (no 1999-2025 row in the gate's domain has a missing
+    ``location`` on 2026-12-15); this repo's features keep ``posteam == home_team`` there.
     """
     loc = pl.col("location")
     return df.with_columns(
@@ -227,8 +242,10 @@ def ep_oracle_values(df: pl.DataFrame, oracle=None) -> np.ndarray:
 def ep_part() -> pl.Expr:
     """Which part of the EP domain a play is in: ``model``, or the rule a pre-#618 nflfastR scored it by."""
     pt = pl.col("play_type")
+    timeout_no_play = (pl.col("timeout") == 1) & (pt == "no_play") & ~pl.col("desc").str.contains(_EP_FILL_PLAY_WORDS)
     return (
-        pl.when(pt == "field_goal").then(pl.lit("fg_attempt"))
+        pl.when(pt.is_null() | timeout_no_play).then(pl.lit(EP_FILL_PART))  # set last in R, so it wins
+        .when(pt == "field_goal").then(pl.lit("fg_attempt"))
         .when((pt == "qb_kneel") & (pl.col("yardline_100") > 50)).then(pl.lit("own_side_kneel"))
         .otherwise(pl.lit("model"))
     )
@@ -237,24 +254,39 @@ def ep_part() -> pl.Expr:
 def _check_oracle_against_pin(frame: pl.DataFrame) -> Dict[int, Dict[str, Any]]:
     """Per season, how often the oracle reproduces the pin in each part; refuse a season outside the bounds.
 
+    ``next_play_fill`` is checked against the pin itself instead: its pinned ``ep`` must equal the next pinned play's
+    (``ep_pin_next``), which is how nflfastR filled it.
+
     Raises:
-        ValueError: on the ``model`` part the oracle reproduces the pin on fewer than the season's
-            :data:`EP_ORACLE_PIN_AGREEMENT`, or on a rule part on more than :data:`EP_RULE_PIN_AGREEMENT_MAX`.
+        ValueError: on the ``model`` part the oracle reproduces the pin on fewer than :data:`EP_ORACLE_PIN_AGREEMENT`,
+            on a rule part on more than :data:`EP_RULE_PIN_AGREEMENT_MAX`, or on ``next_play_fill`` the pin equals the
+            next play's on fewer than :data:`EP_FILL_PIN_AGREEMENT`.
     """
     stats = (
-        frame.with_columns(((pl.col("ep") - pl.col("ep_pin")).abs() <= EP_ORACLE_PIN_TOL).alias("_agree"))
+        frame.with_columns(
+            ((pl.col("ep") - pl.col("ep_pin")).abs() <= EP_ORACLE_PIN_TOL).alias("_agree"),
+            ((pl.col("ep_pin_next") - pl.col("ep_pin")).abs() <= EP_ORACLE_PIN_TOL).fill_null(False).alias("_fill"),
+        )
         .group_by("season", "ep_part")
-        .agg(pl.len().alias("n"), pl.col("_agree").mean().alias("agree"))
+        .agg(pl.len().alias("n"), pl.col("_agree").mean().alias("agree"), pl.col("_fill").mean().alias("fill"))
         .sort("season", "ep_part")
     )
     out: Dict[int, Dict[str, Any]] = {}
-    for season, part, n, agree in stats.iter_rows():
+    for season, part, n, agree, fill in stats.iter_rows():
         out.setdefault(int(season), {})[part] = {"plays": int(n), "pin_agreement": round(float(agree), 6)}
-        floor = EP_ORACLE_PIN_AGREEMENT_BY_SEASON.get(int(season), EP_ORACLE_PIN_AGREEMENT)
-        if part == "model" and agree < floor:
+        if part == EP_FILL_PART:
+            out[int(season)][part]["pin_equals_next"] = round(float(fill), 6)
+            if fill < EP_FILL_PIN_AGREEMENT:
+                raise ValueError(
+                    f"the pinned ep equals the next play's on {fill:.2%} of {season}'s {n:,} {part} plays (floor "
+                    f"{EP_FILL_PIN_AGREEMENT:.0%}): nflfastR filled those from the next play, so the partition is wrong"
+                )
+            continue
+        if part == "model" and agree < EP_ORACLE_PIN_AGREEMENT:
             raise ValueError(
                 f"the EP oracle reproduces the pinned pre-#618 ep on {agree:.4%} of {season}'s {n:,} model plays "
-                f"(floor {floor:.1%}): the booster, its features or the pin is not what the ceilings were measured on"
+                f"(floor {EP_ORACLE_PIN_AGREEMENT:.1%}): the booster, its features or the pin is not what the "
+                "ceilings were measured on"
             )
         if part != "model" and agree > EP_RULE_PIN_AGREEMENT_MAX:
             raise ValueError(
@@ -287,12 +319,12 @@ def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
     the live column, reported for drift and never scored.
 
     Args:
-        df: Live nflverse PBP after ``make_model_mutations``, with ``game_id``, ``play_id``, ``play_type`` and
-            ``location``.
+        df: Live nflverse PBP after ``make_model_mutations``, with ``game_id``, ``play_id``, ``play_type``,
+            ``timeout``, ``desc`` and ``location``.
         seasons: Seasons being validated; each must be in the pin.
 
     Returns:
-        ``[*EP_FEATURES, "ep", "ep_pin", "ep_live", "ep_part", "season"]``.
+        ``[*EP_FEATURES, "ep", "ep_pin", "ep_pin_next", "ep_live", "ep_part", "season"]``.
 
     Raises:
         ValueError: A season is not pinned, the key dtypes differ, fewer than :data:`EP_ORACLE_MIN_MATCH` of the
@@ -316,7 +348,11 @@ def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
         & pl.col("defteam_timeouts_remaining").is_not_null()
         & ((pl.col("down1") + pl.col("down2") + pl.col("down3") + pl.col("down4")) == 1)
     ).rename({"ep": "ep_live"})
-    joined = domain.join(pin.select(*_EP_ORACLE_KEYS, pl.col("ep").alias("ep_pin")), on=_EP_ORACLE_KEYS, how="left")
+    # nflfastR filled a next_play_fill play from the next play of its game: keep the next pinned ep to check that
+    pin = pin.sort(_EP_ORACLE_KEYS).with_columns(pl.col("ep").shift(-1).over("game_id").alias("ep_pin_next"))
+    joined = domain.join(
+        pin.select(*_EP_ORACLE_KEYS, pl.col("ep").alias("ep_pin"), "ep_pin_next"), on=_EP_ORACLE_KEYS, how="left"
+    )
     matched = joined.filter(pl.col("ep_pin").is_not_null())
     rate = matched.height / domain.height if domain.height else 0.0
     if rate < EP_ORACLE_MIN_MATCH:
@@ -326,7 +362,7 @@ def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
         )
     frame = matched.with_columns(pl.Series("ep", ep_oracle_values(matched), dtype=pl.Float64), ep_part().alias("ep_part"))
     _check_oracle_against_pin(frame)
-    return frame.select([*EP_FEATURES, "ep", "ep_pin", "ep_live", "ep_part", "season"])
+    return frame.select([*EP_FEATURES, "ep", "ep_pin", "ep_pin_next", "ep_live", "ep_part", "season"])
 
 
 def build_ep_oracle_pin(seasons: List[int], source_dir: Path, *, out: Path) -> str:

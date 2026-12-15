@@ -7,13 +7,19 @@ Fixtures, cut from the nflverse ``play_by_play_2016.parquet`` release asset (sha
 - ``nflverse_pbp_2016_wk1_post618.parquet``: every week-1 play (2,831 rows, 16 games);
 - ``nflverse_pbp_2016_nyg_la_post618.parquet``: 2016_07_NYG_LA (London, ``location`` "Neutral"; 181 rows).
 
-Both keep the 15 columns the EP frame needs: season, game_id, play_id (Float64, as nflverse ships it), ep,
+and one from ``play_by_play_1999.parquet`` (sha256 dcf640fd18e4cdea03dba14c733bbcbd89796f100c509249b6ba5e3cff9e904c,
+uploaded 2025-04-30T06:32:44Z, downloaded 2026-12-15), whose penalty plays still lack a ``play_type``:
+
+- ``nflverse_pbp_1999_wk2_fill.parquet``: 1999_02_IND_NE and 1999_02_OAK_MIN (374 rows, 10 ``next_play_fill`` plays).
+
+All keep the 17 columns the EP frame needs: season, game_id, play_id (Float64, as nflverse ships it), ep,
 home_team, posteam, yardline_100, half_seconds_remaining, down, ydstogo, posteam_timeouts_remaining,
-defteam_timeouts_remaining, roof, play_type, location. The oracle (``validate.EP_ORACLE_URL``) is fetched once into
-``python/.cache/fastrmodels`` and refused unless its sha256 is the pinned one.
+defteam_timeouts_remaining, roof, play_type, location, timeout, desc. The oracle (``validate.EP_ORACLE_URL``) is
+fetched once into ``python/.cache/fastrmodels`` and refused unless its sha256 is the pinned one.
 
 The mutation tests below each break one piece of the oracle or its partition and show the frame is refused: the
-neutral-site rule, the field-goal and kneel partitions, the booster's class order.
+neutral-site rule, the field-goal, kneel and next-play-fill partitions, the booster's class order; and one shows the
+model-vs-oracle assertion going red at today's ceilings.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ SHIPPED_EP_SHA256 = "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7
 FIXTURES = Path(__file__).parent / "fixtures"
 WK1 = FIXTURES / "nflverse_pbp_2016_wk1_post618.parquet"
 NEUTRAL = FIXTURES / "nflverse_pbp_2016_nyg_la_post618.parquet"
+FILL = FIXTURES / "nflverse_pbp_1999_wk2_fill.parquet"
 #: The seasons the EP floors were measured on (validate.py, 2026-10-27), plus 2016.
 THRESHOLD_SEASONS = {1999, 2005, 2012, 2016, 2019, 2022, 2023, 2024, 2025}
 
@@ -43,7 +50,8 @@ def _raw() -> pl.DataFrame:
 
 def _frame(df: pl.DataFrame | None = None) -> pl.DataFrame:
     df = _raw() if df is None else df
-    return val._ep_oracle_frame(make_model_mutations(df, nflfastr_roof=True), [2016])
+    seasons = sorted(df["season"].unique().to_list())
+    return val._ep_oracle_frame(make_model_mutations(df, nflfastr_roof=True), seasons)
 
 
 def _shipped_ep_booster():
@@ -75,7 +83,22 @@ def test_the_oracle_is_the_published_booster():
     oracle = val.load_ep_oracle()
     assert hashlib.sha256(val.EP_ORACLE_CACHE.read_bytes()).hexdigest() == val.EP_ORACLE_SHA256
     assert oracle.num_features() == len(val.EP_FEATURES)
-    assert val.EP_ORACLE_PUBLISHED < "2026-11-16"  # uploaded before nflfastR #618 merged
+
+
+
+@pytest.mark.integration
+def test_the_oracle_asset_publish_time_and_size_are_what_the_code_records():
+    """Network: the GitHub API's record of the asset (``pytest -m integration``)."""
+    import requests
+
+    r = requests.get(
+        f"https://api.github.com/repos/nflverse/fastrmodels/releases/assets/{val.EP_ORACLE_ASSET_ID}", timeout=60
+    )
+    r.raise_for_status()
+    asset = r.json()
+    assert asset["updated_at"] == val.EP_ORACLE_PUBLISHED < "2026-11-16"  # before nflfastR #618 merged
+    assert asset["browser_download_url"] == val.EP_ORACLE_URL
+    assert asset["size"] == 9_737_452 and asset["id"] == val.EP_ORACLE_ASSET_ID
 
 
 def test_gate_frame_carries_the_oracle_ep_and_the_pin():
@@ -199,12 +222,25 @@ def test_a_changed_pin_is_refused(monkeypatch):
         _frame()
 
 
-def test_a_changed_oracle_is_refused(monkeypatch, tmp_path):
+def test_a_changed_cached_oracle_is_fetched_again_and_other_bytes_refused(monkeypatch, tmp_path):
+    import requests
+
     fake = tmp_path / "ep_model.ubj"
     fake.write_bytes(b"not the booster")
     monkeypatch.setattr(val, "EP_ORACLE_CACHE", fake)
+    fetched = []
+
+    class Resp:
+        content = b"a re-uploaded asset"
+
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(requests, "get", lambda url, timeout: fetched.append(url) or Resp())
     with pytest.raises(ValueError, match="not the pinned EP oracle"):
         val.load_ep_oracle()
+    assert fetched == [val.EP_ORACLE_URL]  # the stale cache was fetched once more
+    assert fake.read_bytes() == b"not the booster"  # and other bytes never replace it
 
 
 def test_a_fetched_oracle_with_another_sha_is_not_written(monkeypatch, tmp_path):
@@ -274,3 +310,57 @@ def test_the_gate_goes_red_on_a_shifted_model(monkeypatch):
     monkeypatch.setattr(val, "_ep_expected_points", lambda probs: real(probs) + 0.04)
     shifted = val.validate_ep(booster, frame, **old)
     assert not shifted["gate_pass"] and shifted["bias"] > 0.03
+
+
+def test_the_fill_part_is_nflfastrs_next_play_fill():
+    frame = _frame(pl.read_parquet(FILL))
+    stats = val._check_oracle_against_pin(frame)[1999]
+    assert stats[val.EP_FILL_PART]["plays"] == 10 and stats[val.EP_FILL_PART]["pin_equals_next"] == 1.0
+    assert stats["model"]["pin_agreement"] == 1.0
+
+
+def test_mutation_no_next_play_fill_rule_is_refused(monkeypatch):
+    real = val.ep_part
+
+    def no_fill():
+        return pl.when(pl.col("play_type").is_null()).then(pl.lit("model")).otherwise(real())
+
+    monkeypatch.setattr(val, "ep_part", no_fill)
+    with pytest.raises(ValueError, match="1999's .* model plays"):
+        _frame(pl.read_parquet(FILL))
+
+
+def test_mutation_a_fill_part_that_is_not_filled_from_the_next_play_is_refused():
+    frame = _frame(pl.read_parquet(FILL))
+    # the previous play's ep instead of the next one's: the check nflfastR's nocb fill must pass now fails
+    wrong = frame.with_columns(pl.col("ep_pin").shift(1).alias("ep_pin_next"))
+    with pytest.raises(ValueError, match="filled those from the next play"):
+        val._check_oracle_against_pin(wrong)
+
+
+def test_the_neutral_site_and_missing_location_rule():
+    raw = make_model_mutations(_raw(), nflfastr_roof=True)
+    raw = raw.with_columns(
+        pl.when(pl.int_range(pl.len()) == 0).then(None).otherwise(pl.col("location")).alias("location")
+    )
+    fed = val.nflfastr_ep_features(raw)
+    assert fed["home"][0] is None  # R's fifelse(NA == "Neutral", 0, home) is NA: xgboost's missing
+    neutral = raw["location"] == "Neutral"
+    assert (fed.filter(neutral)["home"] == 0).all() and neutral.sum() == 181
+    home = (raw["location"] == "Home").fill_null(False)
+    assert fed.filter(home)["home"].equals(raw.filter(home)["home"])
+
+
+def test_the_gate_goes_red_at_todays_ceilings(monkeypatch):
+    """The oracle itself, scored on this repo's features, passes today's ceilings; shifted past |bias|, it fails."""
+    oracle = val.load_ep_oracle()
+    frame = _frame()
+
+    today = {"min_plays": frame.height}
+    assert val.validate_ep(oracle, frame, **today)["mae"] < val.EP_MAE_THRESHOLD
+    real = val._ep_expected_points
+    shift = val.EP_BIAS_THRESHOLD + 0.01
+    monkeypatch.setattr(val, "_ep_expected_points", lambda probs: real(probs) + shift)
+    shifted = val.validate_ep(oracle, frame, **today)
+    assert not shifted["gate_pass"] and shifted["bias"] > val.EP_BIAS_THRESHOLD
+

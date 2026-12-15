@@ -51,9 +51,10 @@ def gt_show(g):
 
 The QBR model reconstructs an **ESPN-Total-QBR-style 0–100 quarterback rating**
 from EPA components, so a QBR can be produced for any game in the corpus without
-an ESPN QBR feed. It is a per-(quarterback, game) regression onto ESPN's
-published raw QBR, sitting one layer above the [EP model](ep.md) — its inputs are
-EPA aggregates, and EPA is the first difference of EP.
+an ESPN QBR feed. It is a per-(quarterback, game) regression fit on ESPN's
+opponent-adjusted *college* Total QBR and applied unchanged to NFL quarterbacks,
+sitting one layer above the [EP model](ep.md) — its inputs are EPA aggregates,
+and EPA is the first difference of EP.
 
 This document is compiled: the target-analysis sections below read ESPN's
 published QBR (the `nfl_espn_qbr` release this repo also publishes) and the
@@ -80,9 +81,13 @@ fumble → −3.5).
 
 ## The model
 
-**Algorithm.** XGBoost regression (`objective=reg:squarederror`). The target is
-ESPN's *published raw QBR* for the quarterback-game; the EPA components come from
-the [EP model](ep.md), so QBR composes on top of EP/EPA. The leverage weighting
+**Algorithm.** XGBoost regression (`objective=reg:squarederror`, 45 rounds,
+depth 4, eta 0.2). The training target is ESPN's opponent-adjusted *college* Total
+QBR (`adj_qbr`) on 10,172 FBS quarterback-games, 2014–2021: the booster is Akshay
+Easwaran's 2021 xQBR (akeaswaran/cfb_qbr), never refit on NFL data. ESPN's NFL QBR
+(the `nfl_espn_qbr` release) is the evaluation reference below, not the training
+label. The EPA components come from the [EP model](ep.md), so QBR composes on top
+of EP/EPA. The leverage weighting
 mirrors ESPN's clutch emphasis (plays in 0.1–0.2 / 0.8–0.9 home-WP bands carry
 0.9× weight, beyond that 0.6×).
 
@@ -186,15 +191,15 @@ components.
 | `model_type` | qbr |
 | `objective` | reg:squarederror |
 | `features` | qbr_epa, pass_epa, rush_epa, sack_epa, pen_epa, spread |
-| `target` | ESPN raw Total QBR (per quarterback-game; `nfl_espn_qbr` release) |
-| `lineage` | ESPN Total QBR · EPA components from the EP model |
+| `target` | ESPN opponent-adjusted college Total QBR (`adj_qbr`, FBS quarterback-games 2014–2021) |
+| `lineage` | akeaswaran/cfb_qbr `qbr_xgb.R` (2021) → sdv-py 2021-10-12, re-saved with feature names in sdv-py #795; trainer port `python/model_training/qbr.py` |
 | `distribution` | bundled in sportsdataverse (`qbr_model.ubj`) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues
 
-- **Opponent adjustment** — the QBR-style rating is unadjusted for defense
-  faced.
-- **Known issue:** the registry's qbr row remains an external TODO (trainer
-  not in `model_training/`) — this report documents the bundled artifact, not
-  an in-repo recipe.
+- **Opponent adjustment** — the label is opponent-adjusted, but no feature
+  carries the defense faced, so NFL predictions are unadjusted for it.
+- **Trainer:** `python/model_training/qbr.py` ports the 2021 R fit and reproduces
+  the shipped booster within training-seed noise (`tests/test_qbr_trainer.py`); no
+  NFL refit has been made.

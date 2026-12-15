@@ -385,12 +385,14 @@ class TestStampEpCard:
 
         _write_booster_and_card(tmp_path / "ep.ubj", roof_mapping="nflfastr")
         row = {"n_plays": 40_000, "correlation": 0.99, "mae": 0.05, "bias": -0.01, "gate_pass": True}
-        res = {**row, "by_season": {2022: row}, "era": {1999: {**row, "gate_pass": False}}, "gate_pass": False}
+        res = {**row, "by_season": {2022: row}, "era": {1999: {**row, "gate_pass": False}}, "gate_pass": False,
+               "r_min": 0.98}
         val_mod.stamp_ep_card(tmp_path / "ep.ubj", res)
         card = json.loads((tmp_path / "ep.json").read_text(encoding="utf-8"))
         assert card["gate"]["verdict"] == "FAIL" and card["gate"]["era_seasons"]["1999"]["pass"] is False
         assert card["gate"]["seasons"]["2022"] == {"plays": 40000, "r": 0.99, "mae": 0.05, "bias": -0.01, "pass": True}
         assert card["booster_sha256"] and card["roof_mapping"] == "nflfastr"
+        assert card["gate"]["ceilings"] == val_mod.ep_gate_ceilings()
 
 
 class TestEpRoofMapping:

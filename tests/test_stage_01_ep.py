@@ -20,8 +20,8 @@ def _run(monkeypatch, tmp_path, seasons):
         return ep
 
     def fake_gate(ep, **kw):
-        gated.append(kw)
-        return {**ROW, "by_season": {2022: ROW}, "era": {1999: ROW}}
+        gated.append(ep)
+        return {**ROW, "by_season": {2022: ROW}, "era": {1999: ROW}, "r_min": 0.98}
 
     monkeypatch.setattr(_stage, "run_stage", lambda *, train, **kw: train())
     monkeypatch.setattr(pipeline, "run_ep_pipeline", fake_pipeline)
@@ -32,10 +32,10 @@ def _run(monkeypatch, tmp_path, seasons):
 
 def test_a_full_window_run_is_gated_and_stamped(monkeypatch, tmp_path):
     out, gated, card = _run(monkeypatch, tmp_path, ["1999", "2025"])
-    assert len(gated) == 1 and out["gate_pass"] is True
+    assert gated == [tmp_path / "ep_model.ubj"] and out["gate_pass"] is True  # the booster it just trained
     assert card["gate"]["verdict"] == "PASS" and card["booster_sha256"] == "x"
 
 
-def test_a_partial_window_run_is_neither_gated_nor_stamped(monkeypatch, tmp_path):
+def test_a_partial_window_run_is_gated_for_information_but_not_stamped(monkeypatch, tmp_path):
     out, gated, card = _run(monkeypatch, tmp_path, ["2018", "2019"])
-    assert out is None and gated == [] and "gate" not in card
+    assert out is None and gated == [tmp_path / "ep_model.ubj"] and "gate" not in card

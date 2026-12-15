@@ -435,6 +435,12 @@ def _ep_by_season(model, df: pl.DataFrame, seasons: List[int], r_min: float, mae
     return out
 
 
+def ep_gate_ceilings(r_min: float = 0.98) -> Dict[str, float]:
+    """The EP gate's floors and ceilings: a card's gate stamp records them, and the bundle wants today's."""
+    return {"r_min": r_min, "mae": EP_MAE_THRESHOLD, "bias": EP_BIAS_THRESHOLD, "era_mae": EP_ERA_MAE_THRESHOLD,
+            "era_bias": EP_ERA_BIAS_THRESHOLD, "min_plays": EP_MIN_PLAYS, "min_season_plays": EP_MIN_SEASON_PLAYS}
+
+
 def _gate_row(d: Dict[str, Any]) -> Dict[str, Any]:
     """One EP gate result as the gate record and the card stamp store it."""
     return {"plays": int(d["n_plays"]), "r": round(d["correlation"], 4), "mae": round(d["mae"], 4),
@@ -507,6 +513,7 @@ def run_ep_gate(
               f"{ep_result['n_plays']:,} rows (mean {live['live_minus_pin_mean']:+.4f}); vs live: MAE "
               f"{live['mae']:.4f}, bias {live['bias']:+.4f} (reported, not gated)")
     ep_result["seasons"], ep_result["era_seasons"] = sample_seasons, era_seasons
+    ep_result["r_min"] = ep_correlation_threshold
     return ep_result
 
 
@@ -520,6 +527,7 @@ def stamp_ep_card(ep_model_path: Path, ep_result: Dict[str, Any]) -> Dict[str, A
 
     gate = {
         "verdict": "PASS" if ep_result["gate_pass"] else "FAIL",
+        "ceilings": ep_gate_ceilings(ep_result["r_min"]),
         "pooled": _gate_row(ep_result),
         "seasons": {str(s): _gate_row(r) for s, r in ep_result["by_season"].items()},
         "era_seasons": {str(s): _gate_row(r) for s, r in ep_result["era"].items()},

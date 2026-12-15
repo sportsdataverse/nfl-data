@@ -38,7 +38,7 @@ on:
         required: false
         default: ''
       dry_run:
-        description: 'Smoke test: play-level stages on 2023-2024 only, decision stages at nrounds 20; never publishes'
+        description: 'Smoke test: play-level stages on 2023-2024 only (EP on 2018-2019, its gate for information), decision stages at nrounds 20; never publishes'
         required: false
         type: boolean
         default: false
@@ -184,7 +184,8 @@ jobs:
       # Retained even when publishing is off, so a retrain can be inspected and
       # compared against the released models before anyone overwrites them.
       - name: Upload stage artifact
-        if: steps.sel.outputs.selected == 'true'
+        # always: a stage whose gate FAILs keeps its booster and stamped card for inspection
+        if: always() && steps.sel.outputs.selected == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: nfl-model-${{ matrix.stage }}

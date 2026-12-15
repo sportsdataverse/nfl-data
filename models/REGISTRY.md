@@ -22,7 +22,9 @@ own package bundle.
 
 Trained by `python -m model_training.play_level train` on the nflverse-parity
 `model_pbp` corpus (1999–2025, era-aware). Artifacts last refreshed 2026-06
-(the era-retrain ship, nfl-data#14).
+(the era-retrain ship, nfl-data#14). EP is the exception: stage 01 (`python -m nfl_model_01_ep`) or
+`model_training.play_level.ep_refit` trains it on 1999–2019, runs its gate and stamps the verdict into its card;
+`train` leaves the card unstamped, and the bundle refuses an unstamped EP booster.
 
 | model | artifact(s) | release tag | training data | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|

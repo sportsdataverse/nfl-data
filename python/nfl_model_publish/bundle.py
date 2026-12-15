@@ -68,25 +68,39 @@ def bundle_models(manifest: Path = MODEL_MANIFEST) -> dict[str, list[str]]:
     return {s: [m["artifact"] for m in spec["models"].values()] for s, spec in suites.items()}
 
 
-def _gated(manifest: Path = MODEL_MANIFEST) -> set[str]:
-    """The artifacts whose ``models/manifest.yaml`` entry names ``gate_seasons``: they ship only with a PASS stamp."""
+def _gated(manifest: Path = MODEL_MANIFEST) -> dict[str, dict]:
+    """``{artifact: manifest entry}`` for each model whose entry names ``gate_seasons``: it ships only with a PASS stamp."""
     suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
-    return {m["artifact"] for s in suites.values() for m in s["models"].values() if m.get("gate_seasons")}
+    return {m["artifact"]: m for s in suites.values() for m in s["models"].values() if m.get("gate_seasons")}
 
 
-def check_gated(name: str, card: dict | None) -> None:
-    """Refuse ``name`` unless its trainer card carries a passing ``gate`` stamp (``validate.stamp_ep_card``).
+def check_gated(name: str, card: dict | None, spec: dict) -> None:
+    """Refuse ``name`` unless its trainer card's ``gate`` stamp is a pass of today's gate (``validate.stamp_ep_card``).
 
-    :func:`stage_bundle` checks the card's ``booster_sha256`` against the booster first, so the stamp is its own.
+    ``spec`` is the model's ``models/manifest.yaml`` entry. :func:`stage_bundle` checks the card's ``booster_sha256``
+    against the booster first, so the stamp is its own. It must PASS, on the card's ``training_seasons`` equal to
+    the manifest's, scoring every ``gate_seasons`` season, against today's oracle pin and ceilings. EP is the only
+    gated model, so the pin and ceilings are the EP gate's.
 
     Raises:
-        ValueError: no trainer card, no stamp, or a stamp that did not pass.
+        ValueError: no trainer card, no stamp, or a stamp that did not pass or is not today's gate.
     """
-    verdict = ((card or {}).get("gate") or {}).get("verdict")
-    if verdict != "PASS":
+    from model_training.play_level.validate import EP_ORACLE_PIN_SHA256, ep_gate_ceilings
+
+    card = card or {}
+    gate = card.get("gate") or {}
+    why = [
+        gate.get("verdict") != "PASS" and f"verdict {gate.get('verdict') or 'none'}",
+        card.get("training_seasons") != spec["training_seasons"] and f"trained on {card.get('training_seasons')}",
+        not {str(s) for s in spec["gate_seasons"]} <= set(gate.get("seasons") or {}) and "a gate season not scored",
+        gate.get("oracle_pin_sha256") != EP_ORACLE_PIN_SHA256 and "another oracle pin",
+        gate.get("ceilings") != ep_gate_ceilings() and "other ceilings",
+    ]
+    why = [w for w in why if w]
+    if why:
         raise ValueError(
-            f"{name} has no passing gate stamp in its card ({verdict or 'none'}): train it with its stage on the "
-            "full window (nfl_model_01_ep gates and stamps it) or with model_training.play_level.ep_refit"
+            f"{name} has no passing gate stamp of today's gate in its card ({'; '.join(why)}): train it with its "
+            "stage on the full window (nfl_model_01_ep gates and stamps it) or with model_training.play_level.ep_refit"
         )
 
 
@@ -213,11 +227,11 @@ def stage_bundle(
                             "or delete the card to ship one derived from the booster)"
                         )
                     if name in gated:
-                        check_gated(name, card_json)
+                        check_gated(name, card_json, gated[name])
                     shutil.copyfile(trainer_card, card)
                 else:
                     if name in gated:
-                        check_gated(name, None)
+                        check_gated(name, None, gated[name])
                     card.write_text(
                         json.dumps(_derived_card(dst, entry), indent=2) + "\n", encoding="utf-8"
                     )

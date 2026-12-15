@@ -158,3 +158,14 @@ def test_ep_gate_record_matches_the_code_and_passes_its_ceilings():
     assert not rec["code_commit"].endswith("-dirty")
     assert rec["gate"]["verdict"] == "PASS"
     assert rec["candidate"]["card"]["gate"]["verdict"] == "PASS"  # the stamp the bundle requires
+
+
+def test_the_ep_dry_run_trains_inside_the_ep_window():
+    """The pipeline's stage-01 dry run must train inside EP_TRAINING_SEASONS, or stage 01 raises."""
+    from model_training.play_level.constants import EP_TRAINING_SEASONS
+
+    wf = (ROOT / ".github" / "workflows" / "nfl_model_pipeline.yml").read_text(encoding="utf-8")
+    block = wf[wf.index("nfl_model_01_*)"):]
+    block = block[: block.index(";;")]
+    lo, hi = (int(s) for s in re.search(r"--seasons (\d{4}) (\d{4})", block).groups())
+    assert EP_TRAINING_SEASONS[0] <= lo <= hi <= EP_TRAINING_SEASONS[1]

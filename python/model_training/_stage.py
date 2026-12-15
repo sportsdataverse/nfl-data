@@ -136,7 +136,7 @@ def run_stage(
     status = gate_status(gates, soft_gate=soft_gate, smoke=smoke)
     skipped = status == "SKIPPED"
 
-    if not skipped:
+    if not skipped and status != "FAIL":  # an unchanged rerun must fail again, not skip past a FAIL with rc 0
         fp.record(store, name, digest)
     fp.append_ledger(
         LEDGER,

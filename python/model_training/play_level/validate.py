@@ -831,14 +831,20 @@ DAKOTA_MIN_DROPBACKS: int = 200
 #: passer-season pairs, 2026-12-15): CPOE year-over-year r = 0.4869 vs EPA/play's 0.4536, and dakota
 #: itself carries 0.4929 -- blending in CPOE buys +0.0393 of year-to-year stability. Re-derived on the
 #: owner's instruction (2026-12-15): the 2026-09-01 floors (0.60 / 0.58 / 0.15) came from a stale cache
-#: whose cpoe was wrong (2024 cpoe mean -2.03 vs +0.83 republished). Each floor follows the 2026-09-01
-#: rule for its measure (YoY: observed - 0.10, margin: 0.65 x observed, rounded down to 0.01); old floor,
-#: new floor and observed value are in models/dakota/dakota_gate.json. Floors sit below the observed values
-#: so they detect a regression in an input model; never lower them to make a build pass. CPOE is only
+#: whose cpoe was wrong (2024 cpoe mean -2.03 vs +0.83 republished). Each floor applies a rule consistent
+#: with the 2026-09-01 floors (YoY: observed - 0.10, margin: 0.65 x observed, rounded down to 0.01; each
+#: gives back its old floor from the old observation) to today's observation. play_level.dakota_record writes
+#: old floor, new floor and observed value to models/dakota/dakota_gate.json, and a test pins these constants
+#: to it. Both margins' 95% passer-bootstrap intervals include zero (same file): the floors catch a regression,
+#: they do not establish the premise. Never lower them to make a build pass. CPOE is only
 #: defined from 2006 (air-yards charting), so pre-2006 pairs cannot enter this gate at all.
 DAKOTA_CPOE_STABILITY_FLOOR: float = 0.38
 DAKOTA_STABILITY_FLOOR: float = 0.39
 DAKOTA_STABILITY_MARGIN_FLOOR: float = 0.02
+#: Floor on the premise itself, ``cpoe_yoy - epa_yoy`` (observed +0.0333 on the republished data): CPOE must stay the
+#: stabler input. The 2026-09-01 gate implied it (its CPOE floor, 0.60, sat above EPA's 0.4508); a CPOE floor re-derived
+#: below EPA's r no longer does, so it is gated on its own, by the margin rule (0.65 x observed, rounded down to 0.01).
+DAKOTA_PREMISE_MARGIN_FLOOR: float = 0.02
 #: Floor for agreement between the shipped linear blend and the published nflfastR GAM it approximates
 #: (observed r = 0.9023 pooled on the republished data, 2026-12-15; 0.8542 with floor 0.80 on the stale
 #: cache). Rule: observed - 0.05, rounded down to 0.05. This is the number that should move when either
@@ -908,6 +914,7 @@ def validate_dakota(
     *,
     min_dropbacks: int = DAKOTA_MIN_DROPBACKS,
     cpoe_stability_floor: float = DAKOTA_CPOE_STABILITY_FLOOR,
+    premise_margin_floor: float = DAKOTA_PREMISE_MARGIN_FLOOR,
     stability_floor: float = DAKOTA_STABILITY_FLOOR,
     stability_margin_floor: float = DAKOTA_STABILITY_MARGIN_FLOOR,
     gam_fidelity_floor: float = DAKOTA_GAM_FIDELITY_FLOOR,
@@ -931,8 +938,8 @@ def validate_dakota(
 
     Reported but deliberately NOT gated: ``forecast_r`` /
     ``forecast_r_gam`` / ``epa_forecast_r`` -- how well each predicts NEXT
-    season's EPA/play. Measured on model_pbp, the linear blend does not beat raw
-    EPA/play at that (0.3007 vs 0.4508; the GAM manages 0.4257). That is a real
+    season's EPA/play. Measured on the republished model_pbp (2026-12-15), the linear blend does not beat raw
+    EPA/play at that (0.4177 vs 0.4536; the GAM manages 0.4561). That is a real
     result and it is reported honestly, but it is a different estimand from the
     one the GAM was fit on (weighted WEEKLY rows, 5-attempt minimum), so it is a
     caveat on how the metric is described, not evidence the coefficients are
@@ -943,6 +950,7 @@ def validate_dakota(
             ``cpoe``). Needs >= 2 consecutive seasons from 2006 on.
         min_dropbacks: Qualifying dropback threshold per passer-season.
         cpoe_stability_floor: Floor on CPOE's year-over-year correlation.
+        premise_margin_floor: Floor on ``cpoe_yoy - epa_yoy`` (CPOE stays the stabler input).
         stability_floor: Floor on dakota's year-over-year correlation.
         stability_margin_floor: Floor on ``dakota_yoy - epa_yoy``.
         gam_fidelity_floor: Floor on corr(linear blend, published GAM).
@@ -990,6 +998,7 @@ def validate_dakota(
         "cpoe_yoy": cpoe_yoy,
         "dakota_yoy": dakota_yoy,
         "stability_margin": margin,
+        "premise_margin": cpoe_yoy - epa_yoy,
         "gam_fidelity": fidelity,
         "gam_mean_abs_diff": float(np.mean(np.abs(dakota - gam))),
         # Reported, not gated -- see the docstring.
@@ -998,6 +1007,7 @@ def validate_dakota(
         "epa_forecast_r": pearson_correlation(epa, epa_next),
         "gate_pass": bool(
             cpoe_yoy >= cpoe_stability_floor
+            and cpoe_yoy - epa_yoy >= premise_margin_floor
             and dakota_yoy >= stability_floor
             and margin >= stability_margin_floor
             and fidelity >= gam_fidelity_floor

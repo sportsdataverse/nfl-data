@@ -12,11 +12,15 @@ interpolating the committed GAM term curves reproduces ``mgcv::predict.gam``.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
 import polars as pl
+from model_training.play_level import validate as V
 from model_training.play_level.validate import (
+    DAKOTA_CPOE_STABILITY_FLOOR,
+    DAKOTA_GAM_FIDELITY_FLOOR,
     DAKOTA_LINEAR_COEFFICIENTS,
     dakota_gam_predict,
     dakota_passer_seasons,
@@ -25,6 +29,7 @@ from model_training.play_level.validate import (
 
 # Resolved from THIS file, not the CWD: pytest may be invoked from python/.
 ORACLE = Path(__file__).resolve().parents[1] / "models" / "oracles"
+GATE_RECORD = Path(__file__).resolve().parents[1] / "models" / "dakota" / "dakota_gate.json"
 
 
 def test_gam_interpolation_reproduces_mgcv():
@@ -98,8 +103,8 @@ def test_stable_cpoe_passes_the_gate():
     ``gam_fidelity`` is deliberately NOT floored here. It is a property of the
     real joint distribution of (EPA, CPOE) across passer-seasons, not of the
     coefficients alone, so no synthetic draw reproduces its real value; the real
-    measurement is 0.8542 on model_pbp 2006-2025 and lives in the constants'
-    docstrings, docs/models/dakota.md and the registry. Its floor is exercised by
+    measurement lives in models/dakota/dakota_gate.json (new_observed), which
+    docs/models/dakota.md and the registry read. Its floor is exercised by
     test_gam_fidelity_floor_bites below, which drives it low on purpose.
     """
     res = validate_dakota(
@@ -124,15 +129,35 @@ def test_gam_fidelity_floor_bites():
     unfloored = validate_dakota(frame, gam_fidelity_floor=0.0)
     assert unfloored["gate_pass"] is True, "the stability criteria still hold"
     res = validate_dakota(frame)
-    assert res["gam_fidelity"] < 0.80
+    assert res["gam_fidelity"] < DAKOTA_GAM_FIDELITY_FLOOR
     assert res["gate_pass"] is False, "the fidelity floor must be what fails it"
 
 
 def test_unstable_cpoe_fails_the_gate():
     """If CPOE stops being the stable input, the blend has lost its reason to exist."""
     res = validate_dakota(_pbp(150, (2023, 2024), cpoe_stability=0.0, seed=11))
-    assert res["cpoe_yoy"] < 0.60
+    assert res["cpoe_yoy"] < DAKOTA_CPOE_STABILITY_FLOOR
     assert res["gate_pass"] is False
+
+
+def test_premise_margin_floor_bites():
+    """CPOE must beat EPA on stability by the floor, not just clear its own absolute floor."""
+    frame = _pbp(150, (2023, 2024), cpoe_stability=0.95, seed=7)
+    open_floors = {"gam_fidelity_floor": 0.0}
+    ok = validate_dakota(frame, **open_floors)
+    assert ok["premise_margin"] == ok["cpoe_yoy"] - ok["epa_yoy"]
+    assert ok["gate_pass"] is True
+    res = validate_dakota(frame, premise_margin_floor=ok["premise_margin"] + 1e-6, **open_floors)
+    assert res["gate_pass"] is False, "the premise floor must be what fails it"
+
+
+def test_constants_are_the_recorded_floors():
+    """The floors in code are the ones models/dakota/dakota_gate.json derived and published."""
+    rec = json.loads(GATE_RECORD.read_text(encoding="utf-8"))
+    assert rec["floors"], "empty gate record"
+    for row in rec["floors"].values():
+        assert getattr(V, row["constant"]) == row["new_floor"], row["constant"]
+        assert row["new_observed"] >= row["new_floor"], row["constant"]
 
 
 def test_small_sample_fails_rather_than_passing_vacuously():

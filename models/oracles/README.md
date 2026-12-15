@@ -78,7 +78,7 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   nflverse republished every season with both. Against the 2026-12-01 downloads, the
   live `ep` moved on 46,886 of 47,109 rows in 2016, 48,654 of 48,922 in 2024 and
   47,960 of 48,201 in 2025 (mean -0.33 to -0.39), and the class probabilities
-  (`td_prob` …) on 90%. No unaffected partition is left to gate on, and E[points] over
+  (`td_prob` …) on 89%. No unaffected partition is left to gate on, and E[points] over
   the new class probabilities misses the MAE floor (0.115 on 2024-2025) because they
   come from a different model. This repo's EP model is labelled 7/3/2 like the
   pre-#618 one, and the gate floors were measured against it, so the gate scores
@@ -87,7 +87,9 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
 - **Source**: `nflverse/nflverse-data` release `pbp`, `play_by_play_<season>.parquet`,
   downloaded through `sportsdataverse.nfl.load_nfl_pbp` on 2026-06-17 (2025 on
   2026-06-24) into `python/.cache/nflverse_pbp/pbp_<season>.parquet`, before #618.
-  Source sha256:
+  The publish time is verifiable: the EP floors were measured on these files and
+  committed in d31463e3 on 2026-10-27, three weeks before #618 merged. sha256 of the
+  local cached files (nflverse publishes no per-asset hash):
 
   | season | sha256 | bytes |
   |---|---|---:|
@@ -110,6 +112,25 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   must match; 100.00% on 2016/2024/2025). A season outside the pin fails the gate
   instead of falling back to the live column. The live `ep` is kept and reported (rows
   moved, MAE and bias against it), never gated.
+- **Which seasons**: the EP gate always scores `validate.EP_GATE_SEASONS`, the eight
+  seasons the floors were measured on, whatever `--sample-seasons` says (that flag picks
+  the WP frame). The shipped booster passes the pool and fails every season from 2019
+  on alone, so the season set would otherwise decide the verdict (shipped sdv-py
+  `ep_model.ubj` against this pin, 2026-12-14):
+
+  | season | plays | r | MAE | bias | alone |
+  |---|---:|---:|---:|---:|---|
+  | 1999 | 39,099 | 0.9926 | 0.0862 | -0.0128 | pass |
+  | 2005 | 39,780 | 0.9984 | 0.0592 | -0.0085 | pass |
+  | 2012 | 40,426 | 0.9985 | 0.0568 | -0.0053 | pass |
+  | 2019 | 39,832 | 0.9969 | 0.1050 | +0.0526 | fail |
+  | 2022 | 41,604 | 0.9969 | 0.1041 | +0.0500 | fail |
+  | 2023 | 41,925 | 0.9970 | 0.1016 | +0.0480 | fail |
+  | 2024 | 41,483 | 0.9967 | 0.1043 | +0.0512 | fail |
+  | 2025 | 40,778 | 0.9967 | 0.1046 | +0.0512 | fail |
+  | pool | 324,927 | 0.9967 | 0.0904 | +0.0288 | pass |
+
+  The +0.05 bias from 2019 on predates #618; it is the model's, not the oracle's.
 - **Check**: on the threshold seasons the pinned gate reproduces the 2026-10-27 numbers
   exactly (r 0.9967, MAE 0.0904, bias +0.0288, 324,927 plays), and on the post-#618
   2016/2024/2025 downloads it gives the same per-season numbers as the June cache.

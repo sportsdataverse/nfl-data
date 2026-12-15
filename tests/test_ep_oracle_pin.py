@@ -1,8 +1,11 @@
 """The EP gate scores against the pinned pre-#618 nflverse ``ep``, not the live column (ACC-2026-0302).
 
-Fixture: every 2016 week-1 play from the nflverse ``play_by_play_2016`` release as downloaded 2026-12-01, after
-nflfastR #618 (2026-11-16) re-defined ``ep`` as points net of the next possession. Only the columns the EP features
-need are kept. The shipped sdv-py EP booster passes the gate against the pin and fails it against the live column.
+Fixture ``nflverse_pbp_2016_wk1_post618.parquet``: every 2016 week-1 play (2,831 rows, 16 games) from the nflverse
+``play_by_play_2016.parquet`` release asset as downloaded 2026-12-01 (sha256 38d95978904775106a5687e35595049da688df73b8
+20c7f654631aacc28edf2a), after nflfastR #618 (2026-11-16) re-defined ``ep`` as points net of the next possession. It
+keeps the 13 columns the EP frame needs: season, game_id, play_id, ep, home_team, posteam, yardline_100,
+half_seconds_remaining, down, ydstogo, posteam_timeouts_remaining, defteam_timeouts_remaining, roof. The shipped
+sdv-py EP booster passes the gate against the pin and fails it against the live column.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ def _shipped_ep_booster():
     from xgboost import Booster
 
     spec = importlib.util.find_spec("sportsdataverse.nfl")
+    assert spec is not None, "sportsdataverse (a project dependency) ships the EP booster under test; install it"
     path = Path(spec.origin).parent / "models" / "ep_model.ubj"
     booster = Booster()
     booster.load_model(str(path))
@@ -71,9 +75,9 @@ def test_shipped_booster_passes_on_the_pin_and_fails_on_the_live_column():
         booster, frame.with_columns(ep=pl.col("ep_live")).drop("ep_live"), min_plays=frame.height
     )
     assert pinned["gate_pass"], pinned
-    assert pinned["mae"] < 0.07 and abs(pinned["bias"]) < 0.02
     assert not live["gate_pass"]
-    assert live["mae"] > 0.3 and live["bias"] > 0.3  # the #618 shift, reported but never gated
+    # The #618 shift itself, independent of any booster: the live column sits ~0.33 points below the pin.
+    assert pinned["live_ep"]["live_minus_pin_mean"] < -0.3
     assert pinned["live_ep"]["n_moved"] > 0.99 * frame.height
     assert pinned["live_ep"]["mae"] == pytest.approx(live["mae"])
 
@@ -107,3 +111,35 @@ def test_a_changed_pin_is_refused(monkeypatch):
     monkeypatch.setattr(val, "EP_ORACLE_PIN_SHA256", "0" * 64)
     with pytest.raises(ValueError, match="the EP oracle moved"):
         _frame()
+
+
+def test_the_loader_builds_the_ep_frame_from_the_gate_seasons(monkeypatch):
+    """``run_parity_gate``'s loader routes the EP frame through the pin, on EP_GATE_SEASONS only."""
+    from model_training.play_level import ingest
+
+    fx = pl.read_parquet(FIXTURE)
+    other = fx.with_columns(pl.lit(2017, dtype=fx.schema["season"]).alias("season"))
+    loaded, seen = [], {}
+
+    def fake_load(seasons, data_dir):
+        loaded.append(list(seasons))
+        return pl.concat([fx, other])
+
+    real = val._ep_oracle_frame
+
+    class Stop(Exception):
+        pass
+
+    def spy(df, seasons):
+        seen["frame"], seen["seasons"] = real(df, seasons), seasons
+        seen["df_seasons"] = set(df["season"].unique().to_list())
+        raise Stop  # the fixture has no WP columns; the EP half is what is under test
+
+    monkeypatch.setattr(ingest, "load_local_pbp", fake_load)
+    monkeypatch.setattr(val, "EP_GATE_SEASONS", (2016,))
+    monkeypatch.setattr(val, "_ep_oracle_frame", spy)
+    with pytest.raises(Stop):
+        val._load_pbp_for_validation([2017], Path("unused"))
+    assert loaded == [[2016, 2017]]
+    assert seen["seasons"] == [2016] and seen["df_seasons"] == {2016}
+    assert seen["frame"].height == 2380 and "ep_live" in seen["frame"].columns

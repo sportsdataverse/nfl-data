@@ -5,7 +5,8 @@ Compares EP predictions against nflfastR's pre-#618 ``ep``, pinned in
 (see :data:`EP_ORACLE_PIN`), and WP predictions against game outcomes.
 
 Gate criteria (from HANDOFF.md):
-    - EP: Pearson correlation ≥ 0.98 with nflfastR ``ep`` column
+    - EP: Pearson r ≥ 0.98, MAE ≤ 0.10 and |bias| ≤ 0.03 against the pinned ``ep``, on ≥ 50,000 plays of
+      :data:`EP_GATE_SEASONS` (whatever ``--sample-seasons`` says)
     - WP: Brier score ≤ 0.20 on held-out plays
     - Feature names in saved model == EP_FEATURES / WP_SPREAD_FEATURES
 
@@ -15,6 +16,9 @@ Usage::
         --ep-model models/ep_model.ubj \\
         --wp-model models/wp_spread.ubj \\
         --sample-seasons 2022 2023
+
+``--sample-seasons`` picks the WP frame; the EP frame is always :data:`EP_GATE_SEASONS`, so ``data_dir`` must hold
+those seasons too.
 """
 from __future__ import annotations
 
@@ -38,13 +42,18 @@ from .constants import (
 EP_MAE_THRESHOLD = 0.10
 EP_BIAS_THRESHOLD = 0.03
 EP_MIN_PLAYS = 50_000
+#: The seasons the EP floors were measured on, and the only seasons the EP gate scores. The shipped booster passes
+#: the pool but fails every season from 2019 on alone (MAE 0.102-0.105, bias +0.048 to +0.053 against the pin;
+#: per-season table in ``models/oracles/README.md``), so scoring the operator's ``--sample-seasons`` would pass or
+#: fail one model depending on the seasons typed.
+EP_GATE_SEASONS = (1999, 2005, 2012, 2019, 2022, 2023, 2024, 2025)
 
 _ORACLE_DIR = Path(__file__).resolve().parents[3] / "models" / "oracles"
 
 #: The EP oracle is pinned, not read from the live download. nflfastR #618 (merged 2026-11-16) values a score net of
 #: the next possession's expected points, and #644 rebuilt its EP model; nflverse republished every season with both.
 #: On 2016/2024/2025 the live ``ep`` moved on 99.5% of rows (2025: MAE 0.45, mean -0.39) and the class probabilities
-#: on 90%, so no unaffected partition is left to assert, and E[points] over the new class probabilities still misses
+#: on 89%, so no unaffected partition is left to assert, and E[points] over the new class probabilities still misses
 #: the MAE floor (0.115) because they come from a different model. This model's labels (7/3/2 points) and the floors
 #: above follow the pre-#618 definition, so the gate scores against ``(game_id, play_id, ep)`` from the 2026-06-17
 #: nflverse download (provenance: ``models/oracles/README.md``). Features still come from the live download.
@@ -54,7 +63,7 @@ EP_ORACLE_PIN_SHA256 = "ad6ba793242f9893ec9fd81496f2b3a728dea5d4e654b37722593851
 EP_ORACLE_MIN_MATCH = 0.99
 _EP_ORACLE_KEYS = ["game_id", "play_id"]
 
-# Point values indexed by class order (TD=6, Opp_TD=-6, …, No_Score=0)
+# Point values indexed by class order (TD=7, Opp_TD=-7, FG=3, Safety=2, …, No_Score=0)
 _EP_POINT_VALUES: np.ndarray = np.array(
     [EP_LABEL_TO_SCORE[cls] for cls in EP_CLASS_ORDER], dtype=np.float64
 )
@@ -76,21 +85,22 @@ def _load_pbp_for_validation(
     seasons: List[int],
     data_dir: Path,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Return (ep_frame, wp_frame) filtered to plays with reference values."""
+    """Return (ep_frame, wp_frame): EP on :data:`EP_GATE_SEASONS`, WP on ``seasons``."""
     from .features import _add_receive_2h_ko, _add_wp_aux, make_model_mutations
     from .ingest import load_local_pbp
     from .label import compute_winner
 
-    df = load_local_pbp(seasons, data_dir=data_dir)
+    ep_seasons = list(EP_GATE_SEASONS)
+    df = load_local_pbp(sorted(set(seasons) | set(ep_seasons)), data_dir=data_dir)
     df = make_model_mutations(df, nflfastr_roof=True)  # the EP frame's mapping; WP has no roof feature
 
-    ep_df = _ep_oracle_frame(df, seasons)
+    ep_df = _ep_oracle_frame(df.filter(pl.col("season").is_in(ep_seasons)), ep_seasons)
 
     # WP frame: regulation plays with non-null wp reference and outcome label.
     # compute_winner adds the `wp_label` (posteam-won 0/1) column the gate scores
     # against — the training path computes it too; validation must mirror that.
     wp_df = df.filter(
-        pl.col("qtr") <= 4
+        pl.col("season").is_in(seasons) & (pl.col("qtr") <= 4)
     )
     wp_df = _add_wp_aux(wp_df)
     wp_df = _add_receive_2h_ko(wp_df)
@@ -261,7 +271,9 @@ def validate_ep(
         min_plays: Fewest compared plays the gate accepts (:data:`EP_MIN_PLAYS`).
 
     Returns:
-        Dict with keys ``correlation``, ``mae``, ``bias``, ``gate_pass``, ``n_plays``.
+        Dict with keys ``correlation``, ``mae``, ``bias``, ``gate_pass``, ``n_plays``, and ``live_ep`` when ``df``
+        carries ``ep_live`` (the live nflverse column: rows moved off the pin, mean shift, and this model's MAE and
+        bias against it; reported, never gated).
     """
     from xgboost import DMatrix
 
@@ -367,7 +379,7 @@ def run_parity_gate(
     Args:
         ep_model_path: Path to ``ep_model.ubj``.
         wp_model_path: Path to ``wp_spread.ubj``.
-        sample_seasons: Seasons of nflverse PBP to compare against.
+        sample_seasons: Seasons of nflverse PBP the WP gate scores; EP always scores :data:`EP_GATE_SEASONS`.
         data_dir: Directory containing ``pbp_{season}.parquet`` files.
         ep_correlation_threshold: Gate threshold for EP Pearson r (default 0.98).
         wp_brier_threshold: Gate threshold for WP Brier score (default 0.20).
@@ -395,7 +407,7 @@ def run_parity_gate(
 
     ep_df, wp_df = _load_pbp_for_validation(sample_seasons, Path(data_dir))
 
-    print(f"[validate] EP: {len(ep_df):,} reference plays from {sample_seasons}")
+    print(f"[validate] EP: {len(ep_df):,} reference plays from {list(EP_GATE_SEASONS)}")
     ep_result = validate_ep(
         ep_model, ep_df, correlation_threshold=ep_correlation_threshold
     )

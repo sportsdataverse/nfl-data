@@ -150,3 +150,18 @@ data_pipelines:
     wraps: sportsdataverse.nfl.nfl_player_war
     workflow: nfl_pbp_cron.yml
     release_tag: nfl_player_war
+  adjusted_breakdowns:
+    stage: python/nfl_data_12_adjusted_breakdowns.py
+    wraps: nfl_team_summaries.team_boards
+    workflow: null  # no cron yet: the first publish over 1999-current needs the owner's OK
+    release_tag: nfl_adjusted_breakdowns
+  special_teams_phase:
+    stage: python/nfl_data_13_special_teams_phase.py
+    wraps: nfl_team_summaries.team_boards
+    workflow: null  # no cron yet: the first publish over 1999-current needs the owner's OK
+    release_tag: nfl_special_teams_phase
+  team_week_profile:
+    stage: python/nfl_data_14_team_week_profile.py
+    wraps: nfl_team_summaries.team_boards
+    workflow: null  # no cron yet: the first publish over 1999-current needs the owner's OK
+    release_tag: nfl_team_week_profile

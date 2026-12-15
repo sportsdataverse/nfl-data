@@ -22,14 +22,20 @@ A relocated abbreviation (OAK, SD, STL) is folded onto the current franchise bef
 franchise is one team for the whole season. Identity columns, as stages 06 and 08 carry them:
 ``team_id`` is the ESPN team id, Int64, through the vendored crosswalk (an unknown abbreviation
 raises), with ``pos_team`` (the current nflverse abbreviation), ``team_name``, ``conference`` and
-``division``. Stage 14 keys games as stages 06 and 10 do: ``game_id`` is the ESPN event id (Int64, from
+``division``. Before the 2002 realignment (1999-2001) ``division`` is null, since today's divisions did
+not exist, and Seattle's ``conference`` is the AFC, as stage 06's opponent splits have it. Stage 14 keys games as stages 06 and 10 do: ``game_id`` is the ESPN event id (Int64, from
 nfl-raw's crosswalk; a played game with none raises from 2002, ESPN's first play-by-play season) beside
 ``nflverse_game_id``, ``season_type`` the ESPN code (2 regular season, 3 postseason), and
 ``opponent_id`` the opponent's ESPN team id.
 
-**Gate.** A season is written only when its frame has one row per key, team ids on every row and one
+**Gate.** A season is built only when its ``nfl_model_pbp`` holds every game the nflverse schedule
+scores as played for its season types, and no game the schedule lacks (an unscored scheduled game,
+such as 2022's suspended BUF-CIN, may be there): the one count not taken from the input itself.
+It is written only when its frame has one row per key, team ids on every row and one
 row per team it rates: 12 one per team with two or more regular-season games (the opponent fit rates
-no one before that), 13 one per team that ran a regular-season scrimmage play, 14 four per game. A
+no one before that), 13 one per team that ran a regular-season scrimmage play, 14 four per game,
+no team its own opponent, no ESPN ``game_id`` repeated for a team and side, and each offense row
+the mirror of its opponent's defense row (same plays). A
 season with no regular-season play yet, or (12) no team with two games yet, writes nothing and is
 not a failure (as stages 10 and 11).
 
@@ -52,13 +58,20 @@ from pathlib import Path
 
 import polars as pl
 
-from nfl_team_summaries.build import _SEASON_TYPE_CODE, ESPN_FIRST_SEASON, _teams_lookup
+from nfl_team_summaries.build import (
+    _SEA_AFC_THROUGH,
+    _SEA_ESPN_ID,
+    _SEASON_TYPE_CODE,
+    ESPN_FIRST_SEASON,
+    _teams_lookup,
+)
 from nfl_team_summaries.crosswalk import (
     attach_team_ids,
     canonical_abbr,
     load_espn_game_ids,
 )
 from nfl_team_summaries.input import load_model_pbp
+from nfl_team_summaries.ledger import load_schedule
 
 REPO = "sportsdataverse/sportsdataverse-data"
 #: the first nfl_model_pbp season
@@ -133,6 +146,14 @@ def team_board(rows: pl.DataFrame, season: int) -> pl.DataFrame:
     out = out.join(teams, on="team_id", how="left", validate="1:1").with_columns(
         season=pl.lit(season, pl.Int64)
     )
+    if season <= _SEA_AFC_THROUGH:
+        # before the 2002 realignment: today's divisions did not exist, and Seattle was in the AFC
+        out = out.with_columns(
+            division=pl.lit(None, out.schema["division"]),
+            conference=pl.when(pl.col("team_id") == _SEA_ESPN_ID)
+            .then(pl.lit("AFC"))
+            .otherwise(pl.col("conference")),
+        )
     return out.select(
         *_IDENTITY, *[c for c in rows.columns if c not in ("team_id", "pos_team")]
     ).sort("team_id")
@@ -158,6 +179,27 @@ def profile_board(rows: pl.DataFrame, season: int, espn_game_ids: pl.DataFrame) 
     return out.select(*_PROFILE_FRONT, *[c for c in out.columns if c not in _PROFILE_FRONT])
 
 
+def check_against_schedule(
+    pbp: pl.DataFrame, sched: pl.DataFrame, season_types: tuple[str, ...], season: int
+) -> None:
+    """Raise unless ``pbp`` holds every game ``sched`` scores as played, and no game ``sched`` lacks.
+
+    The other gate counts come from the same ``pbp`` sdv-py reads, so a truncated asset would pass them.
+    A scheduled game with no score (in progress, or 2022's suspended BUF-CIN) may be in ``pbp``.
+    """
+    kind = pl.when(pl.col("game_type") == "REG").then(pl.lit("REG")).otherwise(pl.lit("POST"))
+    sched = sched.filter(kind.is_in(list(season_types)))
+    played = set(sched.filter(pl.col("home_score").is_not_null())["game_id"].to_list())
+    have = set(pbp["game_id"].cast(pl.String).unique().to_list())
+    missing = sorted(played - have)
+    extra = sorted(have - set(sched["game_id"].to_list()))
+    if missing or extra:
+        raise ValueError(
+            f"model_pbp_{season} and the nflverse schedule disagree: {len(missing)} played game(s) "
+            f"missing {missing[:5]}, {len(extra)} game(s) not on the schedule {extra[:5]}"
+        )
+
+
 def _games_per_team(pbp: pl.DataFrame) -> pl.Series:
     return pbp.filter(_SCRIMMAGE).group_by("posteam").agg(pl.col("game_id").n_unique())["game_id"]
 
@@ -178,6 +220,27 @@ def gate(board: Board, out: pl.DataFrame, pbp: pl.DataFrame) -> None:
         games = pbp.filter(_SCRIMMAGE)["game_id"].n_unique()
         if out.height != 4 * games:
             raise ValueError(f"{board.tag}: {out.height} rows for {games} games (4 each)")
+        espn = out.filter(pl.col("game_id").is_not_null())
+        if espn.select("game_id", "team_id", "side").is_duplicated().any():
+            raise ValueError(f"{board.tag}: an ESPN game_id repeats for a team and side")
+        if (out["team_id"] == out["opponent_id"]).any():
+            raise ValueError(f"{board.tag}: a team is its own opponent")
+        key = ["nflverse_game_id", "team_id", "opponent_id", "plays"]
+        off = out.filter(pl.col("side") == "off").select(key).sort(key)
+        mirror = (
+            out.filter(pl.col("side") == "def")
+            .select(
+                "nflverse_game_id",
+                pl.col("opponent_id").alias("team_id"),
+                pl.col("team_id").alias("opponent_id"),
+                "plays",
+            )
+            .sort(key)
+        )
+        if not off.equals(mirror):
+            raise ValueError(
+                f"{board.tag}: an offense row is not the mirror of its opponent's defense row"
+            )
         return
     teams = int((_games_per_team(pbp) >= board.min_games).sum())
     if out.height != teams:
@@ -199,6 +262,7 @@ def build_season(board: Board, season: int, pbp_dir: str | Path | None) -> pl.Da
     pbp = pbp.filter(pl.col("season_type").is_in(board.season_types)).with_columns(
         canonical_abbr(c) for c in _TEAM_COLUMNS if c in pbp.columns
     )
+    check_against_schedule(pbp, load_schedule(season), board.season_types, season)
     if (_games_per_team(pbp).max() or 0) < board.min_games:
         # 12's opponent fit rates no team before its second game (a week-1 season, as stage 10)
         return None

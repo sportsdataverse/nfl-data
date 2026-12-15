@@ -106,7 +106,11 @@ def test_data_stages_and_manifest_agree_bidirectionally():
     assert files == manifest, f"files-only={files - manifest}, manifest-only={manifest - files}"
     for name, m in _data_pipelines().items():
         assert (ROOT / m["stage"]).is_file(), f"{name} stage script missing"
-        assert (ROOT / ".github" / "workflows" / m["workflow"]).is_file(), f"{name} workflow missing"
+        # a stage with no cron yet says so with ``workflow: null``
+        if m["workflow"] is not None:
+            assert (ROOT / ".github" / "workflows" / m["workflow"]).is_file(), (
+                f"{name} workflow missing"
+            )
 
 
 def test_data_stage_modules_import_and_expose_main():

@@ -3,7 +3,9 @@ name: tests
 # Offline test gate. Added 2026-08-03: this repo had no CI for its Python
 # suite, which is how a stale test and an unsynced env both sat undetected --
 # and how the sibling cfbfastR-cfb-data was the ONLY repo to notice when a
-# layout change broke test collection. These tests touch no network.
+# layout change broke test collection. The tests touch no network beyond the
+# sha256-pinned parity oracles (fastrmodels' EP booster, release nfl4th_oracle),
+# which a test fetches once and this workflow caches.
 on:
   push:
     branches: [main]
@@ -47,6 +49,14 @@ jobs:
       - name: Install
         # --frozen: a PR must not silently re-resolve the lockfile.
         run: uv sync --frozen --dev
+
+      - name: Cache parity oracles
+        uses: actions/cache@v5
+        with:
+          path: |
+            python/.cache/fastrmodels
+            python/.cache/nfl4th_oracle
+          key: nfl-parity-oracles-${{ hashFiles('python/model_training/play_level/validate.py', 'python/model_training/decision_models/validate.py') }}
 
       - name: Tests
         # --no-sync: `uv run` would otherwise re-sync and undo the --frozen

@@ -64,10 +64,15 @@ def full_sources(tmp_path, monkeypatch):
 
 def _stamped(spec, **gate):
     """A card whose gate stamp is a pass of today's gate on ``spec``'s window, with ``gate`` overriding it."""
-    from model_training.play_level.validate import EP_ORACLE_PIN_SHA256, ep_gate_ceilings
+    from model_training.play_level.validate import (
+        EP_ORACLE_PIN_SHA256,
+        EP_ORACLE_SHA256,
+        ep_gate_ceilings,
+    )
 
     stamp = {"verdict": "PASS", "seasons": {str(s): {} for s in spec["gate_seasons"]},
-             "oracle_pin_sha256": EP_ORACLE_PIN_SHA256, "ceilings": ep_gate_ceilings()}
+             "oracle_sha256": EP_ORACLE_SHA256, "oracle_pin_sha256": EP_ORACLE_PIN_SHA256,
+             "ceilings": ep_gate_ceilings()}
     return {"training_seasons": spec["training_seasons"], "gate": stamp | gate}
 
 
@@ -76,7 +81,8 @@ def test_check_gated_wants_a_pass_of_todays_gate():
     bundle.check_gated("ep_model.ubj", _stamped(spec), spec)
     for card in (
         None, {}, _stamped(spec, verdict="FAIL"), _stamped(spec, seasons={"2023": {}}),
-        _stamped(spec, oracle_pin_sha256="another"), _stamped(spec, ceilings={}),
+        _stamped(spec, oracle_pin_sha256="another"), _stamped(spec, oracle_sha256="another"),
+        _stamped(spec, ceilings={}),
         {**_stamped(spec), "training_seasons": [2018, 2019]},
     ):
         with pytest.raises(ValueError, match="no passing gate stamp"):

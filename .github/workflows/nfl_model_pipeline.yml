@@ -97,15 +97,9 @@ jobs:
               fi
             done
           fi
-          # The decision stages (06-11) validate against nfl4th oracle artifacts that exist only
-          # on a workstation (decision_models/validate.py ORACLE_DIR): on a runner they fail at
-          # the gate. Stage 10 is the exception: it fetches its oracle from the nfl4th release
-          # (validate.load_wp_oracle, sha256-pinned). A dry run skips them all, loudly. The cron
-          # and a plain dispatch still run them.
-          if [ "${DRY_RUN}" = "true" ] && [ "${NUM}" -ge 6 ]; then
-            SELECTED=false
-            echo "::warning ::${STAGE} skipped in dry run: its oracle inputs (sdv-py-stats/dev/nfl4th_artifacts) are not on the runner"
-          fi
+          # The decision stages (06-11) fetch their sha256-pinned oracles on the runner: 06-09 and 11
+          # from this repo's release nfl4th_oracle (decision_models/validate.oracle_path), 10 from
+          # nfl4th's own release (validate.load_wp_oracle). So a dry run runs and gates them too.
           echo "selected=${SELECTED}" >> "$GITHUB_OUTPUT"
           echo "stage ${STAGE}: selected=${SELECTED}"
 
@@ -145,6 +139,19 @@ jobs:
         run: |
           uv pip install --reinstall --refresh \
             "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"
+
+      # The sha256-pinned parity oracles (EP: fastrmodels; 06-11: release nfl4th_oracle and nfl4th's WP).
+      # A miss is fetched by the stage itself; the key moves with the pins.
+      - name: Cache parity oracles
+        if: steps.sel.outputs.selected == 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            nfl-data/python/.cache/fastrmodels
+            nfl-data/python/.cache/nfl4th_oracle
+            nfl-data/python/.cache/nfl4th
+          # per stage: each stage fetches only its own oracle, so a shared key would hold one stage's file
+          key: nfl-parity-oracles-${{ matrix.stage }}-${{ hashFiles('nfl-data/python/model_training/play_level/validate.py', 'nfl-data/python/model_training/decision_models/validate.py') }}
 
       # Fail in seconds on a broken surface rather than after a multi-hour fit.
       - name: Verify trainer surface imports

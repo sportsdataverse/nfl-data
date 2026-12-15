@@ -16,7 +16,7 @@ Usage examples::
     uv run python -m model_training.play_level train \\
         --seasons 1999 2025
 
-    # Validate saved models on the held-out 2022-2025 (EP against the pinned pre-#618 ep, each season and pooled):
+    # Validate saved models on the held-out 2022-2025 (EP against the published pre-#618 nflfastR EP model, each season and pooled):
     uv run python -m model_training.play_level validate \\
         --ep-model models/ep_model.ubj \\
         --wp-model models/wp_spread.ubj
@@ -244,7 +244,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_val.add_argument("--wp-model", required=True, metavar="PATH",
                        help="Path to wp_spread.ubj")
     p_val.add_argument("--sample-seasons", nargs="+", type=int, default=None,
-                       metavar="YEAR", help="Seasons to score (EP against the pinned pre-#618 nflfastR ep, each season "
+                       metavar="YEAR", help="Seasons to score (EP against the published pre-#618 nflfastR EP model, each season "
                        "alone and pooled; WP against outcomes). Default: constants.EP_GATE_SEASONS (2022-2025), which "
                        "must lie outside the EP booster's training seasons; constants.EP_ERA_SEASONS are gated too")
     p_val.add_argument("--data-dir", default="data", metavar="DIR",

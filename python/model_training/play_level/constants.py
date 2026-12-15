@@ -64,12 +64,13 @@ EP_ROOF_MAPPING = "nflfastr"
 #: one shift for the whole era4 bucket. Adding 2020-2021 alone reproduces it: a 1999-2021 refit sat +0.048 above the
 #: pin on held-out 2022-2025, with a holdout log loss of 1.2917 against 1.2909 for 1999-2019 (2026-12-15, not
 #: significance-tested). Why those two seasons do it is not established. 2020-2021 are neither trained on nor gated:
-#: the pinned oracle (``models/oracles/nflverse_ep_pre618.parquet``), exported once, has no rows for them; extending
-#: it to them is a separate decision.
+#: the pin (``models/oracles/nflverse_ep_pre618.parquet``), exported once, has no rows for them, and the gate needs
+#: it to check its oracle; extending it to them is a separate decision.
 EP_TRAINING_SEASONS: tuple[int, int] = (1999, 2019)
 
 #: Held-out seasons the EP parity gate scores, each alone and pooled (``validate.run_parity_gate``); disjoint from
-#: :data:`EP_TRAINING_SEASONS` and all in the pinned pre-#618 oracle. ``models/manifest.yaml`` names the same list.
+#: :data:`EP_TRAINING_SEASONS` and all in the pre-#618 pin that checks the gate's oracle. ``models/manifest.yaml``
+#: names the same list.
 EP_GATE_SEASONS: list[int] = [2022, 2023, 2024, 2025]
 
 #: One pinned season per era inside :data:`EP_TRAINING_SEASONS` (era0 1999, era1 2005, era2 2012, era3 2016, era4

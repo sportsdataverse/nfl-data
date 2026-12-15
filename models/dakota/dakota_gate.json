@@ -1,8 +1,8 @@
 {
  "what": "dakota gate floors (play_level.validate.validate_dakota), re-derived on the republished model_pbp 2006-2025 (owner 2026-12-15 19:31Z)",
  "why": "The 2026-09-01 floors were measured on a stale model_pbp cache whose cpoe came from an earlier CP model (2024 cpoe mean -2.03; +0.83 in the release, +0.98 in nflverse). The 2026-10-29 re-run (CPOE YoY 0.7459) scored nflverse plays with the CP refit candidate (#88), not nflverse's own cpoe. On nflverse's own cpoe the gate reads like the republished release (cross_check_nflverse_cpoe).",
- "generated": "2026-12-15T21:34:22+00:00",
- "code_commit": "907fad9abd6dfd99369b9dbceec2e54ff8a70e0c",
+ "generated": "2026-12-15T23:03:06+00:00",
+ "code_commit": "09666fdfbe3607935bd3cb44a8adea8947851f74",
  "data": {
   "source": "sportsdataverse-data release nfl_model_pbp",
   "asset_updated_at": {
@@ -77,6 +77,7 @@
    "passes": true
   }
  },
+ "gate_pass": true,
  "margin_ci95_passer_bootstrap": {
   "premise_margin": [
    -0.0522,
@@ -86,6 +87,12 @@
    -0.0337,
    0.1137
   ]
+ },
+ "bootstrap": {
+  "n_boot": 500,
+  "seed": 0,
+  "unit": "passer (all of a passer's pairs together)",
+  "interval": "percentile, 2.5 to 97.5"
  },
  "reported_not_gated": {
   "epa_yoy": 0.4536,

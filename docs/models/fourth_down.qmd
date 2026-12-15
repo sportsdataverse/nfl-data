@@ -59,6 +59,9 @@ fd_path, fd_stamp = _release_asset("nfl_model_artifacts", "fd_model.ubj", CACHE)
 fd_card = json.loads(_release_asset("nfl_model_artifacts", "fd_model.card.json", CACHE)[0].read_text(encoding="utf-8"))
 fd_sha = hashlib.sha256(fd_path.read_bytes()).hexdigest()
 assert fd_sha == fd_card["booster_sha256"], (fd_sha, fd_card["booster_sha256"])
+# the prose below says SCHEMA_REV 16 files are scored with this booster (python/nfl_espn_build/config.py pins it
+# there): a republished booster has to update that paragraph, so the render stops here instead of misreporting
+assert fd_sha.startswith("a14f3e1e71fb"), fd_sha
 bst = xgb.Booster()
 bst.load_model(str(fd_path))
 pbp = pl.read_parquet(_release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0])
@@ -79,6 +82,8 @@ _m24 = _go_rec_match(pl.read_parquet(
     _release_asset("nfl_model_pbp", "model_pbp_2024.parquet", CACHE)[0],
     columns=["down", "fourth_down_recommendation", "go_wp_diff"],
 ))
+# fourth_down_recommendation == "go" exactly where go_wp_diff == 0, both seasons
+assert _m25[0] == _m25[1] == _m25[2] and _m24[0] == _m24[1] == _m24[2], (_m25, _m24)
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))
@@ -102,7 +107,7 @@ distance-to-go), and compared with the latest published season's **empirical**
 ## Model features
 
 **14 features**; one row per 3rd/4th-down scrimmage play (`{python} f"{min(_train)}–{max(_train)}"`
-without `{python} ", ".join(str(s) for s in _excluded) or "none"`, the R1 refit's holdout; `qb_kneel==0`,
+minus `{python} "–".join(str(s) for s in _excluded) or "no season"`, the R1 holdout; `qb_kneel==0`,
 `week<=17`). The label is `yards_gained` clamped to **[−10, 65]** and shifted into
 **76 ordinal classes** (`label = yards_gained + 10`).
 
@@ -126,16 +131,19 @@ P(first down) for any distance-to-go is recovered by summing class probabilities
 for gains ≥ the distance.
 
 **Evaluation.** The shipped booster is the R1 refit
-(`models/fourth_down/PREREG_fd_wp_refit_r1.md`): on the 2022–2023 holdout (14,816 plays,
-511 games) its Brier is within the pre-registered non-inferiority margin of the
-previous fit (R1 − A +0.000142, 97.5% upper +0.000187;
-`fd_wp_refit_r1.gate.json`). The previous fit's parity against the converted
+(`models/fourth_down/PREREG_fd_wp_refit_r1.md`). On the 2022–2023 holdout (14,816 plays,
+511 games) it passed the pre-registered non-inferiority rule against the previous fit
+on both halves: Brier R1 − A +0.000142 (97.5% upper +0.000187, margin 0.0005) and
+calibration error −0.000081 (upper +0.00272, margin 0.005)
+(`models/fourth_down/fd_wp_refit_r1.gate.json`). It is slightly worse on Brier, inside
+the margin, and the holdout seasons were in the previous fit's training data
+(disclosure 1 of the addendum), so the comparison favors the old fit. The previous fit's parity against the converted
 nflverse artifact was a **mean-gain correlation of 0.9856** (informational —
 era-aware full-history retrain vs the nfl4th 2014–19 oracle) — see
 [Parity](parity.md).
 
-**Which booster scores the release.** `nfl_model_pbp` from `SCHEMA_REV` 16 on
-(sdv-py #1469, rebuilt 2026-12-13) is scored with this booster and the decision WP
+**Which booster scores the release.** `nfl_model_pbp` from this repo's `SCHEMA_REV` 16 on
+([sportsdataverse-py#1469](https://github.com/sportsdataverse/sportsdataverse-py/pull/1469), rebuilt 2026-12-13) is scored with this booster and the decision WP
 on `nfl_model_artifacts`. The previous pair stays frozen on `nfl_4th_down_models`
 for older sdv-py installs; files built before rev 16 (for example the
 2026-12-03 upload) used it. Rescoring a release with the other pair moves the
@@ -223,11 +231,9 @@ it is never satisfied on any play in any season — and a table built on it
 silently reports "the model never says go" plus an agreement rate that is really
 just the share of 4th downs teams did not go for. This document made that
 mistake until 2026-09-01. The unambiguous column is
-`fourth_down_recommendation`, which matches `go_wp_diff == 0` (go
-recommendations with a zero `go_wp_diff`, of all go recommendations, and all rows
-with a zero `go_wp_diff`: 2025 `{python} f"{_m25[0]:,} of {_m25[1]:,}; {_m25[2]:,}"`,
-2024 `{python} f"{_m24[0]:,} of {_m24[1]:,}; {_m24[2]:,}"`), so it is what the
-tables below use.
+`fourth_down_recommendation`: in 2025 all `{python} f"{_m25[1]:,}"` go
+recommendations, and no other row, have `go_wp_diff == 0` (2024: `{python} f"{_m24[1]:,}"`),
+so it is what the tables below use.
 
 ```{python}
 dec = pbp.filter((pl.col("down") == 4) & pl.col("fourth_down_recommendation").is_not_null())
@@ -371,8 +377,8 @@ gt_show(
 
 Three things this makes visible that the league-wide number cannot:
 
-- **The spread is large, and it survives sampling variation.** Go-rate-when-the-
-  model-says-go runs from `{python} f"{_bot['go_when_should']:.0%} to {_top['go_when_should']:.0%}"`
+- **The spread is large, and it survives sampling variation.** The go rate when
+  the model says go runs from `{python} f"{_bot['go_when_should']:.0%} to {_top['go_when_should']:.0%}"`
   across coaches — the most aggressive coach in the sample goes
   `{python} f"{_top['go_when_should'] / _bot['go_when_should']:.1f}"` times as often as the most
   conservative *in the same recommended situations*. A range of point estimates alone would not establish
@@ -390,7 +396,7 @@ Three things this makes visible that the league-wide number cannot:
   `{python} f"{(1-_reliability)*100:.0f}"`% of the visible spread is sampling
   error. Shrinking each coach toward the league rate by his own precision narrows
   the range from `{python} f"{_rng_raw*100:.1f}"` pp to
-  `{python} f"{_rng_shr*100:.1f}"` pp and the "twice as often" ratio to
+  `{python} f"{_rng_shr*100:.1f}"` pp and the max/min ratio from `{python} f"{_ratio_raw:.1f}"`× to
   `{python} f"{_ratio_shr:.1f}"`×. **Both readings are true: the spread is real
   (Wilson) and smaller than it looks (shrinkage) — quote the shrunk range.** The
   *ordering* is durable: `{python} f"{_churn}"` coaches move five or more places
@@ -409,7 +415,7 @@ Three things this makes visible that the league-wide number cannot:
   `actual_go_rate`, when comparing coaches.
 
 The WP column is deliberately the *per-decision* average rather than a season
-total, so a coach with 659 decisions is not penalised against one with 154 for
+total, so a coach with 659 decisions is not penalized against one with 154 for
 merely having coached more games.
 
 ## Decision surface
@@ -445,7 +451,7 @@ but it does bound how much weight a single flagged decision can carry.
 | `objective` | multi:softprob (num_class=76) |
 | `features` | 14 (era0..4 + see above) |
 | `label` | yards_gained + 10 (clamped −10..65) |
-| `training_seasons` | `{python} f"{min(_train)}–{max(_train)} without {', '.join(map(str, _excluded))} ({fd_card['n_training_rows']:,} plays)"` |
+| `training_seasons` | `{python} f"{min(_train)}–{max(_train)} minus {', '.join(map(str, _excluded)) or 'no season'} ({fd_card['n_training_rows']:,} plays)"` |
 | `hyperparameters` | `{python} f"eta={fd_card['hyperparameters']['eta']}, max_depth={fd_card['hyperparameters']['max_depth']}, nrounds={fd_card['hyperparameters']['nrounds']}"` |
 | `lineage` | nfl4th go-for-it model; R1 refit (`models/fourth_down/PREREG_fd_wp_refit_r1.md`) |
 | `parity` | mean-gain corr 0.986 for the previous fit (informational; full-history vs nfl4th 2014–19) |
@@ -456,8 +462,9 @@ but it does bound how much weight a single flagged decision can carry.
 
 - **Resolved (2026-09-01, PR #29):** *Coach-level tendencies* — decision
   calibration is now indexed by head coach (2021–2025, 42 coaches with >=150
-  decisions). Go-rate within model-recommended situations spans 25%–50% against
-  a 36% league rate, and every coach in the sample sits below the model.
+  decisions). Go-rate within model-recommended situations spanned 25%–50% against
+  a 36% league rate at the time (the table above has the current values), and every
+  coach in the sample sat below the model.
 - **Resolved (2026-09-01, PR #29):** the decision table's `go_wp_diff > 0` test
   was never satisfiable — the `*_wp_diff` columns are differences against the
   best option, so they are always `<= 0`. It now reads

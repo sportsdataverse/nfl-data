@@ -24,15 +24,15 @@ import polars as pl
 
 from .constants import (
     EP_CLASS_ORDER,
+    EP_ERA_SEASONS,
     EP_FEATURES,
     EP_GATE_SEASONS,
     EP_LABEL_TO_SCORE,
     EP_TRAINING_SEASONS,
 )
 
-RECORD = Path(__file__).resolve().parents[3] / "models" / "ep" / "ep_refit_r1.gate.json"
-#: Pinned seasons inside the training window: scored and reported, never gated.
-IN_SAMPLE_REPORTED = [1999, 2005, 2012, 2016, 2019]
+_REPO = Path(__file__).resolve().parents[3]
+RECORD = _REPO / "models" / "ep" / "ep_refit_r1.gate.json"
 #: The 1999-2025 booster the diagnosis explains (sdv-py #1027, 2026-10-27).
 REFERENCE_EP_SHA256 = "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521"
 _POINTS = np.array([EP_LABEL_TO_SCORE[c] for c in EP_CLASS_ORDER], dtype=np.float64)
@@ -46,6 +46,35 @@ def _row(d: Dict[str, Any]) -> Dict[str, Any]:
     keys = {"plays": "n_plays", "r": "correlation", "mae": "mae", "bias": "bias"}
     out = {k: int(d[v]) if k == "plays" else round(d[v], 4) for k, v in keys.items()}
     return {**out, "pass": d["gate_pass"]}
+
+
+def _commit() -> str:
+    """The code this record came from: ``HEAD``, marked ``-dirty`` when the worktree has uncommitted changes."""
+    import subprocess
+
+    def git(*a: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(_REPO), *a], capture_output=True, text=True, check=True
+        ).stdout
+
+    return git("rev-parse", "HEAD").strip() + (
+        "-dirty" if git("status", "--porcelain", "--untracked-files=no") else ""
+    )
+
+
+def _reference_on_gate_frame(reference_ep: Path, data_dir: Path) -> Dict[str, Any]:
+    """The reference booster scored exactly as the gate scores the candidate (same frame, ceilings and floors)."""
+    from . import validate as v
+
+    ref = v._load_model(reference_ep)
+    df, _ = v._load_pbp_for_validation(EP_GATE_SEASONS, data_dir)
+    rows = {
+        str(s): _row(
+            v.validate_ep(ref, df.filter(pl.col("season") == s), min_plays=v.EP_MIN_SEASON_PLAYS)
+        )
+        for s in EP_GATE_SEASONS
+    }
+    return {**rows, "pooled": _row(v.validate_ep(ref, df))}
 
 
 def _domain(seasons: List[int], data_dir: Path) -> pl.DataFrame:
@@ -110,6 +139,7 @@ def diagnosis(data_dir: Path, reference_ep: Path) -> Dict[str, Any]:
             "more next-score points per play, which shifts the whole era4 bucket"
         ),
         "reference_booster_sha256": REFERENCE_EP_SHA256,
+        "reference_on_gate_frame": _reference_on_gate_frame(reference_ep, data_dir),
         "reference_minus_pre618_ep_by_season": {
             str(s): round(m, 4) for s, m in by_season.select("season", "minus").rows()
         },
@@ -118,35 +148,34 @@ def diagnosis(data_dir: Path, reference_ep: Path) -> Dict[str, Any]:
         },
         "holdout_window_comparison": windows,
         "note": (
-            f"EP training domain (REG snaps with a down); holdout {EP_GATE_SEASONS} is {len(yh):,} plays; the "
-            "log-loss difference is not significance-tested"
+            "reference_on_gate_frame scores the reference booster on the gate's frame, like gate.seasons; the "
+            f"by-season shift and the window comparison use the EP training domain (REG snaps with a down; holdout "
+            f"{EP_GATE_SEASONS} is {len(yh):,} plays there); the log-loss difference is not significance-tested"
         ),
     }
 
 
 def run(data_dir: Path, wp_model: Path, reference_ep: Path, out_dir: Path) -> Dict[str, Any]:
-    """Train the candidate, gate it, score the in-sample seasons, and return the gate record."""
+    """Train the candidate, gate it, and return the gate record."""
     from . import validate as v
     from .pipeline import run_ep_pipeline
 
     ep = run_ep_pipeline(list(range(1999, 2026)), data_dir=data_dir, models_dir=out_dir)
     res = v.run_parity_gate(ep, wp_model, data_dir=data_dir)
     g = res["ep"]
-    model = v._load_model(ep)
-    ins, _ = v._load_pbp_for_validation(IN_SAMPLE_REPORTED, data_dir)
-    in_sample = {
-        s: v.validate_ep(model, ins.filter(pl.col("season") == s), min_plays=1)
-        for s in IN_SAMPLE_REPORTED
-    }
     lo, hi = EP_TRAINING_SEASONS
     return {
         "status": "complete",
         "decision": "owner 2026-12-15 01:50 ET: 'Refit EP' (instead of pinning the gate to pooled seasons)",
+        "code_commit": _commit(),
         "rule": (
-            f"EP vs the pinned pre-#618 nflfastR ep on held-out seasons {EP_GATE_SEASONS}, each season alone and "
-            f"pooled: r >= 0.98, MAE <= {v.EP_MAE_THRESHOLD}, |bias| <= {v.EP_BIAS_THRESHOLD} (the worst held-out "
-            f"season rounded up to the next 0.01; they were 0.10 / 0.03); >= {v.EP_MIN_PLAYS:,} pooled plays; gate "
-            "seasons disjoint from the card's training_seasons (validate.run_parity_gate)"
+            f"EP vs the pinned pre-#618 nflfastR ep on held-out seasons {EP_GATE_SEASONS}, each season alone "
+            f"(>= {v.EP_MIN_SEASON_PLAYS:,} plays) and pooled (>= {v.EP_MIN_PLAYS:,}): r >= 0.98, MAE <= "
+            f"{v.EP_MAE_THRESHOLD}, |bias| <= {v.EP_BIAS_THRESHOLD} (the worst held-out season rounded up to the "
+            f"next 0.01; they were 0.10 / 0.03); the era seasons {EP_ERA_SEASONS} inside the training window, each "
+            f"alone: r >= 0.98, MAE <= {v.EP_ERA_MAE_THRESHOLD}, |bias| <= {v.EP_ERA_BIAS_THRESHOLD} (the worst era "
+            "season rounded up the same way); gate seasons disjoint from the training_seasons of a card whose "
+            "booster_sha256 is the booster's (validate.run_parity_gate)"
         ),
         "candidate": {
             "booster_sha256": _sha(ep),
@@ -155,6 +184,7 @@ def run(data_dir: Path, wp_model: Path, reference_ep: Path, out_dir: Path) -> Di
         },
         "inputs_sha256": {
             "ep_oracle_pin": _sha(v.EP_ORACLE_PIN),
+            "wp_spread": _sha(wp_model),
             **{f"pbp_{s}": _sha(Path(data_dir) / f"pbp_{s}.parquet") for s in range(1999, 2026)},
         },
         "pbp_source": (
@@ -164,11 +194,16 @@ def run(data_dir: Path, wp_model: Path, reference_ep: Path, out_dir: Path) -> Di
         "gate": {
             "seasons": {str(k): _row(r) for k, r in g["by_season"].items()},
             "pooled": _row(g),
+            "era_seasons": {str(k): _row(r) for k, r in g["era"].items()},
             "verdict": "PASS" if g["gate_pass"] else "FAIL",
-            "features_from": "the pre-#618 download, so the live-ep drift the gate reports is 0 rows by construction",
-            "wp_brier_reported": round(res["wp"]["brier_score"], 4),
+            "features_from": (
+                "--data-dir, here the pre-#618 download, so the live-ep drift the gate reports is 0 rows by "
+                "construction; `validate` on a later download scores features nflverse has since revised and "
+                "need not reproduce these numbers exactly"
+            ),
+            "wp_brier": round(res["wp"]["brier_score"], 4),
+            "wp_note": "in-sample: the WP boosters train on 1999-2025",
         },
-        "in_sample_reported_not_gated": {str(s): _row(r) for s, r in in_sample.items()},
         "diagnosis": diagnosis(data_dir, reference_ep),
     }
 

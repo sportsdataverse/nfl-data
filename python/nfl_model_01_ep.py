@@ -16,6 +16,7 @@ from pathlib import Path
 
 def main(argv: list[str] | None = None) -> int:
     from model_training._stage import parse_seasons, play_level_parser, run_stage
+    from model_training.play_level.pipeline import _ep_training_seasons
 
     args = play_level_parser("nfl_model_01_ep").parse_args(argv)
     seasons = parse_seasons(args.seasons)
@@ -29,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
 
     return run_stage(
         name="ep", suite="play_level", force=args.force,
-        config={"model": "ep", "seasons": seasons, "source": "nflverse"},
+        config={"model": "ep", "seasons": _ep_training_seasons(seasons), "source": "nflverse"},
         artifacts=[Path(args.models_dir) / "ep_model.ubj"],
         train=train,
     )

@@ -84,7 +84,7 @@ class TestRunEpPipeline:
         monkeypatch.setattr(pipeline_mod, "_train_ep", lambda df, output_path: _mock_booster())
 
         run_ep_pipeline(list(range(2017, 2026)), data_dir=tmp_path, models_dir=tmp_path, download=False)
-        assert called["seasons"] == [2017, 2018, 2019]  # 2020-2025 are the gate's holdout
+        assert called["seasons"] == [2017, 2018, 2019]  # EP_TRAINING_SEASONS ends at 2019
         card = json.loads((tmp_path / "ep_model.json").read_text(encoding="utf-8"))
         assert card["training_seasons"] == [2017, 2019]
         assert card["roof_mapping"] == "nflfastr" and card["gate_seasons"] == [2022, 2023, 2024, 2025]

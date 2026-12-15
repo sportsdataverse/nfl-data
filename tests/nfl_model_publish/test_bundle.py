@@ -46,8 +46,13 @@ def _tag(staged, *, stale=()):
 
 
 @pytest.fixture()
-def full_sources(tmp_path):
-    """Every bundle model present, as real boosters: sdv-py's where it ships one, else its two_pt booster."""
+def full_sources(tmp_path, monkeypatch):
+    """Every bundle model present, as real boosters: sdv-py's where it ships one, else its two_pt booster.
+
+    sdv-py's ep_model.ubj is not the booster models/ep's gate record passed, so the gate check is off here;
+    the check_gated tests cover it.
+    """
+    monkeypatch.setattr(bundle, "_gate_records", lambda: {})
     play, decision = tmp_path / "models", tmp_path / "out"
     for suite, d in (("play_level", play), ("decision_models", decision)):
         d.mkdir()
@@ -55,6 +60,28 @@ def full_sources(tmp_path):
             src = SDV_MODELS / name
             shutil.copyfile(src if src.is_file() else SDV_MODELS / "two_pt_model.ubj", d / name)
     return play, decision, tmp_path / "stage"
+
+
+def test_ep_ships_only_the_booster_its_gate_record_passed(tmp_path):
+    record = bundle._gate_records()["ep_model.ubj"]
+    passed = json.loads(record.read_text(encoding="utf-8"))["candidate"]["booster_sha256"]
+    bundle.check_gated("ep_model.ubj", passed, record)
+    with pytest.raises(ValueError, match="only the booster its gate passed ships"):
+        bundle.check_gated("ep_model.ubj", sha256(SDV_MODELS / "ep_model.ubj")[7:], record)
+    failed = tmp_path / "failed.gate.json"
+    failed.write_text(json.dumps({"candidate": {"booster_sha256": passed}, "gate": {"verdict": "FAIL"}}),
+                      encoding="utf-8")
+    with pytest.raises(ValueError, match=r"\(FAIL\)"):
+        bundle.check_gated("ep_model.ubj", passed, failed)
+
+
+def test_staging_an_ungated_ep_booster_is_refused(tmp_path):
+    play, decision = tmp_path / "models", tmp_path / "out"
+    play.mkdir()
+    decision.mkdir()
+    shutil.copyfile(SDV_MODELS / "ep_model.ubj", play / "ep_model.ubj")
+    with pytest.raises(ValueError, match="ep_model.ubj is"):
+        bundle.stage_bundle(play, decision, tmp_path / "stage", prior=_published())
 
 
 def test_every_manifest_model_is_in_the_bundle():

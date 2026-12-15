@@ -15,7 +15,9 @@ so. ``nfl_4th_down_models`` is frozen as it is until sdv-py's loaders read this 
 a model name or a stage name; ``""`` is every stage): each one's artifact must be staged, so a stage
 that wrote nothing fails the publish instead of silently keeping the old MANIFEST entry. A trainer's
 card must record ``booster_sha256`` (every trainer writes it after saving the booster) and it must be
-the booster's: a card without it, or with another booster's, is from another run and is refused.
+the booster's: a card without it, or with another booster's, is from another run and is refused. A
+model whose ``models/manifest.yaml`` entry names a ``gate_record`` ships only the booster that record
+passed (its ``candidate.booster_sha256``): retraining it means re-running its gate script first.
 
 Recovery from a publish that died part way. Changed files upload in staging order and MANIFEST.json
 last, so a run that stopped after uploading some models leaves the tag holding them while the
@@ -63,6 +65,31 @@ def bundle_models(manifest: Path = MODEL_MANIFEST) -> dict[str, list[str]]:
     """``{suite: [artifact, ...]}`` from ``models/manifest.yaml`` -- every model the bundle carries."""
     suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
     return {s: [m["artifact"] for m in spec["models"].values()] for s, spec in suites.items()}
+
+
+def _gate_records(manifest: Path = MODEL_MANIFEST) -> dict[str, Path]:
+    """``{artifact: gate record}`` for each model whose ``models/manifest.yaml`` entry names a ``gate_record``."""
+    suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
+    root = manifest.resolve().parents[1]
+    return {
+        m["artifact"]: root / m["gate_record"]
+        for s in suites.values() for m in s["models"].values() if m.get("gate_record")
+    }
+
+
+def check_gated(name: str, sha: str, record: Path) -> None:
+    """Refuse ``name`` unless ``record`` passed it: verdict PASS on a candidate whose sha256 is ``sha``.
+
+    Raises:
+        ValueError: the record did not pass, or it passed another booster.
+    """
+    rec = json.loads(record.read_text(encoding="utf-8"))
+    passed, verdict = rec["candidate"]["booster_sha256"], rec["gate"]["verdict"]
+    if verdict != "PASS" or passed != sha:
+        raise ValueError(
+            f"{name} is {sha[:12]}, but {record.name} gated {passed[:12]} ({verdict}): only the booster its gate "
+            "passed ships; re-run the gate script on this one first"
+        )
 
 
 def stage_artifacts(selectors, manifest: Path = MODEL_MANIFEST) -> list[str]:
@@ -144,13 +171,15 @@ def stage_bundle(
     Raises:
         FileNotFoundError: a model is neither in this run nor in the published MANIFEST, so the
             bundle would not carry it; or a ``required`` artifact was not found.
-        ValueError: a trainer's card belongs to another booster (features or ``booster_sha256``).
+        ValueError: a trainer's card belongs to another booster (features or ``booster_sha256``), or a
+            gated model's booster is not the one its gate record passed (:func:`check_gated`).
     """
     src = {"play_level": Path(models_dir), "decision_models": Path(decision_dir)}
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     prior = prior or {}
     models = bundle_models()
+    gated = _gate_records()
     names_all = [n for ns in models.values() for n in ns]
     keep = {*names_all, *(f"{Path(n).stem}.card.json" for n in names_all if n.endswith(".ubj"))}
     assets = {k: v for k, v in prior.get("assets", {}).items() if k in keep}
@@ -165,6 +194,8 @@ def stage_bundle(
             dst = out / name
             shutil.copyfile(f, dst)
             entry = {"sha256": sha256(dst).removeprefix("sha256:"), "bytes": dst.stat().st_size}
+            if name in gated:
+                check_gated(name, entry["sha256"], gated[name])
             if dst.suffix == ".ubj":
                 card = out / f"{dst.stem}.card.json"
                 entry |= booster_entry(dst) | {"card": card.name}

@@ -17,6 +17,8 @@ The oracles live under ``<sdv-py-stats>/dev/nfl4th_artifacts/``.
 
 from __future__ import annotations
 
+import hashlib
+import os
 from pathlib import Path
 from typing import Any, Dict
 
@@ -34,7 +36,22 @@ from .constants import (
     XPASS_FEATURES,
 )
 
-ORACLE_DIR = Path(r"C:/Users/saiem/Documents/GitHub-Data/sdv-dev/sdv-py-stats/dev/nfl4th_artifacts")
+ORACLE_DIR = Path(
+    os.environ.get(
+        "NFL4TH_ORACLE_DIR",
+        r"C:/Users/saiem/Documents/GitHub-Data/sdv-dev/sdv-py-stats/dev/nfl4th_artifacts",
+    )
+)
+
+# The official nfl4th decision WP: nflverse/nfl4th release ``model_archive/wp_model.rds`` holds the booster's
+# UBJSON bytes as an R raw vector, written as is to ``official/wp_model.ubj`` (models/oracles/README.md).
+WP_ORACLE_SHA256 = "1bfea3d0e75092032989bf1d7f15a533aaa15abe1cdea8bbd5c438e63ae1c513"
+# P(win) corr vs that oracle, pooled and in each holdout season. Derived from the observed values in
+# models/fourth_down/wp_stage10_rebuild.json (the worst season, rounded down to 0.01); never lowered.
+WP_PARITY_FLOOR = 0.99
+# Corr ignores scale, so the level is gated too: mean |ours - oracle| and |mean(ours - oracle)|, pooled and
+# in each season. Derived from the same record (the worst season, rounded up to 0.01); never raised.
+WP_LEVEL_CEILINGS = {"mae": 0.03, "bias": 0.02}
 
 # The era-aware full-history xpass/fd add era0/era1(/era2) on top of the converted
 # oracle's narrower contract. Predict the oracle on its OWN feature subset so the
@@ -137,29 +154,135 @@ def validate_two_pt(model: Booster, df: pl.DataFrame, *, threshold: float = 0.99
 # wp — compare per-play P(posteam win) vs the naive wp_model oracle
 # ---------------------------------------------------------------------------
 def _wp_oracle_path() -> Path:
-    """Locate the converted naive wp_model.ubj (root or official/ subdir)."""
-    for cand in (ORACLE_DIR / "wp_model.ubj", ORACLE_DIR / "official" / "wp_model.ubj"):
+    """Locate nfl4th's WP booster in ORACLE_DIR (``official/`` first, then the root)."""
+    for cand in (ORACLE_DIR / "official" / "wp_model.ubj", ORACLE_DIR / "wp_model.ubj"):
         if cand.exists():
             return cand
     return ORACLE_DIR / "wp_model.ubj"
 
 
-def validate_wp(model: Booster, df: pl.DataFrame, *, threshold: float = 0.99) -> Dict[str, Any]:
-    """Compare our naive WP booster to the converted oracle (per-play P(win)).
+WP_ORACLE_URL = "https://github.com/nflverse/nfl4th/releases/download/model_archive/wp_model.rds"
+# Where load_wp_oracle keeps a fetched copy when ORACLE_DIR has none (a CI runner): python/.cache, gitignored.
+WP_ORACLE_CACHE = Path(__file__).resolve().parents[2] / ".cache" / "nfl4th" / "wp_model.ubj"
+
+
+def rds_raw_vector(data: bytes) -> bytes:
+    """The bytes of an ``.rds`` file that holds one R raw vector (``saveRDS(raw)``), gzip or not.
+
+    Reads the XDR serialization header (format 2 or 3), then expects a RAWSXP (type 24) and its length.
+
+    Raises:
+        ValueError: not XDR serialization, or the object is not a raw vector.
+    """
+    import gzip
+    import struct
+
+    d = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+    if d[:2] != b"X\n":
+        raise ValueError("not a gzip or uncompressed XDR-serialized .rds (xz/bzip2 are not read)")
+    try:
+        version = struct.unpack(">i", d[2:6])[0]
+        if version not in (2, 3):
+            raise ValueError(f"R serialization format {version}, not 2 or 3")
+        off = 14
+        if version == 3:  # the native-encoding string follows the three version ints
+            off += 4 + struct.unpack(">i", d[off : off + 4])[0]
+        flags, length = struct.unpack(">ii", d[off : off + 8])
+    except struct.error as exc:
+        raise ValueError(f"a truncated .rds header: {exc}") from exc
+    if flags & 0xFF != 24:
+        raise ValueError(f"the .rds holds R type {flags & 0xFF}, not a raw vector (24)")
+    if length < 0 or off + 8 + length > len(d):  # -1 marks a long vector, which this reader does not handle
+        raise ValueError(f"the .rds raw vector length {length} does not fit its {len(d) - off - 8} bytes")
+    return d[off + 8 : off + 8 + length]
+
+
+def fetch_wp_oracle(dest: Path | None = None) -> Path:
+    """Download nfl4th's ``wp_model.rds``, write its booster bytes to ``dest``, refuse a sha256 mismatch."""
+    import requests
+
+    dest = WP_ORACLE_CACHE if dest is None else dest
+    r = requests.get(WP_ORACLE_URL, timeout=300)
+    r.raise_for_status()
+    raw = rds_raw_vector(r.content)
+    got = hashlib.sha256(raw).hexdigest()
+    if got != WP_ORACLE_SHA256:
+        raise ValueError(f"{WP_ORACLE_URL} holds a booster with sha256 {got[:12]}, not the pinned {WP_ORACLE_SHA256[:12]}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(raw)
+    return dest
+
+
+def load_wp_oracle() -> Booster:
+    """The official nfl4th WP booster, refused unless its sha256 is ``WP_ORACLE_SHA256``.
+
+    Read from ``ORACLE_DIR``; when that has none, from ``WP_ORACLE_CACHE``, fetched from the nfl4th
+    release (:func:`fetch_wp_oracle`) the first time.
+    """
+    path = _wp_oracle_path()
+    if not path.exists():
+        path = WP_ORACLE_CACHE if WP_ORACLE_CACHE.exists() else fetch_wp_oracle()
+    got = hashlib.sha256(path.read_bytes()).hexdigest()
+    if got != WP_ORACLE_SHA256:
+        raise ValueError(f"{path} is not the pinned nfl4th WP oracle: sha256 {got[:12]}, want {WP_ORACLE_SHA256[:12]}")
+    return load_oracle_booster(path, len(WP_FEATURES))
+
+
+def _level(ours: np.ndarray, ref: np.ndarray) -> Dict[str, float]:
+    d = ours - ref
+    return {"mae": float(np.mean(np.abs(d))), "bias": float(np.mean(d))}
+
+
+def validate_wp(
+    model: Booster,
+    df: pl.DataFrame,
+    *,
+    threshold: float | None = None,
+    ceilings: Dict[str, float] | None = None,
+) -> Dict[str, Any]:
+    """Compare our decision WP booster to the official nfl4th WP (per-play P(win)).
+
+    Passes when the pooled numbers and, when ``df`` carries ``season``, each season's clear the gate:
+    correlation at least ``threshold``, mean |ours - oracle| and |mean(ours - oracle)| at most ``ceilings``.
 
     Args:
         model: Trained WP booster.
-        df: Held-out ``prepare_wp_data`` frame (``WP_FEATURES`` + ``label``).
-        threshold: Min Pearson corr to pass.
+        df: Held-out WP frame (``WP_FEATURES`` + ``label``, optionally ``season``).
+        threshold: Min Pearson corr to pass; ``None`` is ``WP_PARITY_FLOOR``.
+        ceilings: ``{"mae", "bias"}`` ceilings; ``None`` is ``WP_LEVEL_CEILINGS``.
     """
+    threshold = WP_PARITY_FLOOR if threshold is None else threshold
+    ceilings = WP_LEVEL_CEILINGS if ceilings is None else ceilings
     X = df.select(WP_FEATURES).to_numpy()
     ours = _predict(model, X, WP_FEATURES)
-    oracle = load_oracle_booster(_wp_oracle_path(), len(WP_FEATURES))
-    ref = _predict(oracle, X, None)
+    ref = _predict(load_wp_oracle(), X, None)
     r = pearson_correlation(ours, ref)
+    by_season: Dict[int, float] = {}
+    level_by_season: Dict[int, Dict[str, float]] = {}
+    if "season" in df.columns:
+        seasons = df["season"].to_numpy()
+        for s in sorted(set(seasons.tolist())):
+            m = seasons == s
+            by_season[int(s)] = pearson_correlation(ours[m], ref[m])
+            level_by_season[int(s)] = _level(ours[m], ref[m])
+    level = _level(ours, ref)
+
+    def ok(lv: Dict[str, float]) -> bool:
+        return lv["mae"] <= ceilings["mae"] and abs(lv["bias"]) <= ceilings["bias"]
+
     return {
         "correlation": r,
-        "gate_pass": r >= threshold,
+        "by_season": by_season,
+        "level": level,
+        "level_by_season": level_by_season,
+        "threshold": threshold,
+        "ceilings": dict(ceilings),
+        "gate_pass": bool(
+            r >= threshold
+            and all(v >= threshold for v in by_season.values())
+            and ok(level)
+            and all(ok(v) for v in level_by_season.values())
+        ),
         "n": len(df),
         "feature_names_ok": model.feature_names == WP_FEATURES,
     }

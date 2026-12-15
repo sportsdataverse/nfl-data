@@ -9,20 +9,20 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 import polars as pl
 
 from . import validate as V
+from .constants import WP_FEATURES
 from .features import (
     make_model_mutations,
     prepare_fd_data,
     prepare_fg_data,
     prepare_two_pt_data,
-    prepare_wp_data,
     prepare_xpass_data,
 )
-from .ingest import load_training_pbp, load_wp_cal_data
+from .ingest import load_training_pbp
 from .trainer import (
     build_punt_data,
     train_fd,
@@ -32,7 +32,7 @@ from .trainer import (
     train_xpass,
 )
 
-__all__ = ["train_all"]
+__all__ = ["WP_HOLDOUT_SEASONS", "WP_SEASONS", "fit_wp", "train_all", "wp_frame"]
 
 # Full-history training spans (1999-2025). This departs from the upstream
 # nfl4th/nflverse recipe windows (xpass 2006+, fd 2014-2019, two_pt 2010-2019,
@@ -51,9 +51,12 @@ PUNT_SEASONS = FULL_HISTORY
 # era2/era3/era4 only.
 TWO_PT_SEASONS = list(range(2010, 2026))
 HOLDOUT_SEASONS = [2022, 2023]
-# WP trains on cal_data.rds (2001-2020 per MODELS.R); hold out the latest seasons
-# in that frame for the parity comparison vs the converted oracle.
-WP_HOLDOUT_SEASONS = [2018, 2019, 2020]
+# The decision WP trains on nfl-data#110's frame (``refit_gate.wp_rows`` over nflverse pbp, in cal_data's
+# shape: regular season, a down, the six cal_data play types, ``Winner`` from ``result``) for every season
+# but the 2022-2023 holdout: the frame and seasons the shipped booster (nfl_model_artifacts wp_model.ubj,
+# 912dacb9) was fit on. The holdout is scored against the official nfl4th WP (validate.validate_wp).
+WP_HOLDOUT_SEASONS = list(HOLDOUT_SEASONS)
+WP_SEASONS = [s for s in FULL_HISTORY if s not in HOLDOUT_SEASONS]
 # two_pt parity is data-vintage-limited (~0.87 vs the 0.99 floor; see report Notes):
 # a documented SOFT gate — tolerated on failure and labelled "SOFT PASS" /
 # "SOFT FAIL" everywhere (console, ledger, report.md) so it is never read as a
@@ -70,8 +73,6 @@ def train_all(
     out_dir: Path = Path("out"),
     nrounds_override: Optional[int] = None,
     source: str = "nflverse",
-    wp_cal_data_path: Optional[str] = None,
-    allow_missing_wp_cal_data: bool = False,
 ) -> Dict[str, Any]:
     """Train every decision_models model, build punt_data, run the parity gate, write report.
 
@@ -80,19 +81,10 @@ def train_all(
         nrounds_override: If set (e.g. 5), every booster trains with that round
             count — for fast smoke runs (will NOT pass the parity gate).
         source: PBP source passed to ``load_training_pbp`` (``"nflverse"``).
-        wp_cal_data_path: Path to ``cal_data.rds`` for the WP model; ``None`` uses
-            the default local copy (``WP_CAL_DATA_RDS``).
-        allow_missing_wp_cal_data: When the file is missing, ``False`` (default)
-            raises ``FileNotFoundError`` — a suite run that silently trains one
-            model fewer is the failure mode this guards; ``True`` records the WP
-            model as ``SKIPPED`` (with the reason) in the results and report.md.
 
     Returns:
         Dict mapping model name -> parity result dict (plus ``"artifacts"``).
 
-    Raises:
-        FileNotFoundError: ``cal_data.rds`` is absent and
-            ``allow_missing_wp_cal_data`` is ``False``.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -164,11 +156,8 @@ def train_all(
     print(f"[decision_models] fg parity: {_fmt(results['fg'])}")
 
     # --- wp (home-perspective; the nfl4th wp_model contract) ---
-    results["wp"], wp_artifact = _train_wp_block(
-        out_dir, nrounds_override, wp_cal_data_path, allow_missing=allow_missing_wp_cal_data
-    )
-    if wp_artifact is not None:
-        artifacts["wp"] = wp_artifact
+    results["wp"], artifacts["wp"] = fit_wp(out_dir, nrounds_override, source=source)
+    print(f"[decision_models] wp parity: {_fmt(results['wp'])}")
 
     # --- punt ---
     print(f"[decision_models] punt: loading {PUNT_SEASONS[0]}-{PUNT_SEASONS[-1]}...")
@@ -190,61 +179,45 @@ def train_all(
     return results
 
 
-def _train_wp_block(
-    out_dir: Path,
-    nrounds_override: Optional[int],
-    wp_cal_data_path: Optional[str],
-    *,
-    allow_missing: bool,
-) -> "tuple[Dict[str, Any], Optional[Path]]":
-    """Train + validate the nfl4th home-perspective WP model.
+def wp_frame(seasons: Sequence[int], *, source: str = "nflverse") -> pl.DataFrame:
+    """The decision-WP frame for ``seasons``: ``refit_gate.wp_rows`` one season at a time, stacked.
 
-    A missing ``cal_data.rds`` is a FAILURE unless ``allow_missing``: the old
-    behaviour (catch, print SKIPPED, carry on) let ``train-all`` exit 0 with one
-    model silently absent — the components-report-success-while-doing-nothing
-    defect. With ``allow_missing`` the skip is still recorded loudly
-    (``{"skipped": True, "reason": ...}`` → ``SKIPPED`` in report.md and the
-    summary).
+    Season by season in the order given, as ``refit_gate.build_frames`` built the shipped booster's frame,
+    so the rows (and so the booster's row subsampling) line up with it.
+    """
+    from .refit_gate import wp_rows
+
+    return pl.concat(
+        [wp_rows(load_training_pbp([s], source=source)) for s in seasons], how="diagonal_relaxed"
+    )
+
+
+def fit_wp(
+    out_dir: Path, nrounds_override: Optional[int] = None, *, source: str = "nflverse"
+) -> "tuple[Dict[str, Any], Path]":
+    """Train the decision WP on ``WP_SEASONS``, save it and its card, and gate it on ``WP_HOLDOUT_SEASONS``.
+
+    Stage 10 (``nfl_model_10_wp``) and ``train_all`` both call this, so they fit the same recipe:
+    ``train_wp`` (CPU only) on :func:`wp_frame`, scored against the official nfl4th WP by
+    ``validate.validate_wp``. ``models/fourth_down/wp_stage10_rebuild.json`` records this recipe against
+    the shipped booster.
 
     Returns:
-        ``(result, artifact_path)``; ``artifact_path`` is ``None`` when skipped.
-
-    Raises:
-        FileNotFoundError: the calibration frame is absent and ``allow_missing``
-            is ``False``.
+        ``(validate_wp result, artifact path)``.
     """
-    try:
-        print("[decision_models] wp: loading cal_data.rds...")
-        wp_raw = load_wp_cal_data(wp_cal_data_path)
-    except FileNotFoundError as exc:
-        if not allow_missing:
-            raise FileNotFoundError(
-                f"{exc} -- the nfl4th WP model cannot train without it, and a suite run that silently "
-                "trains one model fewer is a failure. Provide the file, or pass --allow-missing-cal-data "
-                "(train_all(allow_missing_wp_cal_data=True)) to record the model as SKIPPED instead."
-            ) from exc
-        print(f"[decision_models] wp: SKIPPED ({exc})")
-        return {"skipped": True, "reason": str(exc)}, None
-    wp_train_raw = (
-        wp_raw.filter(~pl.col("season").is_in(WP_HOLDOUT_SEASONS))
-        if "season" in wp_raw.columns
-        else wp_raw
+    out_dir = Path(out_dir)
+    df = wp_frame(WP_SEASONS, source=source)
+    print(f"[decision_models] wp: training on {df.height:,} plays ({WP_SEASONS[0]}-{WP_SEASONS[-1]} "
+          f"without {WP_HOLDOUT_SEASONS})...")
+    path = out_dir / "wp_model.ubj"
+    model = train_wp(
+        df.select([*WP_FEATURES, "label"]), nrounds=nrounds_override, output_path=path,
+        seasons=WP_SEASONS, source=f"{source} pbp, refit_gate.wp_rows",
     )
-    wp_hold_raw = (
-        wp_raw.filter(pl.col("season").is_in(WP_HOLDOUT_SEASONS))
-        if "season" in wp_raw.columns
-        else wp_raw
-    )
-    wp_df = prepare_wp_data(wp_train_raw)
-    print(f"[decision_models] wp: training on {wp_df.height:,} plays...")
-    wp_model = train_wp(
-        wp_df, nrounds=nrounds_override, output_path=out_dir / "wp_model.ubj",
-        seasons=sorted(wp_train_raw["season"].unique()) if "season" in wp_train_raw.columns else (),
-        source="nfl4th cal_data.rds",
-    )
-    result = V.validate_wp(wp_model, prepare_wp_data(wp_hold_raw))
-    print(f"[decision_models] wp parity: {_fmt(result)}")
-    return result, out_dir / "wp_model.ubj"
+    result = V.validate_wp(model, wp_frame(WP_HOLDOUT_SEASONS, source=source))
+    if sorted(result["by_season"]) != sorted(WP_HOLDOUT_SEASONS):  # the per-season gate must not drop away
+        raise ValueError(f"the WP gate scored seasons {sorted(result['by_season'])}, not {WP_HOLDOUT_SEASONS}")
+    return result, path
 
 
 def _write_report(path: Path, results: Dict[str, Any], nrounds_override: Optional[int]) -> None:
@@ -290,10 +263,10 @@ def _write_report(path: Path, results: Dict[str, Any], nrounds_override: Optiona
         r = results["wp"]
         if r.get("skipped"):
             lines.append(
-                f"| wp | P(win) corr | — | ≥0.99 | SKIPPED ({r.get('reason', 'no reason given')}) |"
+                f"| wp | P(win) corr | — | ≥{V.WP_PARITY_FLOOR} | SKIPPED ({r.get('reason', 'no reason given')}) |"
             )
         else:
-            row("wp", "P(win) corr", f"{r['correlation']:.4f}", "≥0.99", r["gate_pass"])
+            row("wp", "P(win) corr", f"{r['correlation']:.4f}", f"≥{V.WP_PARITY_FLOOR}, each season", r["gate_pass"])
     if "fg" in results:
         r = results["fg"]
         row(
@@ -377,23 +350,18 @@ def _write_report(path: Path, results: Dict[str, Any], nrounds_override: Optiona
         "  spline's extrapolation into never-attempted (yardline x roof x era) cells, so",
         "  the gate corr is scoped to cells with >=1 real FG attempt (the operating",
         "  domain). Freq-weighted corr ~0.99; full-grid corr is lower by construction.",
-        "- **wp_model** (home-perspective WP) is now TRAINED in Python from the",
-        "  `cal_data.rds` calibration frame (guga31bb/metrics wp_tuning — the frozen",
-        "  frame nfl4th + nflfastR read). The converted oracle is the model",
-        "  `nfl4th::wp_model()` applies for 4th-down decisions: a HOME-team WP booster",
-        "  whose 11-feature contract is `nfl4th` `R/apply_win_prob.R::wp_model_select()`",
-        "  (home_receive_2h_ko, spread_time, home_posteam, half/game_seconds_remaining,",
-        "  Diff_Time_Ratio, home_score_differential, home_ep, ydstogo, home_yardline_100,",
-        "  home_timeouts_remaining). `prepare_wp_data` ports the home-perspective",
-        "  transforms verbatim. NOTE: this is NOT nflfastR MODELS.R's possession-team",
-        "  `wp_model` (those 11/12-feature posteam models are play_level's WP suite); the",
-        "  task's '11 vs 12' question resolves to nfl4th's HOME-perspective 11-feature",
-        "  contract. Params follow play_level's WP family (binary:logistic, eta 0.025,",
-        "  max_depth 5, gamma 1, subsample/colsample 0.8, nrounds 500, seed 2013);",
-        "  nrounds 500 maximizes corr-vs-oracle (sweep 500-2000 all >=0.99, peak at",
-        "  500). When `cal_data.rds` is absent the run FAILS (FileNotFoundError) unless",
-        "  `--allow-missing-cal-data`, which records the model as SKIPPED with the reason",
-        "  in the table above — a skip is never silent.",
+        "- **wp_model** (home-perspective WP) trains in Python on nfl-data#110's frame:",
+        "  `refit_gate.wp_rows` over nflverse pbp (cal_data's shape: regular season, a down,",
+        "  the six cal_data play types, `Winner` from `result`) for every season but the",
+        "  2022-2023 holdout, on CPU only (a GPU fit does not reproduce the CPU booster).",
+        "  Its parity is P(win) corr against the official nfl4th WP (`nfl4th::wp_model()`,",
+        "  release `model_archive/wp_model.rds`, sha256-pinned), pooled and per holdout season,",
+        "  floor `validate.WP_PARITY_FLOOR`. Its 11-feature HOME-perspective contract is",
+        "  `nfl4th` `R/apply_win_prob.R::wp_model_select()`; it is NOT nflfastR MODELS.R's",
+        "  possession-team `wp_model` (play_level's WP suite). Params follow play_level's",
+        "  WP family (binary:logistic, eta 0.025, max_depth 5, gamma 1, subsample/colsample",
+        "  0.8, nrounds 500, seed 2013). `models/fourth_down/wp_stage10_rebuild.json` records",
+        "  this recipe against the shipped booster.",
     ]
     path.write_text("\n".join(lines), encoding="utf-8")
     print(f"[decision_models] report written -> {path}")

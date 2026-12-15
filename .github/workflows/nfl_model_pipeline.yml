@@ -98,13 +98,13 @@ jobs:
             done
           fi
           # The decision stages (06-11) validate against nfl4th oracle artifacts that exist only
-          # on a workstation (decision_models/validate.py ORACLE_DIR, plus cal_data.rds via
-          # pyreadr): on a runner they fail before training. A dry run skips them, loudly, until
-          # those inputs are published somewhere a runner can read. The cron and a plain
-          # dispatch still run them.
+          # on a workstation (decision_models/validate.py ORACLE_DIR): on a runner they fail at
+          # the gate. Stage 10 is the exception: it fetches its oracle from the nfl4th release
+          # (validate.load_wp_oracle, sha256-pinned). A dry run skips them all, loudly. The cron
+          # and a plain dispatch still run them.
           if [ "${DRY_RUN}" = "true" ] && [ "${NUM}" -ge 6 ]; then
             SELECTED=false
-            echo "::warning ::${STAGE} skipped in dry run: its oracle inputs (sdv-py-stats/dev/nfl4th_artifacts, cal_data.rds) are not on the runner"
+            echo "::warning ::${STAGE} skipped in dry run: its oracle inputs (sdv-py-stats/dev/nfl4th_artifacts) are not on the runner"
           fi
           echo "selected=${SELECTED}" >> "$GITHUB_OUTPUT"
           echo "stage ${STAGE}: selected=${SELECTED}"

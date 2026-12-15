@@ -74,6 +74,35 @@ def _gated(manifest: Path = MODEL_MANIFEST) -> dict[str, dict]:
     return {m["artifact"]: m for s in suites.values() for m in s["models"].values() if m.get("gate_seasons")}
 
 
+def _registered(manifest: Path = MODEL_MANIFEST) -> dict[str, str]:
+    """``{artifact: sha256}`` for each model whose entry names ``registered_sha256``: only that booster ships."""
+    suites = yaml.safe_load(manifest.read_text(encoding="utf-8"))["suites"]
+    return {
+        m["artifact"]: m["registered_sha256"]
+        for s in suites.values()
+        for m in s["models"].values()
+        if m.get("registered_sha256")
+    }
+
+
+def check_registered(name: str, sha: str, registered: dict[str, str]) -> None:
+    """Refuse ``name`` unless it is the booster its manifest entry registers (a refit ships only through a
+    registration: a new look, then a new ``registered_sha256``).
+
+    :func:`stage_bundle` calls it for a registered artifact this run must ship (``required``); one it
+    only finds in the source dir is left out with a warning and the published entry kept.
+
+    Raises:
+        ValueError: ``name`` is registered and ``sha`` is another booster.
+    """
+    want = registered.get(name)
+    if want and sha != want:
+        raise ValueError(
+            f"{name} is {sha[:12]}, not its registered booster {want[:12]} (models/manifest.yaml): a refit ships "
+            "only through a registration"
+        )
+
+
 def check_gated(name: str, card: dict | None, spec: dict) -> None:
     """Refuse ``name`` unless its trainer card's ``gate`` stamp is a pass of today's gate (``validate.stamp_ep_card``).
 
@@ -192,6 +221,7 @@ def stage_bundle(
     prior = prior or {}
     models = bundle_models()
     gated = _gated()
+    registered = _registered()
     names_all = [n for ns in models.values() for n in ns]
     keep = {*names_all, *(f"{Path(n).stem}.card.json" for n in names_all if n.endswith(".ubj"))}
     assets = {k: v for k, v in prior.get("assets", {}).items() if k in keep}
@@ -202,6 +232,14 @@ def stage_bundle(
             f = src[suite] / name
             if not f.is_file():
                 missing.append(name)
+                continue
+            if name in registered and sha256(f).removeprefix("sha256:") != registered[name]:
+                if name in required:  # the run that trained it asked to ship it: refuse, loudly
+                    check_registered(name, sha256(f).removeprefix("sha256:"), registered)
+                print(
+                    f"[bundle] WARNING: {f} is not the registered {name} "
+                    f"({registered[name][:12]}): not staged; the published entry is kept"
+                )
                 continue
             dst = out / name
             shutil.copyfile(f, dst)

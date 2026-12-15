@@ -132,20 +132,6 @@ def test_gate_labels_reach_console_and_ledger(stage_env, capsys, result, soft, r
     assert _last_ledger_line(ledger)["status"] == label
 
 
-def test_train_all_wp_block_fails_loud_without_cal_data(tmp_path, monkeypatch):
-    from model_training.decision_models import pipeline
-
-    def missing(_path=None):
-        raise FileNotFoundError("cal_data.rds not found at /nowhere")
-
-    monkeypatch.setattr(pipeline, "load_wp_cal_data", missing)
-    with pytest.raises(FileNotFoundError, match="--allow-missing-cal-data"):
-        pipeline._train_wp_block(tmp_path, None, None, allow_missing=False)
-    result, artifact = pipeline._train_wp_block(tmp_path, None, None, allow_missing=True)
-    assert result == {"skipped": True, "reason": "cal_data.rds not found at /nowhere"}
-    assert artifact is None
-
-
 def test_report_labels_soft_gate_and_skip(tmp_path):
     from model_training.decision_models.pipeline import _write_report
 

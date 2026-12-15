@@ -1,0 +1,209 @@
+{
+  "what": "stage 10 (nfl_model_10_wp -> pipeline.fit_wp) refit on today's nflverse pbp vs the shipped decision WP",
+  "run_utc": "2026-12-15T11:00:34.225426+00:00",
+  "code": {
+    "head": "dadc608b90fa50b3a6c163091da0df126988dead",
+    "decision_models_dirty": false
+  },
+  "inputs_sha256": {
+    "shipped_wp": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
+    "oracle_wp": "1bfea3d0e75092032989bf1d7f15a533aaa15abe1cdea8bbd5c438e63ae1c513"
+  },
+  "recipe": {
+    "frame": "refit_gate.wp_rows",
+    "source": "nflverse",
+    "train_seasons": [
+      1999,
+      2000,
+      2001,
+      2002,
+      2003,
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2024,
+      2025
+    ],
+    "holdout_seasons": [
+      2022,
+      2023
+    ],
+    "hyperparams": {
+      "booster": "gbtree",
+      "objective": "binary:logistic",
+      "eval_metric": "logloss",
+      "eta": 0.025,
+      "gamma": 1.0,
+      "subsample": 0.8,
+      "colsample_bytree": 0.8,
+      "max_depth": 5,
+      "min_child_weight": 1,
+      "nrounds": 500,
+      "seed": 2013
+    },
+    "device": "cpu",
+    "nthread": "xgboost default (24 logical CPUs)",
+    "sportsdataverse": "0.2.0",
+    "xgboost": "3.2.0",
+    "polars": "2.0.0"
+  },
+  "rebuild": {
+    "sha256": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
+    "n_rows": 936740,
+    "matches_shipped": true
+  },
+  "holdout": {
+    "n_plays": 78042,
+    "plays_by_season": {
+      "2022": 38628,
+      "2023": 39414
+    },
+    "event_rate": 0.5567130519463879,
+    "rebuild": {
+      "brier": 0.16221221092167887,
+      "logloss": 0.4884295231040041,
+      "mean_p": 0.5471822023391724
+    },
+    "shipped": {
+      "brier": 0.16221221092167887,
+      "logloss": 0.4884295231040041,
+      "mean_p": 0.5471822023391724
+    },
+    "rebuild_vs_shipped": {
+      "corr": 1.0,
+      "max_abs": 0.0,
+      "mean_abs": 0.0,
+      "p99_abs": 0.0
+    }
+  },
+  "oracle_corr": {
+    "rebuild": {
+      "pooled": 0.9955379185240059,
+      "by_season": {
+        "2022": 0.9951843467999633,
+        "2023": 0.9958666397719674
+      }
+    },
+    "shipped": {
+      "pooled": 0.9955379185240059,
+      "by_season": {
+        "2022": 0.9951843467999633,
+        "2023": 0.9958666397719674
+      }
+    }
+  },
+  "oracle_level": {
+    "rebuild": {
+      "pooled": {
+        "mae": 0.02157648839056492,
+        "bias": -0.009906202554702759
+      },
+      "by_season": {
+        "2022": {
+          "mae": 0.02229795791208744,
+          "bias": -0.010370330885052681
+        },
+        "2023": {
+          "mae": 0.020869407802820206,
+          "bias": -0.009451327845454216
+        }
+      }
+    },
+    "shipped": {
+      "pooled": {
+        "mae": 0.02157648839056492,
+        "bias": -0.009906202554702759
+      },
+      "by_season": {
+        "2022": {
+          "mae": 0.02229795791208744,
+          "bias": -0.010370330885052681
+        },
+        "2023": {
+          "mae": 0.020869407802820206,
+          "bias": -0.009451327845454216
+        }
+      }
+    }
+  },
+  "floor": {
+    "in_force": 0.99,
+    "derived": 0.99,
+    "rule": "worst per-season oracle corr of the rebuild and the shipped booster, rounded down to 0.01; never lowered"
+  },
+  "ceilings": {
+    "in_force": {
+      "mae": 0.03,
+      "bias": 0.02
+    },
+    "derived": {
+      "mae": 0.03,
+      "bias": 0.02
+    },
+    "rule": "worst per-season mean |p - oracle| and |mean(p - oracle)| of the rebuild and the shipped booster, rounded up to 0.01; never raised"
+  },
+  "stage_gate": {
+    "gate_pass": true,
+    "threshold": 0.99,
+    "ceilings": {
+      "mae": 0.03,
+      "bias": 0.02
+    },
+    "by_season": {
+      "2022": 0.9951843467999633,
+      "2023": 0.9958666397719674
+    },
+    "level_by_season": {
+      "2022": {
+        "mae": 0.02229795791208744,
+        "bias": -0.010370330885052681
+      },
+      "2023": {
+        "mae": 0.020869407802820206,
+        "bias": -0.009451327845454216
+      }
+    }
+  },
+  "gpu_check": {
+    "season": 2024,
+    "run": true,
+    "gpu": "NVIDIA GeForce RTX 3090",
+    "rows": 39047,
+    "tree_method": "hist",
+    "xgboost": "3.2.0",
+    "cpu_fit_seconds": 7.19,
+    "cpu": {
+      "brier": 0.11211195484300847,
+      "logloss": 0.3462931639657261,
+      "mean_p": 0.5316361784934998
+    },
+    "cuda_fit_seconds": 1.63,
+    "cuda": {
+      "brier": 0.11202827372347957,
+      "logloss": 0.3459609953897477,
+      "mean_p": 0.5315214991569519
+    },
+    "cpu_vs_gpu": {
+      "corr": 0.9986632991411615,
+      "max_abs": 0.14372843503952026,
+      "mean_abs": 0.011192023754119873,
+      "p99_abs": 0.06528959423303604
+    }
+  },
+  "inputs_note": "the shipped booster was fit on nflverse pbp pinned by sha256 in refit_gate.PBP_SHA256 (downloaded 2026-12-02). nflverse has rebuilt its pbp files since, so the rebuild reads files whose bytes differ from the pins; rebuild.matches_shipped says whether the WP frame built from them still fits the same booster"
+}

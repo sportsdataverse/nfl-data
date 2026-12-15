@@ -58,6 +58,28 @@ the docs should not depend on a machine-local path.
   `epa_per_play` [-2, 2]); values outside the fit range are spline extrapolation and
   should be read as such.
 
+## The nfl4th decision WP oracle (not committed: 7.6 MB)
+
+`decision_models.validate.validate_wp` scores the decision WP (stage 10) against the booster
+`nfl4th::wp_model()` applies for fourth-down decisions. It lives at
+`validate.ORACLE_DIR/official/wp_model.ubj` (`ORACLE_DIR` can be set with `NFL4TH_ORACLE_DIR`),
+and `validate.load_wp_oracle` refuses any file whose sha256 is not
+`1bfea3d0e75092032989bf1d7f15a533aaa15abe1cdea8bbd5c438e63ae1c513` (`validate.WP_ORACLE_SHA256`).
+When `ORACLE_DIR` has no copy (a CI runner), `load_wp_oracle` fetches the release asset, reads
+the raw vector out of the `.rds` (`validate.rds_raw_vector`) into `python/.cache/nfl4th/wp_model.ubj`,
+and refuses it unless the sha256 matches.
+
+- **Source**: release `model_archive` of `nflverse/nfl4th`, asset `wp_model.rds`
+  (sha256 `80adad2e…`, 2,422,111 bytes on 2026-12-15). nfl4th reads it with
+  `xgboost::xgb.load.raw()`: the `.rds` is an R raw vector holding the booster's UBJSON bytes.
+- **Export** (R, no nfl4th install needed):
+
+```r
+download.file("https://github.com/nflverse/nfl4th/releases/download/model_archive/wp_model.rds",
+              "wp_model.rds", mode = "wb")
+writeBin(readRDS("wp_model.rds"), "official/wp_model.ubj")
+```
+
 ## Re-exporting
 
 Both exports are a few lines of R (`mgcv` only; no nfl4th/nflfastR install needed —

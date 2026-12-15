@@ -236,15 +236,6 @@ WP_HYPERPARAMS: dict = {
     "seed": 2013,
 }
 
-# Default calibration-data source (guga31bb/metrics wp_tuning/cal_data.rds, the
-# frozen frame nflfastR data-raw/MODELS.R + nfl4th read). Local copy committed
-# under nflverse-pbp/models. It carries `ep` / `Winner` / `play_type`, which are
-# not derivable from raw PBP without re-running the full EP pipeline.
-WP_CAL_DATA_RDS: str = (
-    r"C:/Users/saiem/Documents/GitHub-Data/sdv-dev/nflverse-dev/"
-    r"nflverse-pbp/models/cal_data.rds"
-)
-
 # ---------------------------------------------------------------------------
 # punt_data — empirical landing distribution (NOT a model)
 # ---------------------------------------------------------------------------

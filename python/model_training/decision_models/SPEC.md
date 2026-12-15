@@ -52,4 +52,4 @@ All XGBoost hyperparameters below are verbatim from the R training scripts —
 - Oracle: `punt_data.parquet` (compare the per-yardline landing distributions; KDE bandwidth causes small divergence — gate on KS/total-variation distance small).
 
 ## Parity oracles (the converted R artifacts)
-Local copies: `<sdv-py-stats>/dev/nfl4th_artifacts/` (`fd_model.ubj`, `two_pt_model.ubj`, `xpass_model.ubj`, `official/fd_model.ubj`, `official/two_pt_model.ubj`, `official/wp_model.ubj`, `fg_model_grid.parquet`, `punt_data.parquet`). Also published: `nfl_model_artifacts` (xpass) + `nfl_4th_down_models` (fd, wp).
+Local copies (`validate.ORACLE_DIR`, or `NFL4TH_ORACLE_DIR`; `official/wp_model.ubj` is nflverse/nfl4th release `model_archive/wp_model.rds`, see models/oracles/README.md): `<sdv-py-stats>/dev/nfl4th_artifacts/` (`fd_model.ubj`, `two_pt_model.ubj`, `xpass_model.ubj`, `official/fd_model.ubj`, `official/two_pt_model.ubj`, `official/wp_model.ubj`, `fg_model_grid.parquet`, `punt_data.parquet`). Also published: `nfl_model_artifacts` (xpass) + `nfl_4th_down_models` (fd, wp).

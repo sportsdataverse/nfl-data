@@ -41,7 +41,7 @@ built from five components, each scored through the win-probability surface:
 | [Field Goal](fg.md) | placekick make probability | attempted-cells **r 0.980** |
 | [Two-Point](two_pt.md) | two-point success probability | P(success) **r 0.872** (vintage-drift ceiling) |
 | [Punt distribution](punt.md) | post-punt field-position distribution | freq-weighted TV **0.065** |
-| [Decision WP](nfl4th_wp.md) | home-perspective WP for the EV comparison | P(win) **r 0.9947** |
+| [Decision WP](nfl4th_wp.md) | home-perspective WP for the EV comparison | P(win) **r 0.9955** (≥ 0.99 each holdout season) |
 
 ## Tendency & quarterback efficiency
 

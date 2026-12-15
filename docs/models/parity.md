@@ -212,7 +212,7 @@ nfl4th’s own booster in each 2022–2023 holdout season
 | Model | Metric | Parity | Basis |
 |----|----|----|----|
 | [Expected Pass](xpass.md) | P(pass) corr | **0.9895** | informational — era-aware, 1999–2025 |
-| [Fourth-Down Yards](fourth_down.md) | mean-gain corr | **0.9856** | informational — era-aware, 1999–2025 |
+| [Fourth-Down Yards](fourth_down.md) | mean-gain corr | **0.9856** | informational — the previous fit (frozen `74020522…`), era-aware, 1999–2025; not rerun for the shipped R1 refit |
 | [Decision WP](nfl4th_wp.md) | P(win) corr | **0.9955** | gate ≥ 0.99 each season — 1999–2025 without the 2022–2023 holdout |
 | [Field Goal](fg.md) | attempted-cells corr | **0.971** (freq-wt 0.986) | informational — era-aware, 1999–2025 |
 | [Two-Point](two_pt.md) | P(success) corr | **0.806** | informational — 2010–2025, vintage-drift |

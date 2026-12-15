@@ -7,7 +7,7 @@ This document is compiled: the conversion-probability curve is derived from the 
 
 ## Model features
 
-**14 features**; one row per 3rd/4th-down scrimmage play (1999–2025 minus 2022–2023, the R1 holdout; `qb_kneel==0`, `week<=17`). The label is `yards_gained` clamped to **\[−10, 65\]** and shifted into **76 ordinal classes** (`label = yards_gained + 10`).
+**14 features**; one row per 3rd/4th-down scrimmage play (1999–2025 minus 2022, 2023, the R1 holdout; `qb_kneel==0`, `week<=17`). The label is `yards_gained` clamped to **\[−10, 65\]** and shifted into **76 ordinal classes** (`label = yards_gained + 10`).
 
 | Feature | Type | What it encodes |
 |----|----|----|
@@ -24,9 +24,9 @@ This document is compiled: the conversion-probability curve is derived from the 
 
 **Algorithm.** XGBoost, `objective=multi:softprob` over **76 classes**, **1,124 rounds**, `eta=0.01`, `max_depth=2`, `gamma=2`, `subsample=0.8`, `colsample_bytree=0.8`, `min_child_weight=0.8` — verbatim from the nfl4th R recipe. P(first down) for any distance-to-go is recovered by summing class probabilities for gains ≥ the distance.
 
-**Evaluation.** The shipped booster is the R1 refit (`models/fourth_down/PREREG_fd_wp_refit_r1.md`). On the 2022–2023 holdout (14,816 plays, 511 games) it passed the pre-registered non-inferiority rule against the previous fit on both halves: Brier R1 − A +0.000142 (97.5% upper +0.000187, margin 0.0005) and calibration error −0.000081 (upper +0.00272, margin 0.005) (`models/fourth_down/fd_wp_refit_r1.gate.json`). It is slightly worse on Brier, inside the margin, and the holdout seasons were in the previous fit’s training data (disclosure 1 of the addendum), so the comparison favors the old fit. The previous fit’s parity against the converted nflverse artifact was a **mean-gain correlation of 0.9856** (informational — era-aware full-history retrain vs the nfl4th 2014–19 oracle) — see [Parity](parity.md).
+**Evaluation.** The shipped booster is the R1 refit (`models/fourth_down/PREREG_fd_wp_refit_r1.md`). On the 2022–2023 holdout (14,816 plays, 511 games) it passed the pre-registered non-inferiority rule against the previous fit on both halves: Brier R1 − A +0.000142 (97.5% upper +0.000187, margin 0.0005) and calibration error −0.000081 (upper +0.00272, margin 0.005) (`models/fourth_down/fd_wp_refit_r1.gate.json`). It is slightly worse on Brier, inside the margin, and the holdout seasons were in the previous fit’s training data (disclosure 1, §1 of `PREREG_fd_wp_refit_r1.md`), so the comparison favors the old fit. The previous fit’s parity against the converted nflverse artifact was a **mean-gain correlation of 0.9856** (informational — era-aware full-history retrain vs the nfl4th 2014–19 oracle) — see [Parity](parity.md).
 
-**Which booster scores the release.** `nfl_model_pbp` from this repo’s `SCHEMA_REV` 16 on ([sportsdataverse-py#1469](https://github.com/sportsdataverse/sportsdataverse-py/pull/1469), rebuilt 2026-12-13) is scored with this booster and the decision WP on `nfl_model_artifacts`. The previous pair stays frozen on `nfl_4th_down_models` for older sdv-py installs; files built before rev 16 (for example the 2026-12-03 upload) used it. Rescoring a release with the other pair moves the decision columns by about 0.5 WP points a play (`go_wp` 0.56, `fg_wp` 0.69, `go_boost` 0.41 mean absolute, 2017–2025) and flips about 7% of recommendations, almost all from the decision-WP swap (measured 2026-12-15 by rescoring both release vintages with each pair: `ClaudeCowork/notes/2026-12-15-acc-0112-nfl-4th-rescore-gap.md`). Score a file with the pair its rev names.
+**Which booster scores the release.** `nfl_model_pbp` from this repo’s `SCHEMA_REV` 16 on ([sportsdataverse-py#1469](https://github.com/sportsdataverse/sportsdataverse-py/pull/1469), rebuilt 2026-12-13) is scored with this booster and the decision WP on `nfl_model_artifacts`. The previous pair stays frozen on `nfl_4th_down_models` for older sdv-py installs; files built before rev 16 (for example the 2026-12-03 upload) used it. Rescoring a release with the other pair moves the decision columns by about 0.5 WP points (100 × probability) a play (mean absolute, 2017–2025: `go_wp` 0.56, `fg_wp` 0.69, `go_boost` 0.41) and flips about 7% of recommendations; on 2025 the shift is almost all the decision-WP swap (measured 2026-12-15 by rescoring the 2026-12-03 files with each pair, and the 2025 file of the 2026-12-13 rebuild with the frozen pair: `ClaudeCowork/notes/2026-12-15-acc-0112-nfl-4th-rescore-gap.md`). Score a file with the pair its rev names.
 
 ## P(convert) vs reality, render time
 
@@ -42,66 +42,66 @@ The published pbp carries the nfl4th-style decision columns (`go_wp_diff`, `fg_w
 
 **Read the `*_wp_diff` columns carefully**: each is that option’s WP *minus the best option’s*, so every one of them is `<= 0` and the recommended option is the one sitting at exactly `0`. A `go_wp_diff > 0` test is therefore always false — it is never satisfied on any play in any season — and a table built on it silently reports “the model never says go” plus an agreement rate that is really just the share of 4th downs teams did not go for. This document made that mistake until 2026-09-01. The unambiguous column is `fourth_down_recommendation`: in 2025 all 2,122 go recommendations, and no other row, have `go_wp_diff == 0` (2024: 2,007), so it is what the tables below use.
 
-<div id="bulvcncdoj" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
+<div id="igjyjqkkbb" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
 <style>
-#bulvcncdoj table {
+#igjyjqkkbb table {
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Helvetica Neue', 'Fira Sans', 'Droid Sans', Arial, sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
         }
-&#10;#bulvcncdoj thead, tbody, tfoot, tr, td, th { border-style: none; }
+&#10;#igjyjqkkbb thead, tbody, tfoot, tr, td, th { border-style: none; }
  tr { background-color: transparent; }
-#bulvcncdoj p { margin: 0; padding: 0; }
- #bulvcncdoj .gt_table { display: table; border-collapse: collapse; line-height: normal; margin-left: auto; margin-right: auto; color: #333333; font-size: 16px; font-weight: normal; font-style: normal; background-color: #FFFFFF; width: auto; border-top-style: solid; border-top-width: 2px; border-top-color: #A8A8A8; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #A8A8A8; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; }
- #bulvcncdoj .gt_caption { padding-top: 4px; padding-bottom: 4px; }
- #bulvcncdoj .gt_title { color: #333333; font-size: 125%; font-weight: initial; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; border-bottom-color: #FFFFFF; border-bottom-width: 0; }
- #bulvcncdoj .gt_subtitle { color: #333333; font-size: 85%; font-weight: initial; padding-top: 3px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; border-top-color: #FFFFFF; border-top-width: 0; }
- #bulvcncdoj .gt_heading { background-color: #FFFFFF; text-align: center; border-bottom-color: #FFFFFF; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
- #bulvcncdoj .gt_bottom_border { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
- #bulvcncdoj .gt_col_headings { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
- #bulvcncdoj .gt_col_heading { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; overflow-x: hidden; }
- #bulvcncdoj .gt_column_spanner_outer { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; padding-top: 0; padding-bottom: 0; padding-left: 4px; padding-right: 4px; }
- #bulvcncdoj .gt_column_spanner_outer:first-child { padding-left: 0; }
- #bulvcncdoj .gt_column_spanner_outer:last-child { padding-right: 0; }
- #bulvcncdoj .gt_column_spanner { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; overflow-x: hidden; display: inline-block; width: 100%; }
- #bulvcncdoj .gt_spanner_row { border-bottom-style: hidden; }
- #bulvcncdoj .gt_group_heading { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; text-align: left; }
- #bulvcncdoj .gt_empty_group_heading { padding: 0.5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: middle; }
- #bulvcncdoj .gt_from_md> :first-child { margin-top: 0; }
- #bulvcncdoj .gt_from_md> :last-child { margin-bottom: 0; }
- #bulvcncdoj .gt_row { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; margin: 10px; border-top-style: solid; border-top-width: 1px; border-top-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; overflow-x: hidden; }
- #bulvcncdoj .gt_stub { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; }
- #bulvcncdoj .gt_indent_1 { text-indent: 5px; }
- #bulvcncdoj .gt_indent_2 { text-indent: calc(5px * 2); }
- #bulvcncdoj .gt_indent_3 { text-indent: calc(5px * 3); }
- #bulvcncdoj .gt_indent_4 { text-indent: calc(5px * 4); }
- #bulvcncdoj .gt_indent_5 { text-indent: calc(5px * 5); }
- #bulvcncdoj .gt_stub_row_group { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; vertical-align: top; }
- #bulvcncdoj .gt_row_group_first td { border-top-width: 2px; }
- #bulvcncdoj .gt_row_group_first th { border-top-width: 2px; }
- #bulvcncdoj .gt_striped { color: #333333; background-color: #F4F4F4; }
- #bulvcncdoj .gt_table_body { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
- #bulvcncdoj .gt_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
- #bulvcncdoj .gt_first_summary_row { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; }
- #bulvcncdoj .gt_last_summary_row_top { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
- #bulvcncdoj .gt_grand_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
- #bulvcncdoj .gt_first_grand_summary_row_bottom { border-top-style: double; border-top-width: 6px; border-top-color: #D3D3D3; }
- #bulvcncdoj .gt_last_grand_summary_row_top { border-bottom-style: double; border-bottom-width: 6px; border-bottom-color: #D3D3D3; }
- #bulvcncdoj .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
- #bulvcncdoj .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
- #bulvcncdoj .gt_left { text-align: left; }
- #bulvcncdoj .gt_center { text-align: center; }
- #bulvcncdoj .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
- #bulvcncdoj .gt_font_normal { font-weight: normal; }
- #bulvcncdoj .gt_font_bold { font-weight: bold; }
- #bulvcncdoj .gt_font_italic { font-style: italic; }
- #bulvcncdoj .gt_super { font-size: 65%; }
- #bulvcncdoj .gt_footnotes { color: font-color(#FFFFFF); background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
- #bulvcncdoj .gt_footnote { margin: 0px; font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; }
- #bulvcncdoj .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
- #bulvcncdoj .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
- #bulvcncdoj .gt_footnote_marks { font-size: 75%; vertical-align: 0.4em; position: initial; }
- #bulvcncdoj .gt_asterisk { font-size: 100%; vertical-align: 0; }
+#igjyjqkkbb p { margin: 0; padding: 0; }
+ #igjyjqkkbb .gt_table { display: table; border-collapse: collapse; line-height: normal; margin-left: auto; margin-right: auto; color: #333333; font-size: 16px; font-weight: normal; font-style: normal; background-color: #FFFFFF; width: auto; border-top-style: solid; border-top-width: 2px; border-top-color: #A8A8A8; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #A8A8A8; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; }
+ #igjyjqkkbb .gt_caption { padding-top: 4px; padding-bottom: 4px; }
+ #igjyjqkkbb .gt_title { color: #333333; font-size: 125%; font-weight: initial; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; border-bottom-color: #FFFFFF; border-bottom-width: 0; }
+ #igjyjqkkbb .gt_subtitle { color: #333333; font-size: 85%; font-weight: initial; padding-top: 3px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; border-top-color: #FFFFFF; border-top-width: 0; }
+ #igjyjqkkbb .gt_heading { background-color: #FFFFFF; text-align: center; border-bottom-color: #FFFFFF; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
+ #igjyjqkkbb .gt_bottom_border { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
+ #igjyjqkkbb .gt_col_headings { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
+ #igjyjqkkbb .gt_col_heading { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; overflow-x: hidden; }
+ #igjyjqkkbb .gt_column_spanner_outer { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; padding-top: 0; padding-bottom: 0; padding-left: 4px; padding-right: 4px; }
+ #igjyjqkkbb .gt_column_spanner_outer:first-child { padding-left: 0; }
+ #igjyjqkkbb .gt_column_spanner_outer:last-child { padding-right: 0; }
+ #igjyjqkkbb .gt_column_spanner { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; overflow-x: hidden; display: inline-block; width: 100%; }
+ #igjyjqkkbb .gt_spanner_row { border-bottom-style: hidden; }
+ #igjyjqkkbb .gt_group_heading { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; text-align: left; }
+ #igjyjqkkbb .gt_empty_group_heading { padding: 0.5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: middle; }
+ #igjyjqkkbb .gt_from_md> :first-child { margin-top: 0; }
+ #igjyjqkkbb .gt_from_md> :last-child { margin-bottom: 0; }
+ #igjyjqkkbb .gt_row { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; margin: 10px; border-top-style: solid; border-top-width: 1px; border-top-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; overflow-x: hidden; }
+ #igjyjqkkbb .gt_stub { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; }
+ #igjyjqkkbb .gt_indent_1 { text-indent: 5px; }
+ #igjyjqkkbb .gt_indent_2 { text-indent: calc(5px * 2); }
+ #igjyjqkkbb .gt_indent_3 { text-indent: calc(5px * 3); }
+ #igjyjqkkbb .gt_indent_4 { text-indent: calc(5px * 4); }
+ #igjyjqkkbb .gt_indent_5 { text-indent: calc(5px * 5); }
+ #igjyjqkkbb .gt_stub_row_group { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; vertical-align: top; }
+ #igjyjqkkbb .gt_row_group_first td { border-top-width: 2px; }
+ #igjyjqkkbb .gt_row_group_first th { border-top-width: 2px; }
+ #igjyjqkkbb .gt_striped { color: #333333; background-color: #F4F4F4; }
+ #igjyjqkkbb .gt_table_body { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
+ #igjyjqkkbb .gt_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
+ #igjyjqkkbb .gt_first_summary_row { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; }
+ #igjyjqkkbb .gt_last_summary_row_top { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
+ #igjyjqkkbb .gt_grand_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
+ #igjyjqkkbb .gt_first_grand_summary_row_bottom { border-top-style: double; border-top-width: 6px; border-top-color: #D3D3D3; }
+ #igjyjqkkbb .gt_last_grand_summary_row_top { border-bottom-style: double; border-bottom-width: 6px; border-bottom-color: #D3D3D3; }
+ #igjyjqkkbb .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
+ #igjyjqkkbb .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+ #igjyjqkkbb .gt_left { text-align: left; }
+ #igjyjqkkbb .gt_center { text-align: center; }
+ #igjyjqkkbb .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
+ #igjyjqkkbb .gt_font_normal { font-weight: normal; }
+ #igjyjqkkbb .gt_font_bold { font-weight: bold; }
+ #igjyjqkkbb .gt_font_italic { font-style: italic; }
+ #igjyjqkkbb .gt_super { font-size: 65%; }
+ #igjyjqkkbb .gt_footnotes { color: font-color(#FFFFFF); background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
+ #igjyjqkkbb .gt_footnote { margin: 0px; font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; }
+ #igjyjqkkbb .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
+ #igjyjqkkbb .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+ #igjyjqkkbb .gt_footnote_marks { font-size: 75%; vertical-align: 0.4em; position: initial; }
+ #igjyjqkkbb .gt_asterisk { font-size: 100%; vertical-align: 0; }
  &#10;</style>
 
 | Decision layer vs coaches — 2025 season                         |           |
@@ -121,66 +121,66 @@ The published pbp carries the nfl4th-style decision columns (`go_wp_diff`, `fg_w
 
 League-wide agreement hides the thing the decision surface is actually used to argue about, which is that coaches differ. Indexing by the coach on the sideline (from the schedule’s `home_coach` / `away_coach`, assigned to whichever side had the ball) turns one number into a distribution:
 
-<div id="jqnxkqseik" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
+<div id="oorqfsptcy" style="padding-left:0px;padding-right:0px;padding-top:10px;padding-bottom:10px;overflow-x:auto;overflow-y:auto;width:auto;height:auto;">
 <style>
-#jqnxkqseik table {
+#oorqfsptcy table {
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Helvetica Neue', 'Fira Sans', 'Droid Sans', Arial, sans-serif;
           -webkit-font-smoothing: antialiased;
           -moz-osx-font-smoothing: grayscale;
         }
-&#10;#jqnxkqseik thead, tbody, tfoot, tr, td, th { border-style: none; }
+&#10;#oorqfsptcy thead, tbody, tfoot, tr, td, th { border-style: none; }
  tr { background-color: transparent; }
-#jqnxkqseik p { margin: 0; padding: 0; }
- #jqnxkqseik .gt_table { display: table; border-collapse: collapse; line-height: normal; margin-left: auto; margin-right: auto; color: #333333; font-size: 16px; font-weight: normal; font-style: normal; background-color: #FFFFFF; width: auto; border-top-style: solid; border-top-width: 2px; border-top-color: #A8A8A8; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #A8A8A8; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; }
- #jqnxkqseik .gt_caption { padding-top: 4px; padding-bottom: 4px; }
- #jqnxkqseik .gt_title { color: #333333; font-size: 125%; font-weight: initial; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; border-bottom-color: #FFFFFF; border-bottom-width: 0; }
- #jqnxkqseik .gt_subtitle { color: #333333; font-size: 85%; font-weight: initial; padding-top: 3px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; border-top-color: #FFFFFF; border-top-width: 0; }
- #jqnxkqseik .gt_heading { background-color: #FFFFFF; text-align: center; border-bottom-color: #FFFFFF; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
- #jqnxkqseik .gt_bottom_border { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
- #jqnxkqseik .gt_col_headings { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
- #jqnxkqseik .gt_col_heading { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; overflow-x: hidden; }
- #jqnxkqseik .gt_column_spanner_outer { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; padding-top: 0; padding-bottom: 0; padding-left: 4px; padding-right: 4px; }
- #jqnxkqseik .gt_column_spanner_outer:first-child { padding-left: 0; }
- #jqnxkqseik .gt_column_spanner_outer:last-child { padding-right: 0; }
- #jqnxkqseik .gt_column_spanner { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; overflow-x: hidden; display: inline-block; width: 100%; }
- #jqnxkqseik .gt_spanner_row { border-bottom-style: hidden; }
- #jqnxkqseik .gt_group_heading { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; text-align: left; }
- #jqnxkqseik .gt_empty_group_heading { padding: 0.5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: middle; }
- #jqnxkqseik .gt_from_md> :first-child { margin-top: 0; }
- #jqnxkqseik .gt_from_md> :last-child { margin-bottom: 0; }
- #jqnxkqseik .gt_row { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; margin: 10px; border-top-style: solid; border-top-width: 1px; border-top-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; overflow-x: hidden; }
- #jqnxkqseik .gt_stub { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; }
- #jqnxkqseik .gt_indent_1 { text-indent: 5px; }
- #jqnxkqseik .gt_indent_2 { text-indent: calc(5px * 2); }
- #jqnxkqseik .gt_indent_3 { text-indent: calc(5px * 3); }
- #jqnxkqseik .gt_indent_4 { text-indent: calc(5px * 4); }
- #jqnxkqseik .gt_indent_5 { text-indent: calc(5px * 5); }
- #jqnxkqseik .gt_stub_row_group { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; vertical-align: top; }
- #jqnxkqseik .gt_row_group_first td { border-top-width: 2px; }
- #jqnxkqseik .gt_row_group_first th { border-top-width: 2px; }
- #jqnxkqseik .gt_striped { color: #333333; background-color: #F4F4F4; }
- #jqnxkqseik .gt_table_body { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
- #jqnxkqseik .gt_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
- #jqnxkqseik .gt_first_summary_row { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; }
- #jqnxkqseik .gt_last_summary_row_top { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
- #jqnxkqseik .gt_grand_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
- #jqnxkqseik .gt_first_grand_summary_row_bottom { border-top-style: double; border-top-width: 6px; border-top-color: #D3D3D3; }
- #jqnxkqseik .gt_last_grand_summary_row_top { border-bottom-style: double; border-bottom-width: 6px; border-bottom-color: #D3D3D3; }
- #jqnxkqseik .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
- #jqnxkqseik .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
- #jqnxkqseik .gt_left { text-align: left; }
- #jqnxkqseik .gt_center { text-align: center; }
- #jqnxkqseik .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
- #jqnxkqseik .gt_font_normal { font-weight: normal; }
- #jqnxkqseik .gt_font_bold { font-weight: bold; }
- #jqnxkqseik .gt_font_italic { font-style: italic; }
- #jqnxkqseik .gt_super { font-size: 65%; }
- #jqnxkqseik .gt_footnotes { color: font-color(#FFFFFF); background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
- #jqnxkqseik .gt_footnote { margin: 0px; font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; }
- #jqnxkqseik .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
- #jqnxkqseik .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
- #jqnxkqseik .gt_footnote_marks { font-size: 75%; vertical-align: 0.4em; position: initial; }
- #jqnxkqseik .gt_asterisk { font-size: 100%; vertical-align: 0; }
+#oorqfsptcy p { margin: 0; padding: 0; }
+ #oorqfsptcy .gt_table { display: table; border-collapse: collapse; line-height: normal; margin-left: auto; margin-right: auto; color: #333333; font-size: 16px; font-weight: normal; font-style: normal; background-color: #FFFFFF; width: auto; border-top-style: solid; border-top-width: 2px; border-top-color: #A8A8A8; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #A8A8A8; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; }
+ #oorqfsptcy .gt_caption { padding-top: 4px; padding-bottom: 4px; }
+ #oorqfsptcy .gt_title { color: #333333; font-size: 125%; font-weight: initial; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; border-bottom-color: #FFFFFF; border-bottom-width: 0; }
+ #oorqfsptcy .gt_subtitle { color: #333333; font-size: 85%; font-weight: initial; padding-top: 3px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; border-top-color: #FFFFFF; border-top-width: 0; }
+ #oorqfsptcy .gt_heading { background-color: #FFFFFF; text-align: center; border-bottom-color: #FFFFFF; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
+ #oorqfsptcy .gt_bottom_border { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
+ #oorqfsptcy .gt_col_headings { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; }
+ #oorqfsptcy .gt_col_heading { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; padding-left: 5px; padding-right: 5px; overflow-x: hidden; }
+ #oorqfsptcy .gt_column_spanner_outer { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: normal; text-transform: inherit; padding-top: 0; padding-bottom: 0; padding-left: 4px; padding-right: 4px; }
+ #oorqfsptcy .gt_column_spanner_outer:first-child { padding-left: 0; }
+ #oorqfsptcy .gt_column_spanner_outer:last-child { padding-right: 0; }
+ #oorqfsptcy .gt_column_spanner { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: bottom; padding-top: 5px; padding-bottom: 5px; overflow-x: hidden; display: inline-block; width: 100%; }
+ #oorqfsptcy .gt_spanner_row { border-bottom-style: hidden; }
+ #oorqfsptcy .gt_group_heading { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; text-align: left; }
+ #oorqfsptcy .gt_empty_group_heading { padding: 0.5px; color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; vertical-align: middle; }
+ #oorqfsptcy .gt_from_md> :first-child { margin-top: 0; }
+ #oorqfsptcy .gt_from_md> :last-child { margin-bottom: 0; }
+ #oorqfsptcy .gt_row { padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; margin: 10px; border-top-style: solid; border-top-width: 1px; border-top-color: #D3D3D3; border-left-style: none; border-left-width: 1px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 1px; border-right-color: #D3D3D3; vertical-align: middle; overflow-x: hidden; }
+ #oorqfsptcy .gt_stub { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; }
+ #oorqfsptcy .gt_indent_1 { text-indent: 5px; }
+ #oorqfsptcy .gt_indent_2 { text-indent: calc(5px * 2); }
+ #oorqfsptcy .gt_indent_3 { text-indent: calc(5px * 3); }
+ #oorqfsptcy .gt_indent_4 { text-indent: calc(5px * 4); }
+ #oorqfsptcy .gt_indent_5 { text-indent: calc(5px * 5); }
+ #oorqfsptcy .gt_stub_row_group { color: #333333; background-color: #FFFFFF; font-size: 100%; font-weight: initial; text-transform: inherit; border-right-style: solid; border-right-width: 2px; border-right-color: #D3D3D3; padding-left: 5px; padding-right: 5px; vertical-align: top; }
+ #oorqfsptcy .gt_row_group_first td { border-top-width: 2px; }
+ #oorqfsptcy .gt_row_group_first th { border-top-width: 2px; }
+ #oorqfsptcy .gt_striped { color: #333333; background-color: #F4F4F4; }
+ #oorqfsptcy .gt_table_body { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
+ #oorqfsptcy .gt_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
+ #oorqfsptcy .gt_first_summary_row { border-top-style: solid; border-top-width: 2px; border-top-color: #D3D3D3; }
+ #oorqfsptcy .gt_last_summary_row_top { border-bottom-style: solid; border-bottom-width: 2px; border-bottom-color: #D3D3D3; }
+ #oorqfsptcy .gt_grand_summary_row { color: #333333; background-color: #FFFFFF; text-transform: inherit; padding-top: 8px; padding-bottom: 8px; padding-left: 5px; padding-right: 5px; }
+ #oorqfsptcy .gt_first_grand_summary_row_bottom { border-top-style: double; border-top-width: 6px; border-top-color: #D3D3D3; }
+ #oorqfsptcy .gt_last_grand_summary_row_top { border-bottom-style: double; border-bottom-width: 6px; border-bottom-color: #D3D3D3; }
+ #oorqfsptcy .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
+ #oorqfsptcy .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+ #oorqfsptcy .gt_left { text-align: left; }
+ #oorqfsptcy .gt_center { text-align: center; }
+ #oorqfsptcy .gt_right { text-align: right; font-variant-numeric: tabular-nums; }
+ #oorqfsptcy .gt_font_normal { font-weight: normal; }
+ #oorqfsptcy .gt_font_bold { font-weight: bold; }
+ #oorqfsptcy .gt_font_italic { font-style: italic; }
+ #oorqfsptcy .gt_super { font-size: 65%; }
+ #oorqfsptcy .gt_footnotes { color: font-color(#FFFFFF); background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
+ #oorqfsptcy .gt_footnote { margin: 0px; font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; }
+ #oorqfsptcy .gt_sourcenotes { color: #333333; background-color: #FFFFFF; border-bottom-style: none; border-bottom-width: 2px; border-bottom-color: #D3D3D3; border-left-style: none; border-left-width: 2px; border-left-color: #D3D3D3; border-right-style: none; border-right-width: 2px; border-right-color: #D3D3D3; }
+ #oorqfsptcy .gt_sourcenote { font-size: 90%; padding-top: 4px; padding-bottom: 4px; padding-left: 5px; padding-right: 5px; text-align: left; }
+ #oorqfsptcy .gt_footnote_marks { font-size: 75%; vertical-align: 0.4em; position: initial; }
+ #oorqfsptcy .gt_asterisk { font-size: 100%; vertical-align: 0; }
  &#10;</style>
 
 | Aggressiveness on 4th down by head coach — 2021–2025 |  |  |  |  |  |  |  |
@@ -209,7 +209,7 @@ League-wide agreement hides the thing the decision surface is actually used to a
 Three things this makes visible that the league-wide number cannot:
 
 - **The spread is large, and it survives sampling variation.** The go rate when the model says go runs from 25% to 46% across coaches — the most aggressive coach in the sample goes 1.9 times as often as the most conservative *in the same recommended situations*. A range of point estimates alone would not establish that, so the extremes carry Wilson 95% intervals: Ben Johnson 46.4% \[36.2%, 57.0%\] on n=84 versus Bill Belichick 24.9% \[19.2%, 31.6%\] on n=185 — disjoint, so the gap is not sampling noise. Separability is not the same question as magnitude, though, and the raw range overstates the magnitude. The `>=150` cut is on `decisions`, while the ranked rate is denominated in recommended-go plays — a median of 206 against 445 — so the cut never bounded the ranking’s noise. Splitting the between-coach variance into true and sampling parts puts reliability at 0.66, i.e. 34% of the visible spread is sampling error. Shrinking each coach toward the league rate by his own precision narrows the range from 21.6 pp to 15.5 pp and the max/min ratio from 1.9× to 1.5×. **Both readings are true: the spread is real (Wilson) and smaller than it looks (shrinkage) — quote the shrunk range.** The *ordering* is durable: 0 coaches move five or more places under shrinkage.
-- **Every coach is conservative relative to the model**, and this survives shrinkage — the most aggressive coach’s shrunk rate is 43.7%. Even the top of the table converts only half of the model’s go recommendations. The gap is systematic, not a handful of outliers, which is the honest reading: either coaches price in things the model cannot see (personnel, weather, injury, job security) or the model’s go branch is optimistic. This document cannot separate those two.
+- **Every coach is conservative relative to the model**, and this survives shrinkage — the most aggressive coach’s shrunk rate is 43.7%. Even the top of the table goes on only about half of the model’s go recommendations. The gap is systematic, not a handful of outliers, which is the honest reading: either coaches price in things the model cannot see (personnel, weather, injury, job security) or the model’s go branch is optimistic. This document cannot separate those two.
 - **`model_go_rate` differs by coach too**, which is a *situation* effect, not a tendency one — a coach whose team trails often faces more go-recommended 4th downs. Read `go_when_should` (a rate *within* recommended situations), not `actual_go_rate`, when comparing coaches.
 
 The WP column is deliberately the *per-decision* average rather than a season total, so a coach with 659 decisions is not penalized against one with 154 for merely having coached more games.
@@ -222,7 +222,7 @@ The WP column is deliberately the *per-decision* average rather than a season to
 
 The label is recorded `yards_gained`, which can disagree with the official result on penalty/lateral plays — label noise at the tails. The gain window is clipped to \[−10, 65\]. It predicts a *yardage distribution*, not the binary decision; the decision EV is computed downstream.
 
-**The recommendation is a point estimate with no interval, and the interval is wide.** Split-conformal prediction sets at 90% over the same 2014–2025 sample achieve 0.892 empirical coverage (CI \[0.876, 0.907\], clustered by game — the calibration is honest), but at that confidence **64.3% of go attempts are uncallable**: the prediction set contains both outcomes, so the model cannot distinguish convert from fail for roughly two thirds of the attempts it scores. Treat `fourth_down_recommendation` as a decision rule under uncertainty, not as a claim about what will happen on the play. This does not impugn the EV comparison — an EV rule is still correct on average when each individual call is uncertain — but it does bound how much weight a single flagged decision can carry.
+**The recommendation is a point estimate with no interval, and the interval is wide.** Measured with the previous fit (frozen `74020522…`) and not rerun for the R1 refit: split-conformal prediction sets at 90% over the same 2014–2025 sample achieve 0.892 empirical coverage (CI \[0.876, 0.907\], clustered by game — the calibration is honest), but at that confidence **64.3% of go attempts are uncallable**: the prediction set contains both outcomes, so the model cannot distinguish convert from fail for roughly two thirds of the attempts it scores. Treat `fourth_down_recommendation` as a decision rule under uncertainty, not as a claim about what will happen on the play. This does not impugn the EV comparison — an EV rule is still correct on average when each individual call is uncertain — but it does bound how much weight a single flagged decision can carry.
 
 ## Provenance
 

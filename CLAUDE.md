@@ -86,7 +86,7 @@ A row here is mandatory for every new published model/artifact family; "frozen" 
 cadence but must be stated explicitly. Trained artifacts publish via
 `nfl_model_publish bundle`: ALL of them (play_level + decision_models) to the one `nfl_model_artifacts`
 bundle tag. `nfl_4th_down_models` (fd/wp) is frozen; the R1/R2 refits (`models/fourth_down/`) are on the bundle,
-and sdv-py keeps reading the frozen pair until its repoint lands; two_pt/fg/punt_data also stay in sdv-py's package bundle `sportsdataverse/nfl/models/`. Methodology cards: `docs/models/`; parity
+and sdv-py reads the bundle's pair since sportsdataverse-py#1469 (`SCHEMA_REV` 16; older installs keep the frozen pair); two_pt/fg/punt_data also stay in sdv-py's package bundle `sportsdataverse/nfl/models/`. Methodology cards: `docs/models/`; parity
 framework: `docs/models/parity.md`. Retrains run from `.github/workflows/nfl_model_pipeline.yml` (annual 1 March cron + dispatch; publishing is an explicit opt-in input, off by default). "#14" = the era-aware 1999–2025 retrain
 (`721fa97`, merged 2026-06-24).
 

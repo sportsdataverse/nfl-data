@@ -827,21 +827,23 @@ DAKOTA_LINEAR_COEFFICIENTS: "tuple[float, float]" = (0.816, 0.184)
 #: Dropback minimum for a qualifying passer-season. 200 keeps ~26 passers per
 #: season -- roughly the set of full-time starters.
 DAKOTA_MIN_DROPBACKS: int = 200
-#: Floors for the blend's PREMISE, measured on model_pbp 2006-2025 (488 qualifying
-#: passer-season pairs, 2026-09-01): CPOE year-over-year r = 0.7031 vs EPA/play's
-#: 0.4508, and dakota itself carries 0.6820 -- i.e. blending in the stable input
-#: buys +0.2312 of year-to-year stability. Floors sit below the observed values so
-#: they detect a regression in an input model; never lower them to make a build
-#: pass. CPOE is only defined from 2006 (air-yards charting), so pre-2006 pairs
-#: cannot enter this gate at all.
-DAKOTA_CPOE_STABILITY_FLOOR: float = 0.60
-DAKOTA_STABILITY_FLOOR: float = 0.58
-DAKOTA_STABILITY_MARGIN_FLOOR: float = 0.15
-#: Floor for agreement between the shipped linear blend and the published
-#: nflfastR GAM it approximates (observed r = 0.8542 pooled; worst season pair
-#: 0.8348). This is the number that should move when either input model is
-#: retrained -- see the recalibration-cadence row in models/REGISTRY.md.
-DAKOTA_GAM_FIDELITY_FLOOR: float = 0.80
+#: Floors for the blend's PREMISE, measured on the republished model_pbp 2006-2025 (488 qualifying
+#: passer-season pairs, 2026-12-15): CPOE year-over-year r = 0.4869 vs EPA/play's 0.4536, and dakota
+#: itself carries 0.4929 -- blending in CPOE buys +0.0393 of year-to-year stability. Re-derived on the
+#: owner's instruction (2026-12-15): the 2026-09-01 floors (0.60 / 0.58 / 0.15) came from a stale cache
+#: whose cpoe was wrong (2024 cpoe mean -2.03 vs +0.83 republished). Each floor follows the 2026-09-01
+#: rule for its measure (YoY: observed - 0.10, margin: 0.65 x observed, rounded down to 0.01); old floor,
+#: new floor and observed value are in models/dakota/dakota_gate.json. Floors sit below the observed values
+#: so they detect a regression in an input model; never lower them to make a build pass. CPOE is only
+#: defined from 2006 (air-yards charting), so pre-2006 pairs cannot enter this gate at all.
+DAKOTA_CPOE_STABILITY_FLOOR: float = 0.38
+DAKOTA_STABILITY_FLOOR: float = 0.39
+DAKOTA_STABILITY_MARGIN_FLOOR: float = 0.02
+#: Floor for agreement between the shipped linear blend and the published nflfastR GAM it approximates
+#: (observed r = 0.9023 pooled on the republished data, 2026-12-15; 0.8542 with floor 0.80 on the stale
+#: cache). Rule: observed - 0.05, rounded down to 0.05. This is the number that should move when either
+#: input model is retrained -- see the recalibration-cadence row in models/REGISTRY.md.
+DAKOTA_GAM_FIDELITY_FLOOR: float = 0.85
 #: Minimum pairs before the correlations mean anything.
 DAKOTA_MIN_PAIRS: int = 100
 

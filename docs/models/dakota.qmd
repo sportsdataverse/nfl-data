@@ -191,7 +191,12 @@ gt_show(
 ```
 
 Floors sit below the observed values on purpose: their job is to catch a
-regression in an input model, not to restate today's number. The fidelity
+regression in an input model, not to restate today's number. They were
+re-derived on 2026-12-15 on the republished `model_pbp`: the 2026-09-01 floors
+(0.60 / 0.58 / 0.15 / 0.80) came from a stale cache whose `cpoe` was wrong (2024
+mean −2.03 there, +0.83 in the release, +0.98 in nflverse). Each floor follows
+the rule the 2026-09-01 floors were set by; old floor, new floor and observed
+value are recorded in `models/dakota/dakota_gate.json`. The fidelity
 criterion is the one that answers the recalibration question — see below.
 
 ## What the coefficients actually approximate
@@ -226,7 +231,7 @@ cmp_df = pl.DataFrame({"linear": lin, "gam": gam})
 )
 ```
 
-The two agree at **r ≈ 0.85**, not 0.99 — the linear form is a real
+The two agree at **r ≈ `{python} f"{g['gam_fidelity']:.2f}"`**, not 0.99 — the linear form is a real
 approximation, not a re-expression, and the scales differ (the CPOE term is on
 the percentage-point scale, so the linear blend spreads much wider than the
 GAM's fitted range). **This is the number to re-read whenever `ep` or `cp`
@@ -263,8 +268,10 @@ applied to. It is reported here, and left out of the gate, because gating it
 would gate a comparison this data cannot settle.
 
 The stability claim — the one the table at the top of this document measures —
-does hold: dakota is markedly more year-to-year stable than raw EPA/play
-(0.682 vs 0.451), which is exactly what blending in a stable input buys.
+holds only narrowly on the republished data: dakota is year-to-year
+r `{python} f"{g['dakota_yoy']:.3f}"` against raw EPA/play's
+`{python} f"{g['epa_yoy']:.3f}"` (it read 0.682 vs 0.451 on the stale cache of
+2026-09-01).
 
 ## Lineage and caveats
 
@@ -295,10 +302,19 @@ parent models.
 
 ## Avenues for improvement & open issues
 
-- **Resolved (2026-09-01, PR #29):** *no dedicated gate.* `validate_dakota` now
-  gates the blend's premise (CPOE YoY r 0.7031, floor 0.60), its payoff (dakota
-  YoY 0.6820 at a +0.2313 margin over EPA, floors 0.58/0.15) and its fidelity to
-  the published nflfastR GAM (0.8542, floor 0.80), over 488 passer-season pairs.
+- **Resolved (2026-09-01, PR #29):** *no dedicated gate.* `validate_dakota`
+  gates the blend's premise (CPOE YoY r), its payoff (dakota YoY r and its
+  margin over EPA) and its fidelity to the published nflfastR GAM. On the
+  republished data (2026-12-15, `{python} g['n_pairs']` passer-season pairs):
+  CPOE `{python} f"{g['cpoe_yoy']:.4f}"` (floor 0.38), dakota
+  `{python} f"{g['dakota_yoy']:.4f}"` (floor 0.39) at a
+  `{python} f"{g['stability_margin']:+.4f}"` margin (floor 0.02), GAM
+  `{python} f"{g['gam_fidelity']:.4f}"` (floor 0.85). The 2026-09-01 values
+  (0.7031 / 0.6820 / +0.2313 / 0.8542, floors 0.60 / 0.58 / 0.15 / 0.80) were
+  measured on a stale cache; `models/dakota/dakota_gate.json` has both.
+- **Open (2026-12-15):** *the premise is thin.* On correct `cpoe`, CPOE is only
+  slightly stabler than EPA/play year to year, so the blend buys little
+  stability. Whether dakota should be refit or reframed is open.
 - **Resolved (2026-09-01, PR #29):** *recalibration cadence* is now a written
   rule in `models/REGISTRY.md` — re-run this gate whenever `ep` or `cp` retrains
   — and the fidelity number is the thing it tells you to re-read.
@@ -310,5 +326,6 @@ parent models.
   passes it, because dakota has no artifact and therefore no numbered stage;
   wiring it into the annual suite needs that design question settled first.
 - **Known issue:** at season level the blend does not out-forecast raw EPA/play
-  for next-season EPA/play (0.3007 vs 0.4508) — a different estimand from the
+  for next-season EPA/play (`{python} f"{g['forecast_r']:.3f}"` vs
+  `{python} f"{g['epa_forecast_r']:.3f}"`) — a different estimand from the
   GAM's weekly fit, but a caveat on how the metric is described.

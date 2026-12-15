@@ -4,8 +4,8 @@ dakota has no artifact, so the gate checks the blend's PREMISE (CPOE is the
 stabler input), its PAYOFF (dakota inherits that stability) and its FIDELITY to
 the published nflfastR GAM it approximates.
 
-The floors come from real measurements on model_pbp 2006-2025 (recorded in the
-constants' docstrings and in docs/models/dakota.md). These tests pin the
+The floors come from real measurements on the republished model_pbp 2006-2025
+(models/dakota/dakota_gate.json, the constants' docstrings and docs/models/dakota.md). These tests pin the
 arithmetic on deterministic frames plus the one thing that must be exact: that
 interpolating the committed GAM term curves reproduces ``mgcv::predict.gam``.
 """

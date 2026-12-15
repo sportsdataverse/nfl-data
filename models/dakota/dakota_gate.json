@@ -1,0 +1,75 @@
+{
+ "what": "dakota gate floors (play_level.validate.validate_dakota), re-derived on the republished model_pbp 2006-2025 (owner 2026-12-15 19:31Z)",
+ "why": "The 2026-09-01 floors were derived on a stale model_pbp cache whose cpoe was wrong: 2024 cpoe mean -2.03 there, +0.83 in the republished release (nflverse +0.98; cp corr with nflverse 0.994). On the republished data the gate failed 3 of 4 floors.",
+ "rule": "The 2026-09-01 floors follow one rule per measure that reproduces all four from that run's observed values (asserted when this record was written); the same rules are applied to the republished observations. Floors are not tuned beyond that.",
+ "data": {
+  "source": "sportsdataverse-data release nfl_model_pbp, model_pbp_2006..2025.parquet",
+  "asset_updated_at": {
+   "2006": "2026-12-13T11:31:02Z",
+   "2007": "2026-12-13T11:39:42Z",
+   "2008": "2026-12-13T11:49:25Z",
+   "2009": "2026-12-13T12:08:43Z",
+   "2010": "2026-12-13T12:17:06Z",
+   "2011": "2026-12-13T12:25:12Z",
+   "2012": "2026-12-13T12:35:26Z",
+   "2013": "2026-12-13T12:56:19Z",
+   "2014": "2026-12-13T13:14:10Z",
+   "2015": "2026-12-13T13:23:31Z",
+   "2016": "2026-12-13T13:32:41Z",
+   "2017": "2026-12-13T13:42:18Z",
+   "2018": "2026-12-13T13:51:19Z",
+   "2019": "2026-12-13T14:00:43Z",
+   "2020": "2026-12-13T14:10:07Z",
+   "2021": "2026-12-13T14:19:29Z",
+   "2022": "2026-12-13T14:28:07Z",
+   "2023": "2026-12-13T14:37:11Z",
+   "2024": "2026-12-13T14:52:00Z",
+   "2025": "2026-12-13T15:01:20Z"
+  },
+  "n_pairs": 488,
+  "n_passer_seasons": 722
+ },
+ "floors": {
+  "cpoe_yoy": {
+   "rule": "observed - 0.10, rounded down to 0.01",
+   "old_observed": 0.7031,
+   "old_floor": 0.6,
+   "new_observed": 0.4869,
+   "new_floor": 0.38,
+   "passes": true
+  },
+  "dakota_yoy": {
+   "rule": "observed - 0.10, rounded down to 0.01",
+   "old_observed": 0.682,
+   "old_floor": 0.58,
+   "new_observed": 0.4929,
+   "new_floor": 0.39,
+   "passes": true
+  },
+  "stability_margin": {
+   "rule": "0.65 x observed, rounded down to 0.01",
+   "old_observed": 0.2313,
+   "old_floor": 0.15,
+   "new_observed": 0.0393,
+   "new_floor": 0.02,
+   "passes": true
+  },
+  "gam_fidelity": {
+   "rule": "observed - 0.05, rounded down to 0.05",
+   "old_observed": 0.8542,
+   "old_floor": 0.8,
+   "new_observed": 0.9023,
+   "new_floor": 0.85,
+   "passes": true
+  }
+ },
+ "reported_not_gated": {
+  "epa_yoy": 0.4536,
+  "gam_mean_abs_diff": 0.5303,
+  "forecast_r": 0.4177,
+  "forecast_r_gam": 0.4561,
+  "epa_forecast_r": 0.4536
+ },
+ "note": "The blend's premise is much weaker on correct data: CPOE YoY r is 0.487 vs EPA/play's 0.454 (it was 0.703 vs 0.451), and dakota's margin over EPA is +0.039 (was +0.231).",
+ "code_commit_base": "335791b08d9fe1ec6e019765f409678b135bff66"
+}

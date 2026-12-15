@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "python"))
 from model_training.docs_release import release_asset
 metrics = json.loads((FIG / "metrics.json").read_text())
 _wp_rec = json.loads((ROOT / "models" / "fourth_down" / "wp_stage10_rebuild.json").read_text(encoding="utf-8"))
+_punt_win = json.loads((ROOT / "models" / "fourth_down" / "punt_window.json").read_text(encoding="utf-8"))["in_sample"]
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))
@@ -51,6 +52,13 @@ like-for-like. The parity gate floors EP at Pearson-r 0.98 and caps WP Brier at
 0.20.
 
 ## Play-level parity (lead-diff method, model domain)
+
+These values were recorded on the model domain with the era-aware 1999–2025
+retrain (PR #14, 2026-06-24) and are not recomputed at render time. The
+`all plays` row of the rare-branch table below recomputes `ep`, `epa`, `wp`,
+`vegas_wp` and `wpa` on 2025 at render time, on every joined play rather than
+the model domain, against the pre-#618 `ep` pin and live nflverse `epa`, `wp`,
+`vegas_wp` and `wpa`.
 
 | Column | Parity vs nflverse | Reading |
 |---|---|---|
@@ -137,7 +145,8 @@ The fourth-down / tendency models are **full-history (1999–2025) era-aware ret
 parity here is **informational** (how far the modern model sits from the frozen
 oracle), not a reproduction gate. The decision WP is the exception: its gate is
 P(win) corr against nfl4th's own booster in each 2022–2023 holdout season
-(`models/fourth_down/wp_stage10_rebuild.json`).
+(`models/fourth_down/wp_stage10_rebuild.json`). The two-point check is a soft
+gate, and both punt rows are stage 11 gates.
 
 | Model | Metric | Parity | Basis |
 |---|---|---|---|
@@ -145,9 +154,14 @@ P(win) corr against nfl4th's own booster in each 2022–2023 holdout season
 | [Fourth-Down Yards](fourth_down.md) | mean-gain corr | **0.9856** | informational — the previous fit (frozen `74020522…`), era-aware, 1999–2025; not rerun for the shipped R1 refit |
 | [Decision WP](nfl4th_wp.md) | P(win) corr | **`{python} f"{_wp_rec['oracle_corr']['shipped']['pooled']:.4f}"`** | gate ≥ `{python} _wp_rec['floor']['derived']` each season — 1999–2025 without the 2022–2023 holdout |
 | [Field Goal](fg.md) | attempted-cells corr | **0.971** (freq-wt 0.986) | informational — era-aware, 1999–2025 |
-| [Two-Point](two_pt.md) | P(success) corr | **0.806** | informational — 2010–2025, vintage-drift |
-| [Punt distribution](punt.md) | freq-weighted TV dist | **0.105** | informational — full-history |
-| [Punt distribution](punt.md) | freq-weighted KS **vs reality** | **0.147** (≤0.22) | gate — realized landings, last 3 seasons |
+| [Two-Point](two_pt.md) | P(success) corr | **0.806** | soft gate — 2010–2025, vintage-drift |
+| [Punt distribution](punt.md) | freq-weighted TV dist | **`{python} f"{_punt_win['full_1999_2025']['oracle']['weighted_mean_total_variation']:.3f}"`** shipped (1999–2025 build); **`{python} f"{_punt_win['2010_2025']['oracle']['weighted_mean_total_variation']:.3f}"`** for this branch's 2010–2025 window | gate ≤0.10 (stage 11); the release ships the 1999–2025 build until `nfl_model_artifacts` is republished |
+| [Punt distribution](punt.md) | freq-weighted KS **vs reality** | **`{python} f"{_punt_win['full_1999_2025']['holdout']['weighted_ks']:.3f}"`** (≤0.22) shipped; `{python} f"{_punt_win['2010_2025']['holdout']['weighted_ks']:.3f}"` for the 2010–2025 window | gate — realized landings, 2023–2025 |
+
+The xPass, fourth-down yards, field goal and two-point values are the
+`nfl4th_oracle` release check on nflverse pbp (2026-12-15,
+`models/oracles/nfl4th_oracle/README.md`), not recomputed here; the punt rows
+read `models/fourth_down/punt_window.json`.
 
 ## Two honest ceilings (not bugs)
 
@@ -157,7 +171,7 @@ The ≈0.89 against nflverse's `wpa` is a **signal-to-noise ceiling**: tiny per-
 WP disagreements (the residual after r-0.997 `wp` agreement) are amplified by
 first-differencing.
 
-**Two-point ≈ 0.87.** The two-point oracle was trained on a frozen 2020-era
+**Two-point ≈ 0.81.** The two-point oracle was trained on a frozen 2020-era
 snapshot (726 rows) that current nflverse PBP has since revised. The recipe is a
 verified faithful match; the residual is irreducible without the frozen training
 data — the same kind of ceiling as `wpa`.
@@ -262,6 +276,12 @@ rare = pl.DataFrame([
     for name, df in branches
 ])
 _b = {r["branch"]: r for r in rare.to_dicts()}
+_wpa_rows = [r for r in rare.to_dicts() if r["wpa"] == r["wpa"]]
+_wpa_lo = min(_wpa_rows, key=lambda r: r["wpa"])
+_wpa_hi = max(_wpa_rows, key=lambda r: r["wpa"])
+_wpa_below = sum(1 for r in _wpa_rows if r["wp"] == r["wp"] and r["wpa"] < r["wp"])
+_spread_br = ["penalties", "4th downs w/ a recommendation", "last 2 min of a half", "last 30 s of a half"]
+_spread_r = [_b[b][c] for b in _spread_br for c in ("ep", "epa", "wp", "vegas_wp")]
 ```
 
 ```{python}
@@ -297,12 +317,13 @@ How to read this, because several of these numbers look alarming and are not:
   | onside kicks | `{python} f"{_b['onside kicks']['wp_bias']:+.4f}"` | `{python} f"{_b['onside kicks']['wp_mae']:.4f}"` |
   | overtime | `{python} f"{_b['overtime']['wp_bias']:+.4f}"` | `{python} f"{_b['overtime']['wp_mae']:.4f}"` |
 
-  Onside kicks carry a systematic ~8-point WP bias, and **overtime is
+  Onside kicks carry a systematic
+  ~`{python} f"{abs(_b['onside kicks']['wp_bias']) * 100:.0f}"`-point WP bias, and **overtime is
   materially divergent**: its MAE is roughly
   `{python} f"{_b['overtime']['wp_mae'] / _b['all plays']['wp_mae']:.0f}"`× the
   all-plays figure. Correlation hid that, and so would the aggregate — a
-  branch-sized error is invisible in a 46,000-play average. Correlation hid it,
-  and so would the aggregate.
+  branch-sized error is invisible in a
+  `{python} f"{_b['all plays']['n']:,}"`-play average.
 
   **The overtime gap no longer measures the bug traced in the next section.**
   Since nflfastR #644, live nflverse no longer publishes the sudden-death form
@@ -310,7 +331,7 @@ How to read this, because several of these numbers look alarming and are not:
   this branch compares two different overtime definitions until sdv-py's
   overtime overlay follows upstream. The numbers stay computed so they move
   when either side does.
-- **PATs and two-point tries are the same artefact, deliberately.** Both models
+- **PATs and two-point tries are the same artifact, deliberately.** Both models
   feature-substitute these rows (down→1, ydstogo→10, fixed yardline), so
   predicted `ep` is near-constant across the branch by construction — on
   two-point tries it is constant enough that `r` is **undefined** (a zero-variance
@@ -329,11 +350,14 @@ How to read this, because several of these numbers look alarming and are not:
   half (n = `{python} f"{_b['last 2 min of a half']['n']:,}"`) at
   `{python} f"{_b['last 2 min of a half']['ep']:.3f}"` / `{python} f"{_b['last 2 min of a half']['wp']:.3f}"`.
   These are the slices where a genuine construction bug would show, and they do not.
-- **Safeties (n = 12) are reported and should not be gated on.** Twelve plays is
-  an anecdote; it is in the table so the count is visible rather than implied.
+- **Safeties (n = `{python} f"{_b['safeties']['n']:,}"`) are reported and should not be gated on.**
+  `{python} f"{_b['safeties']['n']:,}"` plays is an anecdote; it is in the table so the count is
+  visible rather than implied.
 
-`wpa` sits near 0.6–0.8 in every branch for the reason the aggregate does — it is
-a first difference, so it inherits amplified noise. See the ceiling note above.
+`wpa` runs from `{python} f"{_wpa_lo['wpa']:.3f}"` (`{python} _wpa_lo['branch']`) to
+`{python} f"{_wpa_hi['wpa']:.3f}"` (`{python} _wpa_hi['branch']`) across these branches and sits
+below `wp` in `{python} _wpa_below` of `{python} len(_wpa_rows)`, for the reason the aggregate
+does — it is a first difference, so it inherits amplified noise. See the ceiling note above.
 
 ## Distributional heads: is the *shape* right, not just the mean?
 
@@ -434,6 +458,13 @@ dist = pl.DataFrame(dist_rows)
 depth = pl.DataFrame(slice_rows)
 deep = depth.filter(pl.col("air_yards") == "deep (20+)")
 shallow = depth.filter(pl.col("air_yards") != "deep (20+)")
+
+def _deep_worst(col):
+    # seasons in which the deep slice has the largest value of `col`
+    return sum(1 for s in depth["season"].unique().to_list()
+               if depth.filter(pl.col("season") == s).sort(col)["air_yards"][-1] == "deep (20+)")
+
+_n_seasons = depth["season"].n_unique()
 ```
 
 ```{python}
@@ -470,11 +501,15 @@ pit_df = pl.DataFrame({
 ```
 
 **The 76-class head is well calibrated as a distribution, not just in the mean.**
-No decile of the PIT deviates from its 10% target by more than 0.7 points in any
-season; central coverage lands at 50.2% and 90.3% against nominal 50% and 90%;
-and CRPS beats the climatology baseline by 11–13%. That last number is the
-honest ceiling statement — YAC is mostly irreducible, so an 11–13% improvement
-over "predict the league-wide YAC distribution every time" is what the geometry
+No decile of the PIT deviates from its 10% target by more than
+`{python} f"{dist['pit_max_decile_dev'].max() * 100:.1f}"` points in any season;
+central coverage lands at
+`{python} f"{dist['coverage_50'].min():.1%}"`–`{python} f"{dist['coverage_50'].max():.1%}"` and
+`{python} f"{dist['coverage_90'].min():.1%}"`–`{python} f"{dist['coverage_90'].max():.1%}"`
+against nominal 50% and 90%; and CRPS beats the climatology baseline by
+`{python} f"{dist['crps_skill'].min():.0%}"`–`{python} f"{dist['crps_skill'].max():.0%}"`.
+That last number is the honest ceiling statement — YAC is mostly irreducible,
+so an improvement of that size over "predict the league-wide YAC distribution every time" is what the geometry
 in the features is worth, and it is why per-completion correlation on the mean
 looks unimpressive while the model is nonetheless doing real work.
 
@@ -485,7 +520,7 @@ is computed rather than asserted:
 gt_show(
     GT(depth.sort(["season", "air_yards"]).to_pandas())
     .tab_header(title="xYAC distributional calibration by throw depth",
-                subtitle="deep throws are the thinnest-sampled and the least well calibrated")
+                subtitle="deep throws are the thinnest-sampled slice")
     .fmt_number(columns=["crps", "pit_max_decile_dev"], decimals=4)
     .fmt_number(columns="n", sep_mark=",", decimals=0)
     .cols_label(season="Season", air_yards="Air yards", n="Completions",
@@ -493,14 +528,15 @@ gt_show(
 )
 ```
 
-Deep throws (air yards ≥ 20) are the worst slice on both measures: PIT max
-decile deviation of
+Deep throws (air yards ≥ 20) have only
+`{python} f"{deep['n'].min():,}"`–`{python} f"{deep['n'].max():,}"` completions a
+season. Their PIT max decile deviation is
 `{python} f"{deep['pit_max_decile_dev'].min():.4f}"`–`{python} f"{deep['pit_max_decile_dev'].max():.4f}"`
-against at most `{python} f"{shallow['pit_max_decile_dev'].max():.4f}"` everywhere
-else, on only `{python} f"{deep['n'].min():,}"`–`{python} f"{deep['n'].max():,}"`
-completions a season, with CRPS rising to
-`{python} f"{deep['crps'].min():.2f}"`–`{python} f"{deep['crps'].max():.2f}"` as
-the YAC distribution there is both wider and thinner-sampled. Still small in
+against at most `{python} f"{shallow['pit_max_decile_dev'].max():.4f}"` on the
+other slices (the largest in `{python} _deep_worst("pit_max_decile_dev")` of
+`{python} _n_seasons` seasons), and their CRPS is
+`{python} f"{deep['crps'].min():.2f}"`–`{python} f"{deep['crps'].max():.2f}"` (the
+largest in `{python} _deep_worst("crps")` of `{python} _n_seasons` seasons). Still small in
 absolute terms — but it is the slice to watch, not the headline.
 
 **A monotone continuous head was not fitted** for the comparison the xYAC card
@@ -509,7 +545,7 @@ continuous head needs a distributional loss to be comparable at all (scoring a
 point prediction against CRPS is not the same question), and a fair comparison
 means a retrain plus a gate, not a render-time fit. The result above also lowers
 the prior on it helping — the classification head's shape is already close to
-calibrated, so a continuous reparameterisation would be buying smoothness in the
+calibrated, so a continuous reparameterization would be buying smoothness in the
 tail, not accuracy.
 
 **On explainability for these heads**: `pred_contribs=True` returns
@@ -540,7 +576,7 @@ parity path.
 ## Why overtime diverged
 
 The overtime gap was not a calibration problem, an era problem, or a
-low-variance artefact. **nflfastR does not run the win-probability boosters on
+low-variance artifact. **nflfastR does not run the win-probability boosters on
 overtime at all.** `helper_add_ep_wp.R::add_wp_variables` (L820-899) splits the
 frame before prediction: the models score `qtr <= 4`, and `qtr > 4` gets a
 closed form built from the expected-points class probabilities —
@@ -586,31 +622,34 @@ if _ot_stats["sudden_death_exact"] < 0.5:
     )
 ```
 
-On the `{python} f"{_ot_stats['n']:,}"` published overtime plays of 2025,
-nflverse's `wp` equals the sudden-death closed form **exactly** (to 1e-9) on
-`{python} f"{_ot_stats['sudden_death_exact']:.1%}"` of rows — the remainder are
-the One-FG branch, which uses `td_prob + fg_prob * Win_Back` on the first
-overtime drive — and `vegas_wp` equals `wp` bit-for-bit on
-`{python} f"{_ot_stats['vegas_eq_wp']:.1%}"`. The control is decisive: in
-regulation, across `{python} f"{_ot_stats['reg_n']:,}"` plays, `vegas_wp`
-equals `wp` on `{python} f"{_ot_stats['reg_vegas_eq_wp']:.3%}"`.
+When this section was written (2026-09-02, PR #32, before nflverse's
+republish after nflfastR #618/#644), nflverse's 2025 overtime `wp` equaled the
+sudden-death closed form **exactly** (to 1e-9) on 80.6% of rows — the remainder
+were the One-FG branch, which uses `td_prob + fg_prob * Win_Back` on the first
+overtime drive — and `vegas_wp` equaled `wp` bit-for-bit on 96.6%. On the
+`{python} f"{_ot_stats['n']:,}"` overtime plays nflverse publishes for 2025
+today, those shares are `{python} f"{_ot_stats['sudden_death_exact']:.1%}"` and
+`{python} f"{_ot_stats['vegas_eq_wp']:.1%}"`. The regulation control: across
+`{python} f"{_ot_stats['reg_n']:,}"` plays, `vegas_wp` equals `wp` on
+`{python} f"{_ot_stats['reg_vegas_eq_wp']:.3%}"`.
 
 **We port the sudden-death form only, and that is a measured decision.** The
 One-FG branch is selected upstream by `Drive_Diff`, computed off a
 `First_Drive` that is a minimum over every overtime row in the frame
 `add_wp_variables` was handed — and nflfastR calls it once on the whole rbound
-multi-game batch, so it is close to dead in the published data (only
-`{python} f"{1 - _ot_stats['sudden_death_exact']:.1%}"` of 2025's overtime rows
-are not the sudden-death form, and only 4 sit within 0.02 of the One-FG form).
-Every deterministic reconstruction of it scores *worse* — overtime `wp` MAE vs
-nflverse for 2016 / 2022 / 2025: per overtime game 0.1609 / 0.1102 / 0.1431,
-frame-global 0.0394 / 0.0503 / 0.0594 (best, but frame-dependent, and
-`build_nfl_season` enriches per game, under which it collapses to the first
-row), sudden death only 0.0513 / 0.0534 / 0.0599. The gap this leaves is real
-and named rather than papered over: since 2012 a field goal on the opening
-overtime drive no longer ends the game, so the sudden-death form overstates the
-kicking team's chances there — and nflverse's published values carry the same
-overstatement.
+multi-game batch, so it was close to dead in the published data. The
+measurement behind this decision is the 2026-09-02 one (PR #32), against
+nflverse's values before its republish, and has not been redone: then, 19.4% of
+2025's overtime rows were not the sudden-death form and only 4 sat within 0.02
+of the One-FG form, and every deterministic reconstruction of it scored *worse*
+— overtime `wp` MAE vs nflverse for 2016 / 2022 / 2025: per overtime game
+0.1609 / 0.1102 / 0.1431, frame-global 0.0394 / 0.0503 / 0.0594 (best, but
+frame-dependent, and `build_nfl_season` enriches per game, under which it
+collapses to the first row), sudden death only 0.0513 / 0.0534 / 0.0599. The
+gap this leaves is real and named rather than papered over: since 2012 a field
+goal on the opening overtime drive no longer ends the game, so the sudden-death
+form overstates the kicking team's chances there — and nflverse's published
+values then carried the same overstatement.
 
 The overlay is ported as `sportsdataverse.nfl.ep_wp._apply_ot_wp_overlay`,
 applied as step 3b of `enrich_nfl_pbp` (sdv-py PR #435). Rather than quote that
@@ -654,12 +693,16 @@ _state = (
     "has not landed there), so these are still the broken-state numbers and this "
     "paragraph rewrites itself on the next dependency bump"
 )
-_expect = (
-    "which is the signature of the other, still-unported overlay described below"
-    if _has_overlay else
-    "which is not yet meaningful: with the overlay off every overtime row is wrong for "
-    "the same reason, so the split carries no information"
-)
+if not _has_overlay:
+    _expect = ("which is not yet meaningful: with the overlay off every overtime row is wrong for "
+               "the same reason, so the split carries no information")
+elif _live_null["mae"] > _live_real["mae"]:
+    _expect = ("so the error is larger on the down-null rows, the rows the still-unported "
+               "PAT overlay described below covers")
+else:
+    _expect = ("so the error is not larger on the down-null rows, the rows the still-unported "
+               "PAT overlay described below covers")
+_loc = "larger" if _live_null["mae"] > _live_real["mae"] else "not larger" 
 ```
 
 The `sportsdataverse` this repo resolves today `{python} _state`. Re-scoring 2025's `{python} f"{len(_ot_gids)}"` overtime games gives overtime
@@ -674,32 +717,38 @@ Split by `down` — real overtime plays `{python} f"{_live_real['mae']:.4f}"`
 `{python} f"{_live_null['mae']:.4f}"` (n = `{python} f"{_live_null['n']:,}"`)
 on `down`-null rows (PATs, two-point tries, markers) — `{python} _expect`.
 
-What PR #435 measured, gated, and this card will reproduce once the pin moves:
-over ten seasons and 3,171 overtime plays, overtime `wp` MAE falls from a
-0.097-0.173 band to 0.014-0.052 and r rises from 0.379-0.885 to >= 0.871,
-while the **all-plays** MAE *improves* (2025: 0.0145 -> 0.0135) and regulation
-rows stay byte-identical. The residual there concentrates on `down`-null rows
-because nflfastR's PAT fix carries no `qtr` guard and overwrites the overtime
-value on exactly those rows with a spread-model number — that overlay is
-**not** ported, and it is the open issue recorded below.
+What PR #435 measured and gated, against nflverse's values before its
+republish: over ten seasons and 3,171 overtime plays, overtime `wp` MAE falls
+from a 0.097-0.173 band to 0.014-0.052 and r rises from 0.379-0.885 to >=
+0.871, while the **all-plays** MAE *improves* (2025: 0.0145 -> 0.0135) and
+regulation rows stay byte-identical. The residual there concentrated on
+`down`-null rows because nflfastR's PAT fix carries no `qtr` guard and
+overwrites the overtime value on exactly those rows with a spread-model number
+— that overlay is **not** ported, and it is the open issue recorded below. The
+re-score above compares against today's nflverse values, so it is not the
+comparison PR #435 gated.
 
 ## Avenues for improvement & open issues
 
-- **WPA parity ceiling (~0.89)** is an SNR limit of first-differencing WP —
+- **WPA parity ceiling (~`{python} f"{_b['all plays']['wpa']:.2f}"` on 2025)** is an SNR limit of first-differencing WP —
   documented as exact-derivation-verified; do not chase it as a bug.
 - **Resolved (2026-09-01, PR #29):** parity now covers the rare branches
   (onside, kickoffs, end-of-half, overtime, PATs, two-point tries, safeties,
   field goals) with sample sizes reported beside every number. The honest
-  finding is that **most of those branches cannot be judged by correlation at
-  all** — onside kicks (n=53) and overtime (n=309) have almost no WP variance
-  within the branch, so Pearson r collapses even where the two models agree, and
-  PATs/two-point tries are feature-substituted to a near-constant `ep` by
-  construction. The branches with real spread (penalties, 4th downs, end-of-half)
-  agree at 0.96–0.997.
+  finding is that **several of those branches cannot be judged by correlation
+  alone** — onside kicks (n = `{python} f"{_b['onside kicks']['n']:,}"`) have almost
+  no WP variance within the branch, so Pearson r collapses there (`wp` r
+  `{python} f"{_b['onside kicks']['wp']:.2f}"`) and level (bias / MAE) is the check;
+  overtime (n = `{python} f"{_b['overtime']['n']:,}"`) is read on level too (`wp`
+  MAE `{python} f"{_b['overtime']['wp_mae']:.4f}"`); and PATs/two-point tries are
+  feature-substituted to a near-constant `ep` by construction. The branches with
+  real spread (penalties, 4th downs, the last 2 min and last 30 s of a half)
+  agree at r `{python} f"{min(_spread_r):.3f}"`–`{python} f"{max(_spread_r):.3f}"`
+  across `ep`, `epa`, `wp` and `vegas_wp`.
 - **Resolved (2026-09-01, PR #29):** the distributional heads are now scored as
   distributions, not just means — xYAC PIT uniformity and CRPS vs climatology.
 - **Resolved (2026-09-02, PR #32):** the overtime divergence recorded here on
-  2026-09-02 is explained and fixed. It was a **missing port**, not a modelling
+  2026-09-02 is explained and fixed. It was a **missing port**, not a modeling
   gap: nflfastR never scores overtime with the WP boosters, and sdv-py did. See
   "Why overtime diverged" above for the two signatures that identify it from
   nflverse's own columns. Fixed in sdv-py PR #435
@@ -711,10 +760,13 @@ value on exactly those rows with a spread-model number — that overlay is
 - **Open issue (found 2026-09-02, PR #32): the PAT / kickoff WP overlays are
   still unported.** `add_wp_variables` applies two more post-prediction fixes
   sdv-py's nflverse path does not: a PAT / two-point fix (L932-1041, no `qtr`
-  guard) and a regulation-only kickoff-touchback re-score (L1043-1069). The
-  overtime residual localises to exactly the rows the first one covers
-  (2025 overtime: MAE 0.024 on `down`-non-null rows vs 0.083 on `down`-null
-  rows). Quantifying and porting them touches every PAT and kickoff in the
+  guard) and a regulation-only kickoff-touchback re-score (L1043-1069). Against
+  nflverse's values before its republish, the overtime residual localized to
+  exactly the rows the first one covers (2026-09-02). Re-scored against today's
+  values, 2025 overtime `wp` MAE is `{python} f"{_live_real['mae']:.4f}"` on
+  `down`-non-null rows vs `{python} f"{_live_null['mae']:.4f}"` on `down`-null
+  rows, so the error on the rows that overlay covers is `{python} _loc` than
+  elsewhere. Quantifying and porting them touches every PAT and kickoff in the
   dataset, so it is its own change with its own before/after — deliberately not
   folded into the overtime fix.
 - **Avenue:** the same PIT/CRPS treatment for `fd_model`'s 76-class head. It is

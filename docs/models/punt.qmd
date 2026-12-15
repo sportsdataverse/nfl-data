@@ -11,6 +11,7 @@ jupyter: python3
 
 ```{python}
 #| output: false
+import json
 import sys
 
 import numpy as np
@@ -110,10 +111,53 @@ en = (
 
 ## Evaluation
 
-Distributional parity against the converted nflverse distribution via
-**total-variation (TV) distance** per snap yardline (KDE bandwidth causes
-small, expected divergence): **freq-weighted TV 0.0652** (gate ≤0.10), mean TV
-0.0944, median 0.0599. See [Parity](parity.md).
+```{python}
+#| output: false
+from model_training.decision_models.validate import validate_punt
+
+def punt_counts(seasons):
+    # punts per snap yardline: the weights stage 11's oracle gate uses
+    frames = [pl.read_parquet(release_asset("nfl_model_pbp", f"model_pbp_{s}.parquet", CACHE)[0],
+                              columns=["play_type_nfl", "yardline_100"]) for s in seasons]
+    n = (pl.concat(frames, how="vertical_relaxed")
+         .filter((pl.col("play_type_nfl") == "PUNT") & pl.col("yardline_100").is_not_null())
+         .group_by(pl.col("yardline_100").cast(pl.Float64)).agg(pl.len().alias("n")))
+    return {float(r["yardline_100"]): float(r["n"]) for r in n.iter_rows(named=True)}
+
+tv = validate_punt(punt, punt_weights=punt_counts(range(1999, 2026)))
+win = json.loads((ROOT / "models" / "fourth_down" / "punt_window.json").read_text(encoding="utf-8"))
+w_full, w_2010 = win["in_sample"]["full_1999_2025"], win["in_sample"]["2010_2025"]
+w_nfl4th = win["in_sample"]["nfl4th_2010_2019"]
+oos_full, oos_2010 = win["out_of_sample"]["1999_2022"], win["out_of_sample"]["2010_2022"]
+```
+
+Distributional parity against nfl4th's punt distribution (`punt_data.parquet` in
+release `nfl4th_oracle`) via **total-variation (TV) distance** per snap
+yardline, each yardline weighted by how often punts are snapped there. Two
+surfaces are in play, and the numbers below say which one they describe:
+
+- **Shipped (this page's plots and checks).** The bundled `punt_data.parquet`
+  is the full-history 1999–2025 build, which `nfl_model_artifacts` carries
+  until it is republished: **freq-weighted TV
+  `{python} f"{tv['weighted_mean_total_variation']:.4f}"`**, `{python} "within" if tv['gate_pass'] else "above"`
+  stage 11's ≤0.10 gate (weights: the 1999–2025 `model_pbp` punts), mean TV
+  `{python} f"{tv['mean_total_variation']:.4f}"`, median
+  `{python} f"{tv['median_total_variation']:.4f}"`.
+- **This branch's training window.** `PUNT_SEASONS` in
+  `python/model_training/decision_models/pipeline.py` now builds the surface
+  from 2010–2025. The window comparison in `models/fourth_down/punt_window.json`
+  (scored on nflverse pbp) puts that build at TV
+  `{python} f"{w_2010['oracle']['weighted_mean_total_variation']:.4f}"` against
+  `{python} f"{w_full['oracle']['weighted_mean_total_variation']:.4f}"` for
+  1999–2025 and `{python} f"{w_nfl4th['oracle']['weighted_mean_total_variation']:.4f}"`
+  for nfl4th's own 2010–2019 window (the KDE-bandwidth residual). Trained
+  through 2022 and scored on the held-out 2023–2025 punts, the 2010 window
+  reads freq-weighted KS `{python} f"{oos_2010['heldout_weighted_ks']:.3f}"`
+  against `{python} f"{oos_full['heldout_weighted_ks']:.3f}"` from 1999, with
+  a mean landing gap of `{python} f"{oos_2010['mean_landing_diff_yd']:.2f}"`
+  against `{python} f"{oos_full['mean_landing_diff_yd']:.2f}"` yards.
+
+See [Parity](parity.md).
 
 A render-time reality check against the latest published season's punts —
 mean realized net (kick distance minus return) vs the surface's expectation
@@ -191,19 +235,33 @@ gt_show(
 )
 ```
 
-**Why KS and not TV.** The surface is a smooth KDE over ~50 discrete landing
-spots per snap yardline, but a single season puts only ~45 punts on each
-yardline, so the empirical mass is spiky. TV sums pointwise differences and is
-therefore dominated by that discreteness — it reads 0.39 on one season against
-0.23 pooled, on a surface whose *CDF* tracks reality to 0.12. KS compares CDFs
-and is not fooled by where a sparse sample falls inside a bin, so KS is the gate
-and TV is reported alongside.
+```{python}
+#| output: false
+_g = {r["window"]: r for r in gate.to_dicts()}
+_one, _pool = _g["2024 alone"], _g["2020–2025"]
+_early, _gw = _g["2010–2014"], _g["2023–2025 (gate window)"]
+_spots = (punt.filter((pl.col("yardline_after") <= 100) & (pl.col("pct") > 0))
+          .group_by("yardline_100").agg(pl.col("yardline_after").n_unique().alias("k"))["k"].mean())
+```
 
-**The finding the gate exposes.** The surface is systematically optimistic about
-where the returning team ends up, and the gap is growing: 0.27 yards on
-2010–2014, 2.12 pooled over 2020–2025, 2.77 in 2024 alone. Recent punts land
-deeper than a full-history surface predicts; nothing here identifies *why*, and
-no coverage variable enters this comparison — returner behaviour and coverage
+**Why KS and not TV.** The surface is a smooth KDE over
+~`{python} f"{_spots:.0f}"` discrete landing spots per snap yardline, but a
+single season (2024) puts only ~`{python} f"{_one['punts'] / _one['yardlines']:.0f}"`
+punts on each yardline, so the empirical mass is spiky. TV sums pointwise
+differences and is therefore dominated by that discreteness — it reads
+`{python} f"{_one['total_variation']:.2f}"` on one season against
+`{python} f"{_pool['total_variation']:.2f}"` pooled over 2020–2025, on a
+surface whose *CDF* tracks reality to `{python} f"{_pool['weighted_ks']:.2f}"`
+there. KS compares CDFs and is not fooled by where a sparse sample falls inside
+a bin, so KS is the gate and TV is reported alongside.
+
+**The finding the gate exposes.** The shipped surface is systematically
+optimistic about where the returning team ends up, and the gap is growing:
+`{python} f"{_early['gap_yards']:.2f}"` yards on 2010–2014,
+`{python} f"{_pool['gap_yards']:.2f}"` pooled over 2020–2025,
+`{python} f"{_one['gap_yards']:.2f}"` in 2024 alone. Recent punts land
+deeper than the shipped full-history surface predicts; nothing here identifies *why*, and
+no coverage variable enters this comparison — returner behavior and coverage
 scheme are plausible explanations discussed below, not measured ones. That is
 inside the band and
 is documented rather than gated away — the ceiling was set above the worst
@@ -216,10 +274,12 @@ a recency-weighted rebuild, not a wider band.
 It is a **league-average empirical surface** — no punter identity, hang time, or
 coverage. KDE smoothing slightly blurs the per-yardline landing spread (the TV
 residual). Snap positions inside the 30 are excluded (where a punt is rarely the
-decision). Because the artifact is fitted on the full history, the reality check
-above is a *recency* check rather than out-of-sample generalization: the gate
-window's seasons are inside the training span, so it detects "the surface no
-longer describes recent punting", which is the failure that matters here.
+decision). The shipped artifact is fitted on 1999–2025 and this branch's
+window is 2010–2025; both contain the gate window's seasons, so the reality
+check above is a *recency* check rather than out-of-sample generalization: it
+detects "the surface no longer describes recent punting", which is the failure
+that matters here. The held-out comparison in `punt_window.json` (trained
+through 2022) is the out-of-sample one.
 
 ## Provenance
 
@@ -229,7 +289,7 @@ longer describes recent punting", which is the failure that matters here.
 | `columns` | yardline_100, yardline_after, pct, muff |
 | `build` | 2-D Gaussian KDE over punt landings, per snap yardline |
 | `lineage` | nfl4th punt model |
-| `parity` | freq-weighted TV 0.105 (informational; full-history vs nfl4th 2010–19) |
+| `parity` | freq-weighted TV `{python} f"{tv['weighted_mean_total_variation']:.4f}"` vs the nfl4th oracle (shipped 1999–2025 build; stage 11 gate ≤0.10); `{python} f"{w_2010['oracle']['weighted_mean_total_variation']:.4f}"` for this branch's 2010–2025 window (`models/fourth_down/punt_window.json`) |
 | `distribution` | bundled in sportsdataverse (`punt_data.parquet`) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
@@ -237,16 +297,24 @@ longer describes recent punting", which is the failure that matters here.
 
 - **Resolved (2026-09-01, PR #29):** *it now has a gate of its own.*
   `validate_punt_holdout` scores the surface against realized landings
-  (freq-weighted KS <= 0.22, |mean landing gap| <= 3.5 yd) and runs inside stage
+  (freq-weighted KS <= `{python} PUNT_HOLDOUT_KS_MAX`, |mean landing gap| <=
+  `{python} PUNT_HOLDOUT_MEAN_YARDS_MAX` yd) and runs inside stage
   11 alongside the oracle parity gate; both must pass. Errors no longer surface
   only through the 4th-down decision calibration.
-- **The surface is 2.5 yards optimistic on recent seasons and drifting** (0.27 yd
-  gap on 2010-2014 vs 2.77 in 2024). A recency-weighted or era-aware rebuild is
-  the real fix; the gate exists to notice if it gets worse.
+- **The shipped surface is `{python} f"{_gw['gap_yards']:.2f}"` yards optimistic
+  on the 2023–2025 gate window and drifting**
+  (`{python} f"{_early['gap_yards']:.2f}"` yd gap on 2010-2014 vs
+  `{python} f"{_one['gap_yards']:.2f}"` in 2024). Trained through 2022, the
+  2010 window's held-out 2023–2025 gap is
+  `{python} f"{oos_2010['mean_landing_diff_yd']:.2f}"` yd against
+  `{python} f"{oos_full['mean_landing_diff_yd']:.2f}"` from 1999 (Evaluation
+  above); a recency-weighted or era-aware rebuild remains open, and the gate
+  exists to notice if it gets worse.
 - **Returner identity and directional punting** are absent. `punt_returner_player_id`
   is in the pbp so a returner effect on the *return* component is tractable;
   direction is not published anywhere. This matters more than it looks -- some of
   the drift above is plausibly returner/coverage era, and separating them would
   say whether the surface needs a rebuild or a covariate.
-- **Known issue:** the gate window sits inside the training span (the artifact is
-  full-history), so it is a recency check, not out-of-sample generalization.
+- **Known issue:** the gate window sits inside the training span (the shipped
+  artifact is 1999–2025, this branch's window 2010–2025), so it is a recency
+  check, not out-of-sample generalization.

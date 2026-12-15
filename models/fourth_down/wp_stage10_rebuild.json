@@ -1,8 +1,8 @@
 {
   "what": "stage 10 (nfl_model_10_wp -> pipeline.fit_wp) refit on today's nflverse pbp vs the shipped decision WP",
-  "run_utc": "2026-12-15T10:36:37.766992+00:00",
+  "run_utc": "2026-12-15T10:47:51.212088+00:00",
   "code": {
-    "head": "4634f5885bde3b27500874ca5803f9d7f1b74bca",
+    "head": "0badd7a9e8aaea40fe7c89971af429976ea8e92f",
     "decision_models_dirty": false
   },
   "inputs_sha256": {
@@ -105,28 +105,89 @@
       }
     }
   },
+  "oracle_level": {
+    "rebuild": {
+      "pooled": {
+        "mae": 0.02157648839056492,
+        "bias": -0.009906202554702759
+      },
+      "by_season": {
+        "2022": {
+          "mae": 0.02229795791208744,
+          "bias": -0.010370330885052681
+        },
+        "2023": {
+          "mae": 0.020869407802820206,
+          "bias": -0.009451327845454216
+        }
+      }
+    },
+    "shipped": {
+      "pooled": {
+        "mae": 0.02157648839056492,
+        "bias": -0.009906202554702759
+      },
+      "by_season": {
+        "2022": {
+          "mae": 0.02229795791208744,
+          "bias": -0.010370330885052681
+        },
+        "2023": {
+          "mae": 0.020869407802820206,
+          "bias": -0.009451327845454216
+        }
+      }
+    }
+  },
   "floor": {
     "in_force": 0.99,
     "derived": 0.99,
     "rule": "worst per-season oracle corr of the rebuild and the shipped booster, rounded down to 0.01; never lowered"
   },
+  "ceilings": {
+    "in_force": null,
+    "derived": {
+      "mae": 0.03,
+      "bias": 0.02
+    },
+    "rule": "worst per-season mean |p - oracle| and |mean(p - oracle)| of the rebuild and the shipped booster, rounded up to 0.01; never raised"
+  },
   "stage_gate": {
     "gate_pass": true,
-    "threshold": 0.99
+    "threshold": 0.99,
+    "ceilings": {
+      "mae": 0.03,
+      "bias": 0.02
+    },
+    "by_season": {
+      "2022": 0.9951843467999633,
+      "2023": 0.9958666397719674
+    },
+    "level_by_season": {
+      "2022": {
+        "mae": 0.02229795791208744,
+        "bias": -0.010370330885052681
+      },
+      "2023": {
+        "mae": 0.020869407802820206,
+        "bias": -0.009451327845454216
+      }
+    }
   },
   "gpu_check": {
     "season": 2024,
     "run": true,
+    "gpu": "NVIDIA GeForce RTX 3090",
     "rows": 39047,
     "tree_method": "hist",
     "xgboost": "3.2.0",
-    "cpu_fit_seconds": 1.67,
+    "cpu_fit_seconds": 41.37,
     "cpu": {
       "brier": 0.11211195484300847,
       "logloss": 0.3462931639657261,
       "mean_p": 0.5316361784934998
     },
-    "cuda_fit_seconds": 2.25,
+    "cuda_fit_seconds": 2.76,
     "cuda": {
       "brier": 0.11202827372347957,
       "logloss": 0.3459609953897477,

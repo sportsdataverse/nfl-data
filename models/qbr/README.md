@@ -1,7 +1,8 @@
-# QBR training frame
+# QBR training frame and gate inputs
 
-`xqbr_cfb_2014_2021.parquet` is the frame `python/model_training/qbr.py` fits xQBR on.
-It exists so the QBR booster sdv-py ships has a trainer in this repo
+`xqbr_cfb_2014_2021.parquet` is the frame sdv-py's NFL QBR booster was fit on, and the frame
+`python/model_training/qbr/` refits it from. `espn_qbr_nfl_2023_slice.parquet` is the NFL slice stage 12
+(`python/nfl_model_12_qbr.py`) gates the rebuild on. `qbr_rebuild.json` is stage 12's gate record
 (`models/REGISTRY.md`, QBR row).
 
 ## Source
@@ -12,7 +13,7 @@ It exists so the QBR booster sdv-py ships has a trainer in this repo
   the training rows (`model_data`, no filter at that commit, no NAs) plus the
   model's `exp_qbr`. sha256 of that csv:
   `e0ff904697e80ddf45f4159addca0825829db1da5521d00d32ba62836da55dc0`.
-- **License**: the repository is public but carries no license file.
+- **License**: the repository is public but carries no license file. The trainer depends on this frame entirely.
 - **What it holds**: one row per FBS quarterback-game, 2014–2021 (`seasons <- 2014:2021`
   at that commit), with the six features (`qbr_epa`, `pass_epa`, `rush_epa`,
   `sack_epa`, `pen_epa`, `spread`) and the label `adj_qbr` (the script's rename of
@@ -27,30 +28,48 @@ It exists so the QBR booster sdv-py ships has a trainer in this repo
 - sha256 `2054b9c4bb3721f03dfd6a4b52877b82a6ce742ab320d1082a44990354a63173`
   (`qbr.TRAINING_FRAME_SHA256`; the trainer refuses any other file).
 
+## The NFL gate slice
+
+- `espn_qbr_nfl_2023_slice.parquet`: 573 NFL 2023 quarterback-games with the six features and ESPN's NFL
+  `qbr_total`, copied byte for byte from sdv-py `tests/nfl/fixtures/` (sdv-py 64a85dcde35, 2026-10-11; provenance
+  in that folder's README). sha256 `9567ee80525f9eb9c0ded7401eba33acc655c01f83c140cd35329a1cbbc559a3`
+  (`lineage.NFL_SLICE_SHA256`). It was `tests/fixtures/espn_qbr_2023_slice.parquet` until stage 12 began reading it.
+
 ## Lineage of the shipped booster
 
-- sdv-py history of the NFL file: `nfl/models/qbr_model.model` added 2021-10-13
-  (ba2056618d4), the same blob as the CFB QBR model added the day before; removed
-  2023-02-26 and restored 2023-04-19 unchanged; converted to `qbr_model.ubj` 2026-05-07
-  (b2652fb0a20); re-saved with feature names in #795 (2e52d0625af, 2026-10-11, same
-  trees). It has never been refit on NFL data. Its sha256 today is
-  `25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1`, pinned in the test.
-- It has 45 trees, all depth 4, on six features, with base_score 0.5.
-- **Its exact training state is unknown.** `qbr_xgb.R`'s parameters are the same at
-  every commit from 1501e38 to HEAD. Its rounds went to 45 in a050718 ("adjust rounds",
-  2021-10-05), a week before sdv-py took the booster, but from 7f2fceb on the script
-  trains on CFB 2004–2020 and its saved final fit adds opponent and era one-hots, which
-  the six-feature booster does not have. Every XGBoost model committed to cfb_qbr has 25 trees.
-  So no committed state produces it; `qbr.py` ports the parameters at 45 rounds (and
-  the 2021 default base_score 0.5) onto this 2014–2021 frame.
-- `tests/test_qbr_trainer.py` holds the port to the shipped booster on 573 NFL 2023
-  quarterback-games. Ten seeds of the port scored r 0.9932–0.9946, MAE 1.41–1.66 and
-  p95 |diff| 3.76–4.42 QBR points against it; two seeds differ from each other by r
-  0.9954 and MAE 1.41. The bounds (r ≥ 0.99, MAE ≤ 2.0, p95 ≤ 5.0, Spearman vs ESPN
-  within 0.01) catch a wrong feature mapping and gross errors (depth 6, eta 0.3) but
-  not a wrong round count, depth 3, eta 0.1, subsample or min_child_weight, so the test
-  also checks the port against the shipped booster's structure, as literals: 45 trees,
-  all depth 4, base_score 0.5, first-tree leaf scale (which tracks eta). A port on
-  2014–2019 only, or with label noise, also passes: the test shows the port is
-  consistent with the shipped booster, not that the shipped booster was trained on this
-  frame.
+- **Where it was made.** The booster's bytes before the UBJ conversion are git blob `eac4ba3b` (53,590 bytes). Its
+  first commit is akeaswaran/game-on-paper-app ef4fadba6, "updating model and stuff", 2021-09-19 15:48:57 -04:00.
+  On the same day:
+  - 14:24:43: game-on-paper-app a9b5a5c8 takes cfb_qbr's 25-round six-feature model (blob `39ba8b28`).
+  - 14:25:16: cfb_qbr 9ef6010 commits that model, this frame and `qbr_xgb.R` at `nrounds <- 25`.
+  - 15:48:57: game-on-paper-app ef4fadba6 replaces the model with the 45-tree booster.
+
+  cfb_qbr made no commit between 14:27 and 2021-10-05, and its `nrounds <- 45` (a050718, 2021-10-05) came with a
+  2004–2020 refactor whose saved fit adds opponent and era one-hots. So the booster is 9ef6010's script with
+  `nrounds` raised to 45 before it was committed. The same blob then went to saiemgilani/cfbfastR-py (a3b9afde,
+  2021-09-30), then sdv-py `cfb/models/qbr_model.model` (2021-10-12) and `nfl/models/qbr_model.model` (2021-10-13).
+  It was removed 2023-02-26 and restored 2023-04-19 unchanged, converted to `qbr_model.ubj` 2026-05-07
+  (b2652fb0a20), and re-saved with feature names in #795 (2e52d0625af, 2026-10-11, same trees). It has never been
+  refit on NFL data. sha256 today: `25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1`.
+- **What its trees say** (`python/model_training/qbr/lineage.py`, gated by stage 12):
+  - **Frame.** Exact greedy splits fall at float32 midpoints of two values of the split column. All 620 of the
+    booster's split points are midpoints of two values in this frame. As a null, the same thresholds moved by a
+    relative 1e-4 hit 187. Without the 227 rows of 2021 the booster hits 597; on 2014–2019 alone, 545.
+  - **Rows.** With squared error each sampled row adds 1 to a root's cover. The mean root cover over the 45 trees is
+    8,133.2, against 0.8 × 10,172 = 8,137.6 (standard error 6.0). A frame with one more week of 2021 (about 110
+    rows) would sit 15 standard errors away.
+  - **eta 0.2**: every leaf is 0.2 times its base weight (665 leaves, 0.19999998–0.20000002).
+  - **colsample_bytree 0.8**: no tree splits on more than 4 of the 6 features, and 33 trees use all 4.
+  - **subsample 0.8**: leaf cover is 0.795 of the frame rows that reach the leaf.
+  - **Read directly**: 45 trees, all depth 4, base_score 0.5. In tree 0, base weights match the frame's leaf means
+    (median ratio 0.999), consistent with lambda 1. lambda, gamma and min_child_weight are xgboost defaults the
+    script never sets, and the checks cannot read them.
+- **What cannot be recovered: the random stream.** `qbr_xgb.R` calls no `set.seed`, and R xgboost draws subsample
+  and colsample from R's session RNG. So no rebuild reproduces the trees, and the shipped file is in any case a 2026
+  re-save. The gate holds a CPU rebuild to the recipe exactly (the same checks, all of which pass on the shipped
+  booster) and to the shipped predictions within seed noise, on the NFL slice: r ≥ 0.99, MAE ≤ 2.0, p95 |diff| ≤ 5.0
+  QBR points, and Spearman vs ESPN within 0.01. Ten exact-method seeds scored r 0.9928–0.9945, MAE 1.44–1.68 and p95
+  3.74–4.64. The committed record holds its own sweep.
+- **Device.** The 2021 fit ran on the CPU (exact greedy has no GPU implementation), so stage 12 trains on the CPU.
+  `train_qbr(device="cuda")` exists for exploratory fits; it swaps in `hist`, so its boosters fail the frame check
+  and are never a rebuild.

@@ -22,7 +22,7 @@ driver: scripts/nfl_models.sh
 suites:
   play_level:
     module: model_training.play_level
-    gate: "python -m model_training.play_level validate --ep-model ... --wp-model ... (EP vs the pinned pre-#618 ep on EP_GATE_SEASONS: r >= 0.98, MAE <= 0.10, |bias| <= 0.03, >= 50,000 plays; WP Brier <= 0.20)"
+    gate: "python -m model_training.play_level validate --ep-model ... --wp-model ... (EP vs the pinned pre-#618 ep: r >= 0.98, MAE <= 0.10, |bias| <= 0.03, >= 50,000 plays; WP Brier <= 0.20)"
     publish: "python -m nfl_model_publish bundle --models models --decision-out out --publish"
     models:
       ep:

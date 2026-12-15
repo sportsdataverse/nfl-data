@@ -87,9 +87,12 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
 - **Source**: `nflverse/nflverse-data` release `pbp`, `play_by_play_<season>.parquet`,
   downloaded through `sportsdataverse.nfl.load_nfl_pbp` on 2026-06-17 (2025 on
   2026-06-24) into `python/.cache/nflverse_pbp/pbp_<season>.parquet`, before #618.
-  The publish time is verifiable: the EP floors were measured on these files and
-  committed in d31463e3 on 2026-10-27, three weeks before #618 merged. sha256 of the
-  local cached files (nflverse publishes no per-asset hash):
+  Evidence the data is pre-#618: the cached files are dated 2026-06-17 (2025:
+  2026-06-24), and the pin reproduces exactly the EP numbers d31463e3 recorded on
+  2026-10-27, three weeks before #618 merged (that commit records no file hash). The
+  cache dropped nflverse's `nflverse_timestamp` metadata, so the nflverse publish time
+  of these files cannot be recovered. sha256 of the local cached files (nflverse
+  publishes no per-asset hash):
 
   | season | sha256 | bytes |
   |---|---|---:|
@@ -112,11 +115,11 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   must match; 100.00% on 2016/2024/2025). A season outside the pin fails the gate
   instead of falling back to the live column. The live `ep` is kept and reported (rows
   moved, MAE and bias against it), never gated.
-- **Which seasons**: the EP gate always scores `validate.EP_GATE_SEASONS`, the eight
-  seasons the floors were measured on, whatever `--sample-seasons` says (that flag picks
-  the WP frame). The shipped booster passes the pool and fails every season from 2019
-  on alone, so the season set would otherwise decide the verdict (shipped sdv-py
-  `ep_model.ubj` against this pin, 2026-12-14):
+- **Which seasons**: the gate scores `--sample-seasons` and prints each season beside the
+  pooled verdict. The floors were measured on the eight-season pool below; the shipped
+  booster passes that pool and fails every season from 2019 on alone, so the verdict
+  depends on the seasons passed (shipped sdv-py `ep_model.ubj`, sha256 `5fa5abcb…`, the
+  one `tests/test_ep_oracle_pin.py` pins, against this pin, 2026-12-14):
 
   | season | plays | r | MAE | bias | alone |
   |---|---:|---:|---:|---:|---|
@@ -130,7 +133,8 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   | 2025 | 40,778 | 0.9967 | 0.1046 | +0.0512 | fail |
   | pool | 324,927 | 0.9967 | 0.0904 | +0.0288 | pass |
 
-  The +0.05 bias from 2019 on predates #618; it is the model's, not the oracle's.
+  The +0.05 bias from 2019 on is a disagreement with nflfastR's pre-#618 EP that exists
+  independently of #618; which side is off would take a check against outcomes.
 - **Check**: on the threshold seasons the pinned gate reproduces the 2026-10-27 numbers
   exactly (r 0.9967, MAE 0.0904, bias +0.0288, 324,927 plays), and on the post-#618
   2016/2024/2025 downloads it gives the same per-season numbers as the June cache.

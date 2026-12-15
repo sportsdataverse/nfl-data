@@ -6,7 +6,8 @@ Compares EP predictions against nflfastR's pre-#618 ``ep``, pinned in
 
 Gate criteria (from HANDOFF.md):
     - EP: Pearson r ≥ 0.98, MAE ≤ 0.10 and |bias| ≤ 0.03 against the pinned ``ep``, on ≥ 50,000 plays of
-      :data:`EP_GATE_SEASONS` (whatever ``--sample-seasons`` says)
+      ``--sample-seasons``. Never lower these to make a model pass; a ceiling moves only on a documented
+      re-derivation from observed values.
     - WP: Brier score ≤ 0.20 on held-out plays
     - Feature names in saved model == EP_FEATURES / WP_SPREAD_FEATURES
 
@@ -16,9 +17,6 @@ Usage::
         --ep-model models/ep_model.ubj \\
         --wp-model models/wp_spread.ubj \\
         --sample-seasons 2022 2023
-
-``--sample-seasons`` picks the WP frame; the EP frame is always :data:`EP_GATE_SEASONS`, so ``data_dir`` must hold
-those seasons too.
 """
 from __future__ import annotations
 
@@ -39,14 +37,11 @@ from .constants import (
 #: EP level ceilings and the frame's play floor. Pearson r ignores a shift or a rescale, so the gate also bounds the
 #: error: the aligned 1999-2025 refit measured MAE 0.0904 and bias +0.0288 against nflfastR's ep on 324,927 plays of
 #: 1999/2005/2012/2019/2022-2025 (2026-10-27), rounded up to the next 0.01. Those seasons are in its training window.
+#: The pool passes, but every season from 2019 on fails alone (bias +0.048 to +0.053 against the pin; per-season table
+#: in ``models/oracles/README.md``), so the verdict depends on ``--sample-seasons``: the gate prints each season.
 EP_MAE_THRESHOLD = 0.10
 EP_BIAS_THRESHOLD = 0.03
 EP_MIN_PLAYS = 50_000
-#: The seasons the EP floors were measured on, and the only seasons the EP gate scores. The shipped booster passes
-#: the pool but fails every season from 2019 on alone (MAE 0.102-0.105, bias +0.048 to +0.053 against the pin;
-#: per-season table in ``models/oracles/README.md``), so scoring the operator's ``--sample-seasons`` would pass or
-#: fail one model depending on the seasons typed.
-EP_GATE_SEASONS = (1999, 2005, 2012, 2019, 2022, 2023, 2024, 2025)
 
 _ORACLE_DIR = Path(__file__).resolve().parents[3] / "models" / "oracles"
 
@@ -85,22 +80,21 @@ def _load_pbp_for_validation(
     seasons: List[int],
     data_dir: Path,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Return (ep_frame, wp_frame): EP on :data:`EP_GATE_SEASONS`, WP on ``seasons``."""
+    """Return (ep_frame, wp_frame) filtered to plays with reference values."""
     from .features import _add_receive_2h_ko, _add_wp_aux, make_model_mutations
     from .ingest import load_local_pbp
     from .label import compute_winner
 
-    ep_seasons = list(EP_GATE_SEASONS)
-    df = load_local_pbp(sorted(set(seasons) | set(ep_seasons)), data_dir=data_dir)
+    df = load_local_pbp(seasons, data_dir=data_dir)
     df = make_model_mutations(df, nflfastr_roof=True)  # the EP frame's mapping; WP has no roof feature
 
-    ep_df = _ep_oracle_frame(df.filter(pl.col("season").is_in(ep_seasons)), ep_seasons)
+    ep_df = _ep_oracle_frame(df, seasons)
 
     # WP frame: regulation plays with non-null wp reference and outcome label.
     # compute_winner adds the `wp_label` (posteam-won 0/1) column the gate scores
     # against — the training path computes it too; validation must mirror that.
     wp_df = df.filter(
-        pl.col("season").is_in(seasons) & (pl.col("qtr") <= 4)
+        pl.col("qtr") <= 4
     )
     wp_df = _add_wp_aux(wp_df)
     wp_df = _add_receive_2h_ko(wp_df)
@@ -139,7 +133,7 @@ def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
         seasons: Seasons being validated; each must be in the pin.
 
     Returns:
-        ``[*EP_FEATURES, "ep", "ep_live"]`` where ``ep`` is the pinned oracle value.
+        ``[*EP_FEATURES, "ep", "ep_live", "season"]`` where ``ep`` is the pinned oracle value.
 
     Raises:
         ValueError: A season is not pinned, the key dtypes differ, or fewer than :data:`EP_ORACLE_MIN_MATCH` of the
@@ -170,10 +164,10 @@ def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
             f"only {rate:.2%} of {domain.height:,} live EP rows found a pinned ep (floor {EP_ORACLE_MIN_MATCH:.0%}); "
             "the nflverse keys changed or the pin is incomplete"
         )
-    return matched.select([*EP_FEATURES, "ep", "ep_live"])
+    return matched.select([*EP_FEATURES, "ep", "ep_live", "season"])
 
 
-def build_ep_oracle_pin(seasons: List[int], source_dir: Path, out: Path = EP_ORACLE_PIN) -> str:
+def build_ep_oracle_pin(seasons: List[int], source_dir: Path, *, out: Path) -> str:
     """Write the pinned EP oracle from pre-#618 nflverse PBP and return its sha256.
 
     Run once, from a download made before nflfastR #618 (2026-11-16); a later download carries the new ``ep``.
@@ -181,7 +175,7 @@ def build_ep_oracle_pin(seasons: List[int], source_dir: Path, out: Path = EP_ORA
     Args:
         seasons: Seasons to pin.
         source_dir: Directory of ``pbp_{season}.parquet`` nflverse downloads.
-        out: Output parquet.
+        out: Output parquet; no default, so a stray run cannot overwrite the committed pin.
 
     Returns:
         sha256 of the written file, to store in :data:`EP_ORACLE_PIN_SHA256`.
@@ -379,7 +373,7 @@ def run_parity_gate(
     Args:
         ep_model_path: Path to ``ep_model.ubj``.
         wp_model_path: Path to ``wp_spread.ubj``.
-        sample_seasons: Seasons of nflverse PBP the WP gate scores; EP always scores :data:`EP_GATE_SEASONS`.
+        sample_seasons: Seasons of nflverse PBP to compare against.
         data_dir: Directory containing ``pbp_{season}.parquet`` files.
         ep_correlation_threshold: Gate threshold for EP Pearson r (default 0.98).
         wp_brier_threshold: Gate threshold for WP Brier score (default 0.20).
@@ -407,13 +401,18 @@ def run_parity_gate(
 
     ep_df, wp_df = _load_pbp_for_validation(sample_seasons, Path(data_dir))
 
-    print(f"[validate] EP: {len(ep_df):,} reference plays from {list(EP_GATE_SEASONS)}")
+    print(f"[validate] EP: {len(ep_df):,} reference plays from {sample_seasons}")
     ep_result = validate_ep(
         ep_model, ep_df, correlation_threshold=ep_correlation_threshold
     )
     print(f"[validate] EP correlation = {ep_result['correlation']:.4f} (≥ {ep_correlation_threshold}), "
           f"MAE = {ep_result['mae']:.4f} (≤ {EP_MAE_THRESHOLD}), bias = {ep_result['bias']:+.4f} "
           f"(|·| ≤ {EP_BIAS_THRESHOLD}) → {'PASS' if ep_result['gate_pass'] else 'FAIL'}")
+    # Reported, not gated: the pooled verdict above can hide a season that fails alone (see EP_MAE_THRESHOLD).
+    for season in sorted(ep_df["season"].unique().to_list()) if "season" in ep_df.columns else []:
+        s_res = validate_ep(ep_model, ep_df.filter(pl.col("season") == season), min_plays=1)
+        print(f"[validate]   EP {season}: {s_res['n_plays']:,} plays, r {s_res['correlation']:.4f}, "
+              f"MAE {s_res['mae']:.4f}, bias {s_res['bias']:+.4f} → {'pass' if s_res['gate_pass'] else 'fail'} alone")
     if "live_ep" in ep_result:
         live = ep_result["live_ep"]
         print(f"[validate] EP oracle: pinned pre-#618 ep; the live nflverse ep differs on {live['n_moved']:,} of "

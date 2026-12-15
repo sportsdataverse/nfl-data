@@ -1,9 +1,10 @@
 """The EP gate scores against the pinned pre-#618 nflverse ``ep``, not the live column (ACC-2026-0302).
 
 Fixture ``nflverse_pbp_2016_wk1_post618.parquet``: every 2016 week-1 play (2,831 rows, 16 games) from the nflverse
-``play_by_play_2016.parquet`` release asset as downloaded 2026-12-01 (sha256 38d95978904775106a5687e35595049da688df73b8
-20c7f654631aacc28edf2a), after nflfastR #618 (2026-11-16) re-defined ``ep`` as points net of the next possession. It
-keeps the 13 columns the EP frame needs: season, game_id, play_id, ep, home_team, posteam, yardline_100,
+``play_by_play_2016.parquet`` release asset as downloaded 2026-12-01 (sha256
+38d95978904775106a5687e35595049da688df73b820c7f654631aacc28edf2a), after nflfastR #618 (2026-11-16) re-defined
+``ep`` as points net of the next possession. It keeps the 13 columns the EP frame needs: season, game_id, play_id
+(Float64, as nflverse ships it), ep, home_team, posteam, yardline_100,
 half_seconds_remaining, down, ydstogo, posteam_timeouts_remaining, defteam_timeouts_remaining, roof. The shipped
 sdv-py EP booster passes the gate against the pin and fails it against the live column.
 """
@@ -19,6 +20,8 @@ import pytest
 from model_training.play_level import validate as val
 from model_training.play_level.features import make_model_mutations
 
+#: sha256 of the EP booster sdv-py ships (locked sdv-py 37cdc64); a lock bump that changes it must update this on purpose.
+SHIPPED_EP_SHA256 = "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521"
 FIXTURE = Path(__file__).parent / "fixtures" / "nflverse_pbp_2016_wk1_post618.parquet"
 #: The seasons the EP floors were measured on (validate.py, 2026-10-27), plus 2016.
 THRESHOLD_SEASONS = {1999, 2005, 2012, 2016, 2019, 2022, 2023, 2024, 2025}
@@ -35,6 +38,7 @@ def _shipped_ep_booster():
     spec = importlib.util.find_spec("sportsdataverse.nfl")
     assert spec is not None, "sportsdataverse (a project dependency) ships the EP booster under test; install it"
     path = Path(spec.origin).parent / "models" / "ep_model.ubj"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == SHIPPED_EP_SHA256, "the shipped EP booster changed"
     booster = Booster()
     booster.load_model(str(path))
     return booster
@@ -113,17 +117,15 @@ def test_a_changed_pin_is_refused(monkeypatch):
         _frame()
 
 
-def test_the_loader_builds_the_ep_frame_from_the_gate_seasons(monkeypatch):
-    """``run_parity_gate``'s loader routes the EP frame through the pin, on EP_GATE_SEASONS only."""
+def test_the_loader_builds_the_ep_frame_through_the_pin(monkeypatch):
+    """``run_parity_gate``'s loader routes the EP frame through the pin, on the requested seasons."""
     from model_training.play_level import ingest
 
-    fx = pl.read_parquet(FIXTURE)
-    other = fx.with_columns(pl.lit(2017, dtype=fx.schema["season"]).alias("season"))
     loaded, seen = [], {}
 
     def fake_load(seasons, data_dir):
         loaded.append(list(seasons))
-        return pl.concat([fx, other])
+        return pl.read_parquet(FIXTURE)
 
     real = val._ep_oracle_frame
 
@@ -132,14 +134,11 @@ def test_the_loader_builds_the_ep_frame_from_the_gate_seasons(monkeypatch):
 
     def spy(df, seasons):
         seen["frame"], seen["seasons"] = real(df, seasons), seasons
-        seen["df_seasons"] = set(df["season"].unique().to_list())
         raise Stop  # the fixture has no WP columns; the EP half is what is under test
 
     monkeypatch.setattr(ingest, "load_local_pbp", fake_load)
-    monkeypatch.setattr(val, "EP_GATE_SEASONS", (2016,))
     monkeypatch.setattr(val, "_ep_oracle_frame", spy)
     with pytest.raises(Stop):
-        val._load_pbp_for_validation([2017], Path("unused"))
-    assert loaded == [[2016, 2017]]
-    assert seen["seasons"] == [2016] and seen["df_seasons"] == {2016}
+        val._load_pbp_for_validation([2016], Path("unused"))
+    assert loaded == [[2016]] and seen["seasons"] == [2016]
     assert seen["frame"].height == 2380 and "ep_live" in seen["frame"].columns

@@ -39,8 +39,6 @@ oc = rec["oracle_corr"]["shipped"]
 gpu = rec["gpu_check"]
 bst = xgb.Booster()
 bst.load_model(str(wpm_path))
-pbp = pl.read_parquet(_release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0])
-
 def _release_asset(tag, name, cache, timeout=600):
     """A sportsdataverse-data release asset, cached under its upload time.
 
@@ -62,6 +60,8 @@ def _release_asset(tag, name, cache, timeout=600):
         path.write_bytes(r.content)
     return path, stamp
 
+
+pbp = pl.read_parquet(_release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0])
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))

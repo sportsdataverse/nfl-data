@@ -1,8 +1,8 @@
 {
   "what": "stage 10 (nfl_model_10_wp -> pipeline.fit_wp) refit on today's nflverse pbp vs the shipped decision WP",
-  "run_utc": "2026-12-15T10:47:51.212088+00:00",
+  "run_utc": "2026-12-15T11:00:34.225426+00:00",
   "code": {
-    "head": "0badd7a9e8aaea40fe7c89971af429976ea8e92f",
+    "head": "dadc608b90fa50b3a6c163091da0df126988dead",
     "decision_models_dirty": false
   },
   "inputs_sha256": {
@@ -57,6 +57,8 @@
       "seed": 2013
     },
     "device": "cpu",
+    "nthread": "xgboost default (24 logical CPUs)",
+    "sportsdataverse": "0.2.0",
     "xgboost": "3.2.0",
     "polars": "2.0.0"
   },
@@ -145,7 +147,10 @@
     "rule": "worst per-season oracle corr of the rebuild and the shipped booster, rounded down to 0.01; never lowered"
   },
   "ceilings": {
-    "in_force": null,
+    "in_force": {
+      "mae": 0.03,
+      "bias": 0.02
+    },
     "derived": {
       "mae": 0.03,
       "bias": 0.02
@@ -181,13 +186,13 @@
     "rows": 39047,
     "tree_method": "hist",
     "xgboost": "3.2.0",
-    "cpu_fit_seconds": 41.37,
+    "cpu_fit_seconds": 7.19,
     "cpu": {
       "brier": 0.11211195484300847,
       "logloss": 0.3462931639657261,
       "mean_p": 0.5316361784934998
     },
-    "cuda_fit_seconds": 2.76,
+    "cuda_fit_seconds": 1.63,
     "cuda": {
       "brier": 0.11202827372347957,
       "logloss": 0.3459609953897477,

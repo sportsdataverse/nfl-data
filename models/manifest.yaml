@@ -90,6 +90,9 @@ suites:
         artifact: wp_model.ubj
         release_tag: nfl_model_artifacts
         features: features/wp_v1.yaml
+        # nfl-data#110's booster (R1 fit, R2 gate); stage 10 rebuilds it byte for byte
+        # (models/fourth_down/wp_stage10_rebuild.json). The bundle ships no other wp_model.ubj.
+        registered_sha256: 912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c
       punt:
         stage: python/nfl_model_11_punt.py
         artifact: punt_data.parquet

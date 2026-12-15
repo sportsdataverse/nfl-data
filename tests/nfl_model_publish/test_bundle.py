@@ -52,6 +52,7 @@ def full_sources(tmp_path, monkeypatch):
     Their cards carry no gate stamp, so the EP gate check is off here; the check_gated tests cover it.
     """
     monkeypatch.setattr(bundle, "_gated", dict)
+    monkeypatch.setattr(bundle, "_registered", dict)  # synthetic boosters: the wp sha check is tested below
     play, decision = tmp_path / "models", tmp_path / "out"
     for suite, d in (("play_level", play), ("decision_models", decision)):
         d.mkdir()
@@ -320,3 +321,19 @@ def test_the_publish_job_requires_the_selected_stages():
     publish = next(s for s in steps if "nfl_model_publish bundle" in s.get("run", ""))
     assert publish["env"]["STAGES"] == "${{ inputs.stages }}"
     assert '--stages "${STAGES}"' in publish["run"]
+
+
+def test_the_decision_wp_ships_only_as_its_registered_booster():
+    reg = bundle._registered()
+    assert reg == {"wp_model.ubj": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c"}
+    bundle.check_registered("wp_model.ubj", reg["wp_model.ubj"], reg)
+    bundle.check_registered("fd_model.ubj", "anything", reg)  # not registered: not checked here
+    with pytest.raises(ValueError, match="only through a registration"):
+        bundle.check_registered("wp_model.ubj", "0" * 64, reg)
+
+
+def test_stage_bundle_refuses_a_decision_wp_that_is_not_the_registered_booster(full_sources, monkeypatch):
+    play, decision, out = full_sources
+    monkeypatch.setattr(bundle, "_registered", lambda: {"wp_model.ubj": "0" * 64})
+    with pytest.raises(ValueError, match="only through a registration"):
+        bundle.stage_bundle(play, decision, out)

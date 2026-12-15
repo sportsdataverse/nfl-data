@@ -276,9 +276,11 @@ def train_wp(
     """
     rounds = nrounds if nrounds is not None else WP_HYPERPARAMS["nrounds"]
     params = _strip(WP_HYPERPARAMS, "nrounds")
-    if params.get("device", "cpu") != "cpu":  # a GPU fit is not the CPU booster: wp_stage10_rebuild.json
+    gpu = params.get("device", "cpu") != "cpu" or str(params.get("tree_method", "")).startswith("gpu")
+    if gpu:  # a GPU fit is not the CPU booster: wp_stage10_rebuild.json
         raise ValueError(
-            f"the decision WP trains on CPU only, not device={params['device']!r}: a GPU fit does not "
+            f"the decision WP trains on CPU only, not device={params.get('device')!r} "
+            f"tree_method={params.get('tree_method')!r}: a GPU fit does not "
             "reproduce the CPU booster (models/fourth_down/wp_stage10_rebuild.json, gpu_check)"
         )
     dmat = _to_dmatrix(df, WP_FEATURES, "label")

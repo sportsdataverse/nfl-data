@@ -98,15 +98,20 @@ the surfaces this model's scores produce — at render time.
 holdout: `{python} f"{rec['rebuild']['n_rows']:,}"` plays. nfl-data#110 fit this
 booster (sha256 `{python} SHIPPED[:12]`) and gated it against the previous fit on the
 2026 games (`wp_refit_r2.gate.json`). Stage 10 (`nfl_model_10_wp`) now fits the same
-recipe, and on the recorded run it rebuilt this booster byte for byte
+recipe; on the recorded run its booster was
+`{python} 'this booster, byte for byte' if rec['rebuild']['matches_shipped'] else 'another booster (sha256 ' + rec['rebuild']['sha256'][:12] + ')'`
 (`models/fourth_down/wp_stage10_rebuild.json`).
 
 **Evaluation.** P(win) corr against nfl4th's own booster on the 2022–2023 holdout:
 **`{python} f"{oc['pooled']:.4f}"`** pooled, `{python} f"{oc['by_season']['2022']:.4f}"` in 2022 and
 `{python} f"{oc['by_season']['2023']:.4f}"` in 2023. The floor, `{python} rec['floor']['derived']`, is the
-worst season rounded down to 0.01, and each season must clear it. See [Parity](parity.md).
+worst season rounded down to 0.01, and each season must clear it. Correlation ignores
+scale, so each season's mean |gap| and mean gap to that booster are gated too, at
+`{python} rec['ceilings']['derived']['mae']` and `{python} rec['ceilings']['derived']['bias']`
+(the worst season, rounded up to 0.01). See [Parity](parity.md).
 
-**Why CPU only.** Fit on one season (`{python} gpu['season']`) on CPU and on an RTX 3090
+**Why CPU only.** Fit on one season (`{python} gpu['season']`) on CPU and on a GPU
+(`{python} gpu.get('gpu') or 'unrecorded'`)
 (`hist` on both), the two boosters' P(win) differ by up to
 `{python} f"{gpu['cpu_vs_gpu']['max_abs']:.3f}"` (mean `{python} f"{gpu['cpu_vs_gpu']['mean_abs']:.4f}"`):
 a GPU fit is a different booster. A full fit takes seconds on CPU, so the trainer
@@ -187,7 +192,7 @@ inherits the home-perspective framing and the EP model's drift through `home_ep`
   home-perspective model; folding it into the spread family would remove a
   dual-maintenance surface.
 - **Resolved (2026-12-15) — the training frame:** stage 10 and `train-all` no
-  longer read the frozen `cal_data.rds` (2001–2020, no longer needed). Both fit
+  longer read the frozen `cal_data.rds` (its rows span 1999–2019). Both fit
   nfl-data#110's nflverse frame through 2025, and the P(win) floor was re-derived
   from the observed per-season values (it stays 0.99).
 - **`home_ep` comes from nflverse's `ep`.** The frame reads the `ep` nflverse

@@ -71,7 +71,6 @@ def _ensure_out_dir(
     train: bool,
     nrounds_override: Optional[int],
     source: str,
-    wp_cal_data_path: Optional[str],
 ) -> None:
     """Train the suite into ``out_dir`` when ``train`` (else assume it exists)."""
     if not train:
@@ -82,7 +81,6 @@ def _ensure_out_dir(
         out_dir=out_dir,
         nrounds_override=nrounds_override,
         source=source,
-        wp_cal_data_path=wp_cal_data_path,
     )
 
 
@@ -128,7 +126,6 @@ def publish_decision_models_artifacts(
     train: bool = False,
     nrounds_override: Optional[int] = None,
     source: str = "nflverse",
-    wp_cal_data_path: Optional[str] = None,
     bundle_dir: Optional[str] = None,
     dry_run: bool = False,
     runner: Optional[Callable[[list], None]] = None,
@@ -148,7 +145,6 @@ def publish_decision_models_artifacts(
         train: When True, run ``train_all`` into ``out_dir`` first.
         nrounds_override: Passed through to ``train_all`` (smoke runs).
         source: PBP source for ``train_all``.
-        wp_cal_data_path: Override the WP ``cal_data.rds`` path.
         bundle_dir: Where to copy the sdv-py bundle artifacts (skipped if None).
         dry_run: Plan without uploading, creating releases, or copying.
         runner: ``gh`` sub-command executor (defaults to :func:`_gh_runner`).
@@ -171,7 +167,6 @@ def publish_decision_models_artifacts(
         train=train,
         nrounds_override=nrounds_override,
         source=source,
-        wp_cal_data_path=wp_cal_data_path,
     )
 
     plan = plan_decision_models_artifacts(out_dir)

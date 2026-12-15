@@ -339,11 +339,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     t7.add_argument("--source", default="nflverse", help="PBP source for --train.")
     t7.add_argument(
-        "--wp-cal-data",
-        default=None,
-        help="Override the WP cal_data.rds path when --train.",
-    )
-    t7.add_argument(
         "--bundle-dir",
         default=None,
         help="Copy the sdv-py bundle artifacts (two_pt/fg/punt) here.",
@@ -540,7 +535,6 @@ def main(argv=None) -> int:
             train=args.train,
             nrounds_override=args.nrounds,
             source=args.source,
-            wp_cal_data_path=args.wp_cal_data,
             bundle_dir=args.bundle_dir,
             dry_run=args.dry_run,
         )

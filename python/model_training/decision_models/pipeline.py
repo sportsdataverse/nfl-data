@@ -214,7 +214,10 @@ def fit_wp(
         df.select([*WP_FEATURES, "label"]), nrounds=nrounds_override, output_path=path,
         seasons=WP_SEASONS, source=f"{source} pbp, refit_gate.wp_rows",
     )
-    return V.validate_wp(model, wp_frame(WP_HOLDOUT_SEASONS, source=source)), path
+    result = V.validate_wp(model, wp_frame(WP_HOLDOUT_SEASONS, source=source))
+    if sorted(result["by_season"]) != sorted(WP_HOLDOUT_SEASONS):  # the per-season gate must not drop away
+        raise ValueError(f"the WP gate scored seasons {sorted(result['by_season'])}, not {WP_HOLDOUT_SEASONS}")
+    return result, path
 
 
 def _write_report(path: Path, results: Dict[str, Any], nrounds_override: Optional[int]) -> None:

@@ -38,12 +38,21 @@ from .constants import WP_FEATURES, WP_HYPERPARAMS
 from .pipeline import WP_HOLDOUT_SEASONS, WP_SEASONS, fit_wp, wp_frame
 from .refit_gate import _code_commit
 
-__all__ = ["RECORD", "SHIPPED_WP_SHA256", "GPU_CHECK_SEASON", "derive_floor", "gpu_check", "run"]
+__all__ = [
+    "RECORD",
+    "SHIPPED_WP_SHA256",
+    "GPU_CHECK_SEASON",
+    "derive_ceilings",
+    "derive_floor",
+    "gpu_check",
+    "run",
+]
 
 RECORD = "wp_stage10_rebuild.json"
 SHIPPED_WP_SHA256 = "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c"
 GPU_CHECK_SEASON = 2024
 FLOOR_IN_FORCE = 0.99  # validate_wp's floor before this record
+CEILINGS_IN_FORCE = None  # no level gate before this record
 
 
 def _sha(path: Path) -> str:
@@ -84,7 +93,34 @@ def _oracle_corr(p: np.ndarray, ref: np.ndarray, seasons: np.ndarray) -> Dict[st
 def derive_floor(corrs: Dict[str, Dict[str, Any]], in_force: float = FLOOR_IN_FORCE) -> float:
     """The worst per-season oracle corr of every arm, rounded down to 0.01; never below ``in_force``."""
     worst = min(v for c in corrs.values() for v in c["by_season"].values())
-    return max(in_force, math.floor(worst * 100) / 100)
+    return max(in_force, math.floor(round(worst * 100, 9)) / 100)
+
+
+def derive_ceilings(levels: Dict[str, Dict[str, Any]], in_force: Dict[str, float] | None = None) -> Dict[str, float]:
+    """The worst per-season level gap of every arm, rounded up to 0.01; never above ``in_force``."""
+    out = {}
+    for k in ("mae", "bias"):
+        worst = max(abs(v[k]) for lv in levels.values() for v in lv["by_season"].values())
+        c = math.ceil(round(worst * 100, 9)) / 100
+        out[k] = c if in_force is None else min(in_force[k], c)
+    return out
+
+
+def _oracle_level(p: np.ndarray, ref: np.ndarray, seasons: np.ndarray) -> Dict[str, Any]:
+    by = {str(int(s)): V._level(p[seasons == s], ref[seasons == s]) for s in sorted(set(seasons.tolist()))}
+    return {"pooled": V._level(p, ref), "by_season": by}
+
+
+def _gpu_name() -> str | None:
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip().splitlines()[0] if out.stdout.strip() else None
 
 
 def gpu_check(frame: pl.DataFrame) -> Dict[str, Any]:
@@ -99,6 +135,7 @@ def gpu_check(frame: pl.DataFrame) -> Dict[str, Any]:
         return {"run": False, "reason": "this xgboost build has no CUDA"}
     out: Dict[str, Any] = {
         "run": True,
+        "gpu": _gpu_name(),
         "rows": int(len(y)),
         "tree_method": "hist",
         "xgboost": xgb.__version__,
@@ -146,6 +183,10 @@ def run(shipped_wp: Path, out_dir: Path, *, source: str = "nflverse") -> Dict[st
         "rebuild": _oracle_corr(p_rebuild, ref, seasons),
         "shipped": _oracle_corr(p_shipped, ref, seasons),
     }
+    levels = {
+        "rebuild": _oracle_level(p_rebuild, ref, seasons),
+        "shipped": _oracle_level(p_shipped, ref, seasons),
+    }
     train = wp_frame([GPU_CHECK_SEASON], source=source)
 
     record = {
@@ -179,14 +220,24 @@ def run(shipped_wp: Path, out_dir: Path, *, source: str = "nflverse") -> Dict[st
             "rebuild_vs_shipped": _diff(p_rebuild, p_shipped),
         },
         "oracle_corr": corrs,
+        "oracle_level": levels,
         "floor": {
             "in_force": FLOOR_IN_FORCE,
             "derived": derive_floor(corrs),
             "rule": "worst per-season oracle corr of the rebuild and the shipped booster, rounded down to 0.01; never lowered",
         },
+        "ceilings": {
+            "in_force": CEILINGS_IN_FORCE,
+            "derived": derive_ceilings(levels, CEILINGS_IN_FORCE),
+            "rule": "worst per-season mean |p - oracle| and |mean(p - oracle)| of the rebuild and the shipped "
+            "booster, rounded up to 0.01; never raised",
+        },
         "stage_gate": {
             "gate_pass": bool(stage_result["gate_pass"]),
             "threshold": stage_result["threshold"],
+            "ceilings": stage_result["ceilings"],
+            "by_season": {str(k): v for k, v in stage_result["by_season"].items()},
+            "level_by_season": {str(k): v for k, v in stage_result["level_by_season"].items()},
         },
         "gpu_check": {"season": GPU_CHECK_SEASON, **gpu_check(train)},
         "inputs_note": (

@@ -74,8 +74,20 @@ def test_stage_10_fits_with_fit_wp(monkeypatch, tmp_path):
     assert config["seasons"] == pipeline.WP_SEASONS and config["frame"] == "refit_gate.wp_rows"
 
 
+def test_derive_ceilings_rounds_the_worst_season_up_and_never_raises():
+    levels = {
+        "a": {"by_season": {"2022": {"mae": 0.0223, "bias": -0.0104}, "2023": {"mae": 0.0209, "bias": -0.0095}}},
+        "b": {"by_season": {"2022": {"mae": 0.02, "bias": 0.0}}},
+    }
+    assert R.derive_ceilings(levels) == {"mae": 0.03, "bias": 0.02}
+    assert R.derive_ceilings(levels, {"mae": 0.025, "bias": 0.05}) == {"mae": 0.025, "bias": 0.02}
+
+
 def test_the_decision_wp_trains_on_cpu_only(monkeypatch):
     monkeypatch.setattr(trainer, "WP_HYPERPARAMS", WP_HYPERPARAMS | {"device": "cuda"})
+    with pytest.raises(ValueError, match="CPU only"):
+        trainer.train_wp(_frame(), nrounds=2)
+    monkeypatch.setattr(trainer, "WP_HYPERPARAMS", WP_HYPERPARAMS | {"tree_method": "gpu_hist"})
     with pytest.raises(ValueError, match="CPU only"):
         trainer.train_wp(_frame(), nrounds=2)
     assert "device" not in WP_HYPERPARAMS
@@ -124,32 +136,55 @@ def test_the_oracle_is_fetched_and_pinned_when_oracle_dir_has_none(monkeypatch, 
     assert not (tmp_path / "cache" / "wp_model.ubj").exists()
 
 
-def test_validate_wp_gates_each_season_not_only_the_pool(monkeypatch):
-    df = _frame(2000)
-    model = trainer.train_wp(df, nrounds=5)
-    p = model.predict(
-        __import__("xgboost").DMatrix(df.select(WP_FEATURES).to_numpy(), feature_names=WP_FEATURES)
-    )
-    # an oracle that tracks the model in 2022 and is noise in 2023
-    noise = np.random.default_rng(1).uniform(size=df.height)
-    ref = np.where(df["season"].to_numpy() == 2022, p, noise)
-
+def _gate_with(monkeypatch, df, model, ref, **kw):
     class Oracle:
         def predict(self, _dm):
             return ref
 
     monkeypatch.setattr(V, "load_wp_oracle", lambda: Oracle())
-    res = V.validate_wp(model, df, threshold=0.5)
-    assert res["by_season"][2022] > 0.99 and res["by_season"][2023] < 0.5
-    assert res["gate_pass"] is False and res["threshold"] == 0.5
-    in_2022 = df["season"].to_numpy() == 2022
+    return V.validate_wp(model, df, **kw)
 
-    class Oracle2022:
-        def predict(self, _dm):
-            return ref[in_2022]
 
-    monkeypatch.setattr(V, "load_wp_oracle", lambda: Oracle2022())
-    assert V.validate_wp(model, df.filter(pl.col("season") == 2022), threshold=0.5)["gate_pass"] is True
+def _ours(model, df):
+    import xgboost as xgb
+
+    return model.predict(xgb.DMatrix(df.select(WP_FEATURES).to_numpy(), feature_names=WP_FEATURES))
+
+
+def test_validate_wp_gates_each_seasons_correlation_not_only_the_pool(monkeypatch):
+    df = _frame(4000)
+    model = trainer.train_wp(df, nrounds=5)
+    p = _ours(model, df)
+    in_2023 = df["season"].to_numpy() == 2023
+    # the oracle tracks the model exactly in 2022 and with noise as wide as the model's spread in 2023
+    ref = p + np.where(in_2023, np.random.default_rng(1).normal(scale=p.std(), size=df.height), 0.0)
+    loose = {"mae": 1.0, "bias": 1.0}
+    res = _gate_with(monkeypatch, df, model, ref, threshold=0.78, ceilings=loose)
+    assert res["correlation"] >= 0.78 > res["by_season"][2023]  # the pool passes; 2023 alone does not
+    assert res["gate_pass"] is False
+    assert _gate_with(monkeypatch, df.filter(~pl.Series(in_2023)), model, ref[~in_2023], threshold=0.78,
+                      ceilings=loose)["gate_pass"] is True
+
+
+def test_validate_wp_gates_each_seasons_level_not_only_the_correlation(monkeypatch):
+    df = _frame(4000)
+    model = trainer.train_wp(df, nrounds=5)
+    p = _ours(model, df)
+    in_2023 = df["season"].to_numpy() == 2023
+    ref = p - np.where(in_2023, 0.03, 0.0)  # 2023 shifted: perfect correlation, a 0.03 bias
+    # corr off (threshold -1): the level alone decides; the pool's bias (0.015) passes, 2023's (0.03) does not
+    res = _gate_with(monkeypatch, df, model, ref, threshold=-1.0, ceilings={"mae": 1.0, "bias": 0.02})
+    assert res["by_season"][2023] > 0.999 and abs(res["level"]["bias"]) <= 0.02
+    assert res["level_by_season"][2023]["bias"] == pytest.approx(0.03, abs=1e-6)
+    assert res["gate_pass"] is False
+    assert _gate_with(monkeypatch, df, model, p, threshold=0.5)["gate_pass"] is True
+
+
+def test_fit_wp_refuses_a_gate_that_did_not_score_each_holdout_season(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline, "wp_frame", lambda seasons, source: _frame(200, seasons=tuple(seasons)))
+    monkeypatch.setattr(V, "validate_wp", lambda model, df: {"by_season": {2022: 0.995}, "gate_pass": True})
+    with pytest.raises(ValueError, match="not \\[2022, 2023\\]"):
+        pipeline.fit_wp(tmp_path, 2)
 
 
 def test_the_default_threshold_is_the_floor(monkeypatch):
@@ -175,6 +210,7 @@ def test_derive_floor_rounds_the_worst_season_down_and_never_lowers():
         "b": {"by_season": {"2022": 0.9958}},
     }
     assert R.derive_floor(corrs, in_force=0.98) == 0.99
+    assert R.derive_floor({"a": {"by_season": {"2022": 0.99}}}, in_force=0.98) == 0.99  # not 0.98
     assert R.derive_floor({"a": {"by_season": {"2022": 0.985}}}, in_force=0.99) == 0.99
 
 
@@ -215,7 +251,14 @@ def test_the_floor_in_code_is_the_one_the_record_derived(rec):
         assert corr["pooled"] >= V.WP_PARITY_FLOOR
         assert set(corr["by_season"]) == {str(s) for s in pipeline.WP_HOLDOUT_SEASONS}
         assert min(corr["by_season"].values()) >= V.WP_PARITY_FLOOR
-    assert rec["stage_gate"] == {"gate_pass": True, "threshold": V.WP_PARITY_FLOOR}
+    assert V.WP_LEVEL_CEILINGS == rec["ceilings"]["derived"]
+    gate = rec["stage_gate"]
+    assert gate["gate_pass"] is True and gate["threshold"] == V.WP_PARITY_FLOOR
+    assert gate["ceilings"] == V.WP_LEVEL_CEILINGS
+    assert set(gate["by_season"]) == set(gate["level_by_season"]) == {str(s) for s in pipeline.WP_HOLDOUT_SEASONS}
+    for arm in ("rebuild", "shipped"):
+        for lv in rec["oracle_level"][arm]["by_season"].values():
+            assert lv["mae"] <= V.WP_LEVEL_CEILINGS["mae"] and abs(lv["bias"]) <= V.WP_LEVEL_CEILINGS["bias"]
 
 
 def test_the_record_carries_the_gpu_evidence(rec):
@@ -229,6 +272,10 @@ def test_the_record_carries_the_gpu_evidence(rec):
 def test_the_registry_names_the_shipped_booster_and_the_record():
     reg = (ROOT / "models" / "REGISTRY.md").read_text(encoding="utf-8")
     row = next(line for line in reg.splitlines() if line.startswith("| nfl4th Decision WP"))
+    from nfl_model_publish import bundle
+
+    assert bundle._registered()["wp_model.ubj"] == R.SHIPPED_WP_SHA256  # the bundle ships this booster only
+    assert "only through a registration" in row
     assert (
         R.SHIPPED_WP_SHA256[:8] in row and R.RECORD in row and "1999–2025 without the 2022–2023 holdout" in row.split("|")[4]
     )

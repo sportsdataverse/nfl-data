@@ -1,6 +1,6 @@
 {
   "status": "complete",
-  "code_commit": "c592b6a0ac0c42e9af45dd18e3c1c4f7981e7e0e",
+  "code_commit": "517702b9ab0d5664cedb80c616b91ba4706e339a",
   "rule": "EP vs the published pre-#618 nflfastR EP model on held-out seasons [2022, 2023, 2024, 2025], each alone (>= 35,000 plays) and pooled (>= 50,000): r >= 0.98, MAE <= 0.05, |bias| <= 0.02; era seasons [1999, 2005, 2012, 2016, 2019] each alone: MAE <= 0.06, |bias| <= 0.03. Before any model is scored, the oracle must reproduce the pinned pre-#618 ep (|diff| <= 0.0001) on >= 99.9% of each season's model plays and on <= 10% of its ['fg_attempt', 'own_side_kneel'] plays, and on its next_play_fill plays the pinned ep must equal the next pinned play's on >= 88%",
   "oracle": {
     "url": "https://github.com/nflverse/fastrmodels/releases/download/model_archive/ep_model.ubj",

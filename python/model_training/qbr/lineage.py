@@ -306,8 +306,8 @@ def seed_sweep(seeds: int, *, shipped=None, nfl: pl.DataFrame | None = None) -> 
 def gate_record(rebuild_path: Path, gate: dict, *, seed: int, sweep: dict | None) -> dict:
     """The committed record (``models/qbr/qbr_rebuild.json``) of one stage-12 run."""
     from datetime import datetime, timezone
+    from importlib.metadata import version
 
-    import sportsdataverse
     import xgboost as xgb
 
     rebuild_sha = _sha256(rebuild_path)
@@ -325,7 +325,7 @@ def gate_record(rebuild_path: Path, gate: dict, *, seed: int, sweep: dict | None
             "device": "cpu",
             "xgboost": xgb.__version__,
             "polars": pl.__version__,
-            "sportsdataverse": getattr(sportsdataverse, "__version__", "unknown"),
+            "sportsdataverse": version("sportsdataverse"),
         },
         "rebuild": {"sha256": rebuild_sha, "matches_shipped": rebuild_sha == SHIPPED_SHA256},
         "byte_identity": BYTE_IDENTITY,

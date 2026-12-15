@@ -154,3 +154,17 @@ def test_the_committed_gate_record_is_todays_recipe_and_passes():
         rec["rebuild"]["matches_shipped"] is False and rec["byte_identity"] == lineage.BYTE_IDENTITY
     )
     assert rec["seed_sweep"]["all_within_bounds"] and len(rec["seed_sweep"]["seeds"]) >= 10
+
+
+def test_a_cpu_rebuild_is_the_recorded_rebuild_byte_for_byte():
+    """The stage-12 rebuild is deterministic on the CPU (1, 4 and all threads give the same bytes, 2026-12-15): a
+    rebuild on the record's xgboost reproduces the recorded sha256, as stage 10's rebuild does for the decision WP."""
+    import hashlib
+
+    import xgboost as xgb
+
+    rec = json.loads(RECORD.read_text(encoding="utf-8"))
+    if xgb.__version__ != rec["recipe"]["xgboost"]:
+        pytest.skip(f"record written on xgboost {rec['recipe']['xgboost']}, this is {xgb.__version__}")
+    raw = bytes(qbr.train_qbr(seed=rec["recipe"]["seed"]).save_raw("ubj"))
+    assert hashlib.sha256(raw).hexdigest() == rec["rebuild"]["sha256"]

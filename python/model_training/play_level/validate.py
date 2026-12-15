@@ -17,6 +17,9 @@ Usage::
         --ep-model models/ep_model.ubj \\
         --wp-model models/wp_spread.ubj \\
         --sample-seasons 2022 2023
+
+The shipped EP booster fails that example's EP floors (each season from 2019 on fails alone; see the per-season
+table in ``models/oracles/README.md``): a FAIL there is the gate working, not breakage.
 """
 from __future__ import annotations
 
@@ -409,8 +412,11 @@ def run_parity_gate(
           f"MAE = {ep_result['mae']:.4f} (≤ {EP_MAE_THRESHOLD}), bias = {ep_result['bias']:+.4f} "
           f"(|·| ≤ {EP_BIAS_THRESHOLD}) → {'PASS' if ep_result['gate_pass'] else 'FAIL'}")
     # Reported, not gated: the pooled verdict above can hide a season that fails alone (see EP_MAE_THRESHOLD).
-    for season in sorted(ep_df["season"].unique().to_list()) if "season" in ep_df.columns else []:
-        s_res = validate_ep(ep_model, ep_df.filter(pl.col("season") == season), min_plays=1)
+    for season in sorted(ep_df["season"].unique().to_list()):
+        s_res = validate_ep(
+            ep_model, ep_df.filter(pl.col("season") == season),
+            correlation_threshold=ep_correlation_threshold, min_plays=1,
+        )
         print(f"[validate]   EP {season}: {s_res['n_plays']:,} plays, r {s_res['correlation']:.4f}, "
               f"MAE {s_res['mae']:.4f}, bias {s_res['bias']:+.4f} → {'pass' if s_res['gate_pass'] else 'fail'} alone")
     if "live_ep" in ep_result:

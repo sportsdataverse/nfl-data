@@ -141,4 +141,4 @@ def test_the_loader_builds_the_ep_frame_through_the_pin(monkeypatch):
     with pytest.raises(Stop):
         val._load_pbp_for_validation([2016], Path("unused"))
     assert loaded == [[2016]] and seen["seasons"] == [2016]
-    assert seen["frame"].height == 2380 and "ep_live" in seen["frame"].columns
+    assert seen["frame"].height == 2380 and {"ep_live", "season"} <= set(seen["frame"].columns)

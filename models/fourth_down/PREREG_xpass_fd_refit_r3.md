@@ -1,8 +1,10 @@
 # NFL xpass and fd refits, registration R3: pre-registration
 
-**Status:** PRE-REGISTRATION. Committed 2026-12-15, before either candidate is fit and before any booster scores a
-2026 row. Results go in `models/fourth_down/xpass_fd_refit_r3.gate.json`, which the gate code writes. They are never
-edited into this file.
+**Status:** PRE-REGISTRATION. Committed 2026-12-15 (373e709c), before either candidate is fit and before any booster
+in this registration scores a 2026 row. Amended the same day, still before any fit or score, after review: exact
+selection numbers, the source of the power inputs, the oracle and seed pins, how the training rows are pinned, and the
+gate code (`decision_models/refit_gate_r3.py`, which pins this file's sha256). Results go in
+`models/fourth_down/xpass_fd_refit_r3.gate.json`, which the gate code writes. They are never edited into this file.
 
 ## 0. Why, and the owner's decision
 
@@ -16,16 +18,19 @@ score once on 2026" (2026-12-15 19:45Z). The gates are not lowered and not recla
 1. **2022-2023 was used to choose these candidates.** On 2026-12-15 four training windows per model were fit on the
    GPU (each without 2022-2023) and scored on 2022-2023 for both the stage gate and outcome non-inferiority to the
    shipped booster (`xpass_fd_window_r0.json`, script `decision_models/xpass_fd_windows.py`). No window passed both:
-   - xpass: correlation 0.9904-0.9934 for the windows from 1999 and 2006, but Brier worse by 0.0025-0.0030. The
-     shipped xpass was trained on 1999-2025, 2022-2023 included, so that comparison favored it.
+   - xpass: correlation 0.9904-0.9934 for the windows from 1999 and 2006, but Brier worse by 0.00245-0.00296
+     (upper limits 0.00264-0.00321). The shipped xpass was trained on 1999-2025, 2022-2023 included, so that
+     comparison favored it.
    - fd: 2014-2025 correlation 0.9903 with Brier equal, but cal_err worse (upper 0.0082 against 0.005). 2014-2019
      reached 0.9968 and also failed calibration.
    So 2022-2023 is selection data now. It still runs the stage gate (that is the gate's definition), and the outcome
    test moves to 2026.
 2. **The stage gate is in sample for both candidates.** Stages 06 and 07 train on seasons that include 2022-2023
    (xpass on 1999-2025; fd on 2014-2025 here) and score the oracle correlation there, as they do today.
-3. **No booster has seen 2026.** The shipped xpass trained through 2025, the shipped fd through 2025 (without
-   2022-2023), and both candidates train through 2025.
+3. **No booster trains on 2026.** The shipped xpass trained through 2025, the shipped fd through 2025 (without
+   2022-2023), and both candidates train through 2025. The shipped xpass already fills the `xpass` column of the
+   published 2026 model_pbp, so its 2026 predictions exist; nobody in this registration has compared them, or any
+   booster's 2026 predictions, with 2026 outcomes. Building the frozen game list read only the columns in section 3.
 4. **What ships is what is gated.** A passing candidate ships as fit here; there is no refit after the look.
 
 ## 2. Arms (fixed)
@@ -37,13 +42,19 @@ score once on 2026" (2026-12-15 19:45Z). The gates are not lowered and not recla
 | fd | A | shipped `nfl_model_artifacts/fd_model.ubj` (the R1 fit), sha256 `a14f3e1e71fbed464efa2eb49c3ba1cddaa4591266f14ba956ac903a2c9f0052` |
 | fd | R3 | `decision_models.trainer.train_fd`, `FD_HYPERPARAMS` unchanged, seasons 2014-2025 (all of them), `prepare_fd_data(make_model_mutations(...))` on nflverse pbp, **CPU** |
 
-The candidates are fit once, after this file is committed. Their sha256, row counts, xgboost version and seed are
-recorded in the gate record before any 2026 row is scored.
+The candidates are fit once, after this file is committed, with seed 2013 (`XPASS_HYPERPARAMS["seed"]`,
+`FD_HYPERPARAMS["seed"]`). The gate refuses to run unless `NFL_XGB_DEVICE` resolves to CPU. Their sha256, row counts,
+training-frame sha256, xgboost and polars versions and seed are recorded in the gate record before any 2026 row is
+scored. The stage gate's oracles are the nfl4th_oracle release boosters, held to their sha256 by
+`decision_models.validate.NFL4TH_ORACLE_SHA256`: `xpass_model.ubj`
+`5d0dfe0a10e88c85894684b90e7a75df80d335a4f6a093163fac159449de0f72`, `fd_model.ubj`
+`33f7c925a6d85fb6a24be57a834983472116128676383f21d7319222ddbc5d2b`.
 
 ## 3. Data (fixed)
 
 - **Training:** nflverse `pbp/play_by_play_{season}.parquet` through sdv-py `load_nfl_pbp` (the pipeline's
-  `ingest.load_training_pbp`), as read on the day of the fit. The gate record pins the per-season sha256 it read.
+  `ingest.load_training_pbp`), as read on the day of the fit. The gate writes each prepared training frame next to
+  its candidate (`{model}_train_frame.parquet`) and records its sha256, so the rows fit are pinned exactly.
 - **2026 test:** nflverse `pbp/play_by_play_2026.parquet`, downloaded 2026-12-15, sha256
   `4db752372354ecec936b32361c8850706dcaea69cfc552058ea731b6a7696798`.
 - **Games H (frozen):** `xpass_fd_refit_r3_games.json`, sha256
@@ -68,12 +79,16 @@ A candidate **ships only if both hold:**
 - **Completeness:** every game in H must contribute rows to each frame, or nothing passes. There is no other floor.
 - **Reported, not gating:** log loss, mean predicted probability, event rate, the lower limits, and the
   per-week row counts.
-- **One look:** the gate runs once. It refuses a second run, and any input other than the four boosters, the 2026
-  file, the frozen game list and this file at their recorded sha256. It records `status: started` before it scores.
+- **One look:** the gate (`python -m model_training.decision_models.refit_gate_r3`) runs once. It refuses a second
+  run, and any input other than the two shipped boosters, the 2026 file, the frozen game list and this file at their
+  recorded sha256 (the oracles are held to theirs by `validate`). It claims the gate record before the fit, so an
+  interrupted run still counts as the look, and records `status: started`, with both candidates and both stage gates,
+  before it reads a 2026 row.
 
 ## 5. Power (stated before the look; from the 2022-2023 runs in disclosure 1, not from 2026)
 
-Half-widths (97.5% upper limit minus the estimate) on 2022-2023 (511 games for each frame), for the xpass 1999 window
+Half-widths (97.5% upper limit minus the estimate) on 2022-2023 (511 games for each frame: the regular-season
+games of weeks 1-17, the week cap both frames apply; 66,066 xpass and 14,816 fd rows), for the xpass 1999 window
 and the fd 2014-2025 window: Brier 0.00020 (xpass) and 0.00014 (fd); calibration 0.0026 and 0.0031. Scaled to
 the 208 games of H by sqrt(511 / 208) = 1.57: Brier about 0.0003 and 0.0002; calibration about 0.0040 and 0.0048.
 - A candidate passes calibration only if its observed cal_err difference on 2026 is below about +0.0010 (xpass) or

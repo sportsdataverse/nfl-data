@@ -67,7 +67,7 @@ def add_spread_total_features(df: pl.DataFrame) -> pl.DataFrame:
 # ---------------------------------------------------------------------------
 # xpass
 # ---------------------------------------------------------------------------
-def prepare_xpass_data(df: pl.DataFrame) -> pl.DataFrame:
+def prepare_xpass_data(df: pl.DataFrame, *, keep: Sequence[str] = ()) -> pl.DataFrame:
     """Build the xpass (dropback) training frame.
 
     Filter (train_dropback_model.R / _dropback_model_data.R): scrimmage plays
@@ -77,9 +77,10 @@ def prepare_xpass_data(df: pl.DataFrame) -> pl.DataFrame:
 
     Args:
         df: Raw nflverse PBP (already passed through ``make_model_mutations``).
+        keep: Extra columns carried through (e.g. ``game_id`` for a game-clustered score).
 
     Returns:
-        Frame with ``XPASS_FEATURES`` columns + ``label`` (0/1).
+        Frame with ``XPASS_FEATURES`` columns + ``label`` (0/1), then ``keep``.
     """
     out = df.filter(
         ((pl.col("rush") == 1) | (pl.col("pass") == 1))
@@ -96,7 +97,7 @@ def prepare_xpass_data(df: pl.DataFrame) -> pl.DataFrame:
     if "week" in out.columns:
         out = out.filter(pl.col("week") <= 17)
     out = out.with_columns(pl.col("pass").cast(pl.Int32).alias("label"))
-    return out.select([*XPASS_FEATURES, "label"])
+    return out.select([*XPASS_FEATURES, "label", *keep])
 
 
 # ---------------------------------------------------------------------------

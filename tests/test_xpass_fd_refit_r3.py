@@ -1,0 +1,194 @@
+"""The xpass/fd refit gate, registration R3 (``models/fourth_down/PREREG_xpass_fd_refit_r3.md``)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+from model_training.decision_models import refit_gate as RG
+from model_training.decision_models import refit_gate_r3 as G
+from model_training.decision_models.constants import FD_FEATURES, XPASS_FEATURES
+from model_training.decision_models.features import prepare_xpass_data
+from model_training.decision_models.trainer import train_fd, train_xpass
+
+ROOT = Path(__file__).resolve().parents[1]
+D = ROOT / "models" / "fourth_down"
+
+
+def test_prereg_and_game_list_are_the_committed_files():
+    assert RG.text_sha256(D / G.PREREG) == G.PREREG_SHA256
+    assert RG.sha256(D / G.GAMES) == G.GAMES_SHA256
+    games = json.loads((D / G.GAMES).read_text(encoding="utf-8"))["game_ids"]
+    assert len(games) == len(set(games)) == 208
+    assert all(g.startswith("2026_") for g in games)
+
+
+def test_registered_arms():
+    assert G.TRAIN_SEASONS["xpass"] == tuple(range(1999, 2026))
+    assert G.TRAIN_SEASONS["fd"] == tuple(range(2014, 2026))
+    assert G.STAGE_SEASONS == (2022, 2023) and G.STAGE_FLOOR == 0.99
+    assert (RG.BRIER_MARGIN, RG.CAL_MARGIN, RG.N_BOOT, RG.SEED) == (0.0005, 0.005, 2000, 0)
+
+
+def test_prepare_xpass_data_keep_is_opt_in():
+    n = 6
+    pbp = pl.DataFrame({f: [1.0] * n for f in XPASS_FEATURES}).with_columns(
+        pl.Series("pass", [1, 0, 1, 0, 1, 0]),
+        pl.Series("rush", [0, 1, 0, 1, 0, 0]),
+        pl.lit(0).alias("qb_kneel"),
+        pl.lit("KC").alias("posteam"),
+        pl.lit(1.0).alias("down"),
+        pl.lit(3).alias("defteam_timeouts_remaining"),
+        pl.lit(3).alias("posteam_timeouts_remaining"),
+        pl.lit(40.0).alias("yardline_100"),
+        pl.lit(0.0).alias("score_differential"),
+        pl.Series("week", [1, 2, 3, 18, 5, 6]),
+        pl.Series("game_id", [f"g{i}" for i in range(n)]),
+    )
+    plain = prepare_xpass_data(pbp)
+    assert plain.columns == [*XPASS_FEATURES, "label"]
+    kept = prepare_xpass_data(pbp, keep=("game_id", "week"))
+    assert kept.select(*XPASS_FEATURES, "label").equals(plain)
+    assert kept["game_id"].to_list() == [
+        "g0",
+        "g1",
+        "g2",
+        "g4",
+    ]  # week 18 and a non-play are dropped
+
+
+# --- the one look -------------------------------------------------------------------------------
+
+
+def _frame(model, games, seed):
+    rng = np.random.default_rng(seed)
+    gid = [g for g in games for _ in range(30)]
+    n = len(gid)
+    feats = XPASS_FEATURES if model == "xpass" else FD_FEATURES
+    out = pl.DataFrame({f: rng.uniform(0, 1, n) for f in feats})
+    if model == "fd":
+        out = out.with_columns(
+            pl.Series("ydstogo", rng.integers(1, 11, n).astype(float)),
+            pl.Series("label", rng.integers(5, 30, n).astype(np.int32)),
+        )
+    else:
+        out = out.with_columns(pl.Series("label", rng.integers(0, 2, n).astype(np.int32)))
+    return out.with_columns(
+        pl.Series("game_id", gid), pl.lit(2026).alias("season"), pl.lit(3).alias("week")
+    )
+
+
+@pytest.fixture
+def synthetic(tmp_path, monkeypatch):
+    """R3 wired to synthetic frames and two-round boosters; returns (run kwargs, out_dir, games)."""
+    monkeypatch.delenv("NFL_XGB_DEVICE", raising=False)
+    out_dir = tmp_path / "models"
+    out_dir.mkdir()
+    games = [f"2026_03_G{i}" for i in range(12)]
+    (out_dir / G.GAMES).write_text(json.dumps({"game_ids": games}), encoding="utf-8")
+    shipped = {}
+    for m, fit in (("xpass", train_xpass), ("fd", train_fd)):
+        feats = XPASS_FEATURES if m == "xpass" else FD_FEATURES
+        b = fit(_frame(m, [f"t{i}" for i in range(10)], 1).select([*feats, "label"]), nrounds=2)
+        shipped[m] = tmp_path / f"shipped_{m}.ubj"
+        b.save_model(str(shipped[m]))
+    monkeypatch.setattr(G, "_inputs", lambda *a, **k: G._expected())
+    monkeypatch.setattr(
+        G,
+        "_training_frame",
+        lambda m, s: _frame(m, [f"t{i}" for i in range(10)], 2).drop("game_id", "season", "week"),
+    )
+
+    def small_fit(model, train, artifact_dir):
+        fit = train_xpass if model == "xpass" else train_fd
+        return fit(train, nrounds=2, output_path=artifact_dir / G.MODEL_FILES[model])
+
+    monkeypatch.setattr(G, "_fit", small_fit)
+    monkeypatch.setattr(G, "_stage_gate", lambda m, b, h: {"correlation": 0.995, "gate_pass": True})
+    monkeypatch.setattr(G, "_read_2026", lambda p: pl.DataFrame({"game_id": games}))
+    monkeypatch.setattr(G, "_frame", lambda m, pbp, keep: _frame(m, games, 3))
+    kwargs = dict(
+        pbp_2026=tmp_path / "pbp.parquet",
+        shipped_xpass=shipped["xpass"],
+        shipped_fd=shipped["fd"],
+        out_dir=out_dir,
+        artifact_dir=tmp_path / "art",
+    )
+    return kwargs, out_dir, games
+
+
+def _rec(out_dir):
+    return json.loads((out_dir / G.GATE).read_text(encoding="utf-8"))
+
+
+def test_run_writes_a_complete_record_once(synthetic):
+    kwargs, out_dir, games = synthetic
+    rc = G.run_r3(**kwargs)
+    rec = _rec(out_dir)
+    assert rec["status"] == "complete" and rec["device"] == "cpu"
+    for m in ("xpass", "fd"):
+        r = rec["models"][m]
+        assert r["n_games"] == len(games) and not r["missing_games"]
+        assert r["candidate_sha256"] == RG.sha256(kwargs["artifact_dir"] / G.MODEL_FILES[m])
+        assert len(r["training_frame_sha256"]) == 64
+        assert r["passed"] == RG.decide(r["paired"]["R3-A"])
+    assert (rc == 0) == rec["passed"]
+    before = (out_dir / G.GATE).read_bytes()
+    assert G.run_r3(**kwargs) == 2  # the second look is refused
+    assert (out_dir / G.GATE).read_bytes() == before
+
+
+def test_run_refuses_a_gpu_device_before_claiming(synthetic, monkeypatch):
+    kwargs, out_dir, _ = synthetic
+    monkeypatch.setenv("NFL_XGB_DEVICE", "cuda")
+    assert G.run_r3(**kwargs) == 2
+    assert not (out_dir / G.GATE).exists()
+
+
+def test_run_refuses_inputs_other_than_the_registered(tmp_path, monkeypatch):
+    monkeypatch.delenv("NFL_XGB_DEVICE", raising=False)
+    out = tmp_path / "models"
+    out.mkdir()
+    for name in (G.GAMES, G.PREREG):
+        (out / name).write_text("x", encoding="utf-8")
+    files = []
+    for name in ("pbp.parquet", "x.ubj", "f.ubj"):
+        (tmp_path / name).write_bytes(b"not the pinned file")
+        files.append(tmp_path / name)
+    assert G.run_r3(*files, out, tmp_path / "art") == 2
+    assert not (out / G.GATE).exists()  # a refused run claims nothing
+
+
+def test_fits_and_stage_gate_are_recorded_before_a_2026_row_is_read(synthetic, monkeypatch):
+    kwargs, out_dir, _ = synthetic
+
+    def boom(path):
+        raise RuntimeError("died reading 2026")
+
+    monkeypatch.setattr(G, "_read_2026", boom)
+    with pytest.raises(RuntimeError):
+        G.run_r3(**kwargs)
+    rec = _rec(out_dir)
+    assert rec["status"] == "started"
+    assert set(rec["models"]) == {"xpass", "fd"}
+    assert all(len(r["candidate_sha256"]) == 64 for r in rec["models"].values())
+    assert G.run_r3(**kwargs) == 2  # an interrupted look is still the look
+
+
+def test_a_failed_stage_gate_or_a_missing_game_does_not_pass(synthetic, monkeypatch):
+    kwargs, out_dir, games = synthetic
+    monkeypatch.setattr(
+        G, "_stage_gate", lambda m, b, h: {"correlation": 0.98, "gate_pass": m == "fd"}
+    )
+    monkeypatch.setattr(
+        G, "_frame", lambda m, pbp, keep: _frame(m, games[:-1] if m == "fd" else games, 3)
+    )
+    assert G.run_r3(**kwargs) == 3
+    rec = _rec(out_dir)
+    assert rec["models"]["xpass"]["passed"] is False  # stage gate
+    assert rec["models"]["fd"]["missing_games"] == [games[-1]]
+    assert rec["models"]["fd"]["passed"] is False  # completeness
+    assert rec["passed"] is False

@@ -7,6 +7,9 @@
 #   scripts/nfl_data.sh ep xyac          # by model name
 #   scripts/nfl_data.sh --force 06       # pass --force through to the stages
 #   NFL_DATA_ARGS="--nrounds 5" scripts/nfl_data.sh 06   # extra stage args
+#   NFL_DATA_ARGS="--seasons 2025" scripts/nfl_data.sh 10 11 12 13 14
+#     (stages 10-14 require --seasons and take no --force, so a no-argument run
+#      of every stage needs NFL_DATA_ARGS and fails at stage 10 without it)
 #
 # Stage list = python/nfl_data_NN_<stage>.py (single home:
 # models/manifest.yaml; tests/test_model_manifest.py keeps them in lockstep).
@@ -46,7 +49,7 @@ else
       fi
     done
     if [ -z "${hit}" ]; then
-      echo "FATAL: unknown stage '${want}' (numbers 01-10 or stage names)" >&2
+      echo "FATAL: unknown stage '${want}' (numbers 01-14 or stage names)" >&2
       exit 1
     fi
   done

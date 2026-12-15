@@ -1,10 +1,10 @@
 {
   "what": "stage 12 (nfl_model_12_qbr -> model_training.qbr) CPU rebuild of sdv-py's NFL QBR booster vs the shipped one",
-  "run_utc": "2026-12-15T13:29:58.510628+00:00",
+  "run_utc": "2026-12-15T14:00:47.446123+00:00",
   "code": {
-    "head": "427c97fe188181172d907325709ef922b52f1040",
+    "head": "518dc4141dbe12b9aea2f17693a60e948d1ea4b6",
     "qbr_dirty": false,
-    "qbr_code_digest": "53ed988f67460f73ecb689c0b41901456cd04ffcbb47b94ee295c66c0c60e906"
+    "qbr_code_digest": "468c8480a0546401fd7e24bc5eaec23fa91a47e3a9b442e86d11649cc6f4ed2d"
   },
   "inputs_sha256": {
     "shipped_qbr": "25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1",
@@ -41,6 +41,8 @@
   },
   "rebuild": {
     "sha256": "8c3f0261d19df2785504abf49ee605d0c1c4978410eaf24824045a6c7e6620ca",
+    "platform": "3.2.0/win32-AMD64",
+    "matches_pin": true,
     "matches_shipped": false
   },
   "byte_identity": "not attainable: qbr_xgb.R sets no seed and R xgboost draws subsample and colsample from R's session RNG, so the 2021 random stream is unknown; the shipped file is also a 2026 UBJ re-save of the 2021 binary (sdv-py #795). The gate holds the rebuild to the recovered recipe exactly and to the shipped predictions within seed noise.",

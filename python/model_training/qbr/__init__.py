@@ -7,14 +7,15 @@ applied unchanged to NFL quarterbacks. It has never been refit on NFL data.
 Where it comes from (``models/qbr/README.md`` has the evidence):
 
 - Its blob (git ``eac4ba3b``) first appears in akeaswaran/game-on-paper-app ef4fadba6, "updating model and stuff",
-  2021-09-19 15:48:57 -04:00. That is 82 minutes after akeaswaran/cfb_qbr 9ef6010 (14:25:16), whose
+  2021-09-19 15:48:57 -04:00. That is 84 minutes after akeaswaran/cfb_qbr 9ef6010 (14:25:16), whose
   ``qbr_xgb.R`` fits six features on FBS 2014-2021 at 25 rounds and writes ``xqbr_xgb.csv``. Game on Paper had
   taken that 25-round model 33 seconds earlier (a9b5a5c8). The 45-round booster then reached
   saiemgilani/cfbfastR-py (a3b9afde, 2021-09-30) and sdv-py (2021-10-12 CFB, 2021-10-13 NFL), all the same blob.
-- The booster's own statistics identify the frame as the 10,172 rows of 9ef6010's ``xqbr_xgb.csv``
-  (``models/qbr/xqbr_cfb_2014_2021.parquet``) and its parameters as ``qbr_xgb.R``'s with ``nrounds`` 45:
-  :mod:`model_training.qbr.lineage` reads them back out (exact-greedy split points, root cover, leaf scale,
-  features per tree).
+- The booster's trees confirm that recipe (:mod:`model_training.qbr.lineage`). Every split point is an exact-greedy
+  midpoint of values in 9ef6010's ``xqbr_xgb.csv`` (``models/qbr/xqbr_cfb_2014_2021.parquet``), and no season-level
+  subset of it gives that. The mean root cover is 0.8 x its 10,172 rows. Every leaf is 0.2 x its base weight, and
+  the trees have 45 rounds, depth 4 and at most 4 features each. The trees cannot separate the frame from
+  subsample, or pin colsample beyond [2/3, 5/6); the script supplies subsample and colsample_bytree 0.8.
 
 So this is a recovery of the recipe, not a port: 9ef6010's script, frame and parameters at 45 rounds, grown with the
 exact greedy method R xgboost 1.4 used on a frame this size. The one thing not recoverable is the random stream: the

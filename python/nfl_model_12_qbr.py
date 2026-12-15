@@ -24,8 +24,10 @@ from pathlib import Path
 
 
 def main(argv: list[str] | None = None) -> int:
+    import xgboost as xgb
     from model_training._stage import run_stage
     from model_training.qbr import QBR_PARAMS, QBR_ROUNDS, TRAINING_FRAME_SHA256
+    from model_training.qbr.lineage import input_hashes
 
     p = argparse.ArgumentParser(prog="python -m nfl_model_12_qbr")
     p.add_argument("--out-dir", default="out", metavar="DIR")
@@ -88,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
             "seed": args.seed,
             "seed_sweep": args.seed_sweep,
             "device": "cpu",
+            # the installed booster's and the inputs' actual hashes, and xgboost: a change reruns the gate
+            "inputs_sha256": input_hashes(),
+            "xgboost": xgb.__version__,
         },
         artifacts=[booster_path, record_path],
         train=train,

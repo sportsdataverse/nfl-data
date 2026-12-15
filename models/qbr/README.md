@@ -44,26 +44,34 @@
   - 14:25:16: cfb_qbr 9ef6010 commits that model, this frame and `qbr_xgb.R` at `nrounds <- 25`.
   - 15:48:57: game-on-paper-app ef4fadba6 replaces the model with the 45-tree booster.
 
-  cfb_qbr made no commit between 14:27 and 2021-10-05, and its `nrounds <- 45` (a050718, 2021-10-05) came with a
-  2004–2020 refactor whose saved fit adds opponent and era one-hots. So the booster is 9ef6010's script with
+  No cfb_qbr commit touched `qbr_xgb.R`, `xqbr_xgb.csv` or `qbr_model.model` between 14:27 and 2021-10-05 (the
+  bot only refreshed `composite_qbr.csv`), and its `nrounds <- 45` (a050718, 2021-10-05) came with a 2004–2020
+  refactor whose saved fit adds opponent and era one-hots. So the booster is 9ef6010's script with
   `nrounds` raised to 45 before it was committed. The same blob then went to saiemgilani/cfbfastR-py (a3b9afde,
   2021-09-30), then sdv-py `cfb/models/qbr_model.model` (2021-10-12) and `nfl/models/qbr_model.model` (2021-10-13).
   It was removed 2023-02-26 and restored 2023-04-19 unchanged, converted to `qbr_model.ubj` 2026-05-07
   (b2652fb0a20), and re-saved with feature names in #795 (2e52d0625af, 2026-10-11, same trees). It has never been
   refit on NFL data. sha256 today: `25bfb25d58d0f2e6437fda667f91c1b17fb9f2ed37b9a5a0ce1dba80ea37d9f1`.
-- **What its trees say** (`python/model_training/qbr/lineage.py`, gated by stage 12):
+- **What its trees say** (`python/model_training/qbr/lineage.py`, gated by stage 12). They confirm the recipe; they
+  do not determine all of it. Frame and subsample are identified only together: a booster fit on a random 9,000 of
+  these rows at subsample 0.904 passes every check. colsample_bytree is pinned only to [2/3, 5/6). The script
+  supplies subsample and colsample_bytree 0.8; given those, the frame is all 10,172 rows.
   - **Frame.** Exact greedy splits fall at float32 midpoints of two values of the split column. All 620 of the
-    booster's split points are midpoints of two values in this frame. As a null, the same thresholds moved by a
+    booster's split points are midpoints of two values in this frame, so no season-level subset was the frame. As a null, the same thresholds moved by a
     relative 1e-4 hit 187. Without the 227 rows of 2021 the booster hits 597; on 2014–2019 alone, 545.
   - **Rows.** With squared error each sampled row adds 1 to a root's cover. The mean root cover over the 45 trees is
     8,133.2, against 0.8 × 10,172 = 8,137.6 (standard error 6.0). A frame with one more week of 2021 (about 110
     rows) would sit 15 standard errors away.
   - **eta 0.2**: every leaf is 0.2 times its base weight (665 leaves, 0.19999998–0.20000002).
-  - **colsample_bytree 0.8**: no tree splits on more than 4 of the 6 features, and 33 trees use all 4.
-  - **subsample 0.8**: leaf cover is 0.795 of the frame rows that reach the leaf.
-  - **Read directly**: 45 trees, all depth 4, base_score 0.5. In tree 0, base weights match the frame's leaf means
-    (median ratio 0.999), consistent with lambda 1. lambda, gamma and min_child_weight are xgboost defaults the
-    script never sets, and the checks cannot read them.
+  - **colsample_bytree in [2/3, 5/6)**: no tree splits on more than 4 of the 6 features, and 33 trees use all 4.
+  - **Leaf cover** is 0.795 of the frame rows that reach the leaf (tree 0), as subsample 0.8 on this frame gives.
+  - **Read directly**: 45 trees, all depth 4, base_score 0.5. lambda, gamma and min_child_weight are not identified
+    (lambda 2 passes every check); the script never sets them, so they are xgboost's defaults, and the tests pin
+    them to the script.
+  - **Positive control.** cfb_qbr 9ef6010's own 25-round booster (blob `39ba8b28`, converted once with xgboost
+    2.1.4) predicts the csv's `exp_qbr` to 6e-14, so its frame is certain. It passes every check at 25 rounds: 364
+    of 364 midpoints, mean root cover 8,140.9. Its trees differ from the 45-round booster's from tree 0 on (another
+    random stream). The 2021 blob converted the same way predicts identically to today's `qbr_model.ubj`.
 - **What cannot be recovered: the random stream.** `qbr_xgb.R` calls no `set.seed`, and R xgboost draws subsample
   and colsample from R's session RNG. So no rebuild reproduces the trees, and the shipped file is in any case a 2026
   re-save. The gate holds a CPU rebuild to the recipe exactly (the same checks, all of which pass on the shipped

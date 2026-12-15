@@ -59,6 +59,9 @@ jobs:
     name: ${{ matrix.stage }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    # Stage 12 (frozen QBR) gates a booster sdv-py ships, not one this workflow publishes: its failure (sdv-py
+    # replaced the booster, or the lineage broke) stays red on its own job but does not block publishing the rest.
+    continue-on-error: ${{ matrix.stage == 'nfl_model_12_qbr' }}
     strategy:
       fail-fast: false
       matrix:

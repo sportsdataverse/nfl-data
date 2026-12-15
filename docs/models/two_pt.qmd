@@ -13,7 +13,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import ggplot, aes, geom_line, geom_point, labs, theme_minimal
@@ -26,11 +25,10 @@ while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0]
 pbp = pl.read_parquet(pbp_path)
 bst = _load_model("two_pt_model.ubj")
 

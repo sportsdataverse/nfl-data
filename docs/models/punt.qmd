@@ -15,7 +15,6 @@ import sys
 
 import numpy as np
 import polars as pl
-import requests
 from pathlib import Path
 from plotnine import (
     ggplot, aes, geom_tile, geom_line, geom_point, labs, theme_minimal,
@@ -26,17 +25,6 @@ from IPython.display import HTML, display
 import sportsdataverse.nfl as sdv_nfl
 from importlib.resources import files as _files
 
-def _fetch(url, timeout=600):
-    """Fetch bytes, refusing to return a non-200 body.
-
-    Without raise_for_status a 404/500 HTML error page gets written under a
-    .parquet/.ubj filename, and every later run treats it as valid because only
-    file EXISTENCE is checked. Poisoned cache, silently wrong document.
-    """
-    r = requests.get(url, timeout=timeout)
-    r.raise_for_status()
-    return r.content
-
 ROOT = Path.cwd()
 while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
@@ -44,10 +32,8 @@ sys.path.insert(0, str(ROOT / "python"))
 punt = pl.read_parquet(str(_files("sportsdataverse.nfl") / "models" / "punt_data.parquet"))
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet"))
+from model_training.docs_release import release_asset
+pbp_path = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0]
 pbp = pl.read_parquet(pbp_path)
 
 def gt_show(g):
@@ -170,10 +156,7 @@ from model_training.decision_models.validate import (
 def load_seasons(seasons):
     frames = []
     for season in seasons:
-        p = CACHE / f"model_pbp_{season}.parquet"
-        if not p.exists():
-            p.write_bytes(_fetch(
-                f"https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_{season}.parquet"))
+        p = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
         frames.append(pl.read_parquet(p).select(
             "desc", "play_type", "yardline_100", "kick_distance", "return_yards"))
     return pl.concat(frames, how="vertical_relaxed")

@@ -14,7 +14,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import (
@@ -25,34 +24,18 @@ from IPython.display import HTML, display
 from sportsdataverse.nfl import load_nfl_schedule
 from sportsdataverse.nfl.ep_wp import _load_model
 
-def _fetch(url, timeout=600):
-    """Fetch bytes, refusing to return a non-200 body.
-
-    Without raise_for_status a 404/500 HTML error page is written under a
-    .parquet/.ubj filename, and every later run treats it as valid because only
-    file EXISTENCE is checked -- a poisoned cache and a silently wrong document.
-    """
-    r = requests.get(url, timeout=timeout)
-    r.raise_for_status()
-    return r.content
-
 ROOT = Path.cwd()
 while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600))
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0]
 pbp = pl.read_parquet(pbp_path)
 bst = _load_model("fg_model.ubj")
-ros_path = CACHE / "roster_2025.parquet"
-if not ros_path.exists():
-    ros_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_rosters/roster_2025.parquet",
-        timeout=300))
+ros_path = release_asset("nfl_rosters", "roster_2025.parquet", CACHE, timeout=300)[0]
 ros = pl.read_parquet(ros_path).select("gsis_id", "headshot_url").unique(subset="gsis_id")
 
 def gt_show(g):
@@ -230,11 +213,7 @@ grid = grid.with_columns(
 GAM_ORACLE_SEASONS = range(2014, 2026)
 att_frames = []
 for season in GAM_ORACLE_SEASONS:
-    p = CACHE / f"model_pbp_{season}.parquet"
-    if not p.exists():
-        p.write_bytes(_fetch(
-            f"https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_{season}.parquet",
-            timeout=600))
+    p = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
     att_frames.append(
         pl.read_parquet(p)
         .filter(pl.col("field_goal_result").is_in(["made", "missed", "blocked"]))
@@ -340,12 +319,7 @@ for season in range(1999, 2026):
     # (2014-2025), but the reality analysis spans 1999-2025. Without this a
     # clean render dies on model_pbp_1999.parquet before producing the
     # historical calibration.
-    p = CACHE / f"model_pbp_{season}.parquet"
-    if not p.exists():
-        p.write_bytes(_fetch(
-            "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
-            f"nfl_model_pbp/model_pbp_{season}.parquet",
-            timeout=600))
+    p = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
     fga_all.append(
         pl.read_parquet(p)
         .filter(pl.col("field_goal_result").is_in(["made", "missed", "blocked"]))

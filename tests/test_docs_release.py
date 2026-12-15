@@ -1,0 +1,86 @@
+"""The model cards' release cache is keyed on the asset's upload time (#119): no network here."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from model_training import docs_release as DR
+
+DOCS = Path(__file__).resolve().parents[1] / "docs" / "models"
+
+
+class _Resp:
+    def __init__(self, payload=None, content=b""):
+        self._payload, self.content = payload, content
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._payload
+
+
+@pytest.fixture
+def github(monkeypatch):
+    """A fake release whose asset stamp the test can move; records every download."""
+    state = {"stamp": "2026-12-01T00:00:00Z", "downloads": []}
+
+    def get(url, headers=None, timeout=None):
+        if url.startswith("https://api.github.com/"):
+            return _Resp(
+                {
+                    "assets": [
+                        {
+                            "name": "model_pbp_2025.parquet",
+                            "updated_at": state["stamp"],
+                            "browser_download_url": "https://dl/model_pbp_2025.parquet",
+                        }
+                    ]
+                }
+            )
+        state["downloads"].append(url)
+        return _Resp(content=f"bytes@{state['stamp']}".encode())
+
+    monkeypatch.setattr(DR.requests, "get", get)
+    DR._release_assets.cache_clear()
+    yield state
+    DR._release_assets.cache_clear()
+
+
+def test_keyed_file_is_reused_and_a_republish_refetches(github, tmp_path):
+    p1, s1 = DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
+    assert p1.name == "model_pbp_2025_2026-12-01T000000Z.parquet" and s1 == github["stamp"]
+    assert p1.read_bytes() == b"bytes@2026-12-01T00:00:00Z"
+    DR._release_assets.cache_clear()
+    assert DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)[0] == p1
+    assert len(github["downloads"]) == 1  # the keyed file existed: no second download
+
+    github["stamp"] = "2026-12-14T09:30:00Z"  # republished
+    DR._release_assets.cache_clear()
+    p2, _ = DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
+    assert p2 != p1 and p2.read_bytes() == b"bytes@2026-12-14T09:30:00Z"
+    assert len(github["downloads"]) == 2
+    assert not list(tmp_path.glob("*.part"))
+
+
+def test_missing_asset_raises(github, tmp_path):
+    with pytest.raises(KeyError, match="model_pbp_2031.parquet"):
+        DR.release_asset("nfl_model_pbp", "model_pbp_2031.parquet", tmp_path)
+    assert not list(tmp_path.iterdir())
+
+
+def test_no_model_card_reads_a_fixed_name_release_cache():
+    # also: a ROOT search keyed on a gitignored models/*.ubj never ends on a fresh clone or worktree
+    bad = re.compile(
+        r"sportsdataverse-data/releases/download/|CACHE / f?\"model_pbp_"
+        r"|while not \(ROOT / \"models\" / \"[^\"]+\.ubj\"\)"
+    )
+    hits = [
+        f"{q.name}:{n}"
+        for q in sorted(DOCS.glob("*.qmd"))
+        for n, line in enumerate(q.read_text(encoding="utf-8").splitlines(), 1)
+        if bad.search(line)
+    ]
+    assert not hits, hits

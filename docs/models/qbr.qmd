@@ -13,7 +13,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 from pathlib import Path
 from plotnine import (
     ggplot, aes, geom_point, geom_histogram, geom_abline, labs, theme_minimal,
@@ -26,23 +25,14 @@ while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-qbr_path = CACHE / "qbr_week_level.parquet"
-if not qbr_path.exists():
-    qbr_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_espn_qbr/qbr_week_level.parquet",
-        timeout=300).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+qbr_path = release_asset("nfl_espn_qbr", "qbr_week_level.parquet", CACHE, timeout=300)[0]
 qbr = pl.read_parquet(qbr_path)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
+pbp_path = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0]
 pbp = pl.read_parquet(pbp_path)
-ros_path = CACHE / "roster_2025.parquet"
-if not ros_path.exists():
-    ros_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_rosters/roster_2025.parquet",
-        timeout=300).content)
+ros_path = release_asset("nfl_rosters", "roster_2025.parquet", CACHE, timeout=300)[0]
 ros = pl.read_parquet(ros_path).select("gsis_id", "headshot_url").unique(subset="gsis_id")
 
 def gt_show(g):
@@ -105,11 +95,14 @@ render-time analysis below measures the EPA-explainability ceiling directly.
 
 ```{python}
 season_col = "season" if "season" in qbr.columns else "game_year"
-q25 = qbr.filter(pl.col(season_col).cast(pl.Int64) == pl.col(season_col).cast(pl.Int64).max())
+# the pbp season, not the release max: once a new season starts the QBR release runs a season ahead of
+# model_pbp_2025, and a name + week join across two seasons pairs unrelated games
+SEASON = int(pbp["season"].max())
+q25 = qbr.filter(pl.col(season_col).cast(pl.Int64) == SEASON)
 gt_show(
     GT(pl.DataFrame({
-        "check": ["ESPN QBR quarterback-weeks (release)", "latest season rows",
-                  "mean QBR (latest season)"],
+        "check": ["ESPN QBR quarterback-weeks (release)", f"{SEASON} season rows",
+                  f"mean QBR ({SEASON})"],
         "value": [float(qbr.height), float(q25.height),
                   float(q25["qbr_total"].mean()) if "qbr_total" in q25.columns else float("nan")],
     }).to_pandas())
@@ -144,7 +137,7 @@ if joined is not None and joined.height >= 50:
         ggplot(joined.to_pandas(), aes("epa_play", "qbr_total"))
         + geom_point(alpha=0.4, color="#2a6f97")
         + labs(x="EPA per play (unweighted, published pbp)", y="ESPN Total QBR",
-               title=f"QBR vs raw EPA/play — latest season, {joined.height} QB-weeks (r = {r:.3f})")
+               title=f"QBR vs raw EPA/play — {SEASON}, {joined.height} QB-weeks (r = {r:.3f})")
         + theme_minimal()
     )
 else:
@@ -176,7 +169,7 @@ if "qbr_total" in q25.columns and name_col:
     )
     gt_show(
         GT(agg.to_pandas())
-        .tab_header(title="ESPN Total QBR leaders — latest season (min 8 games)",
+        .tab_header(title=f"ESPN Total QBR leaders — {SEASON} (min 8 games)",
                     subtitle="ESPN NFL QBR, the reference the CFB-trained reconstruction is scored against")
         .fmt_number(columns="qbr", decimals=1)
     )

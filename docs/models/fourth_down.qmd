@@ -19,7 +19,6 @@ import pyarrow.parquet as pq
 
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import (
@@ -29,49 +28,31 @@ from great_tables import GT
 from IPython.display import HTML, display
 from sportsdataverse.nfl import load_nfl_schedule, load_nfl_teams
 
-def _release_asset(tag, name, cache, timeout=600):
-    """A sportsdataverse-data release asset, cached under its upload time.
-
-    The cache key is the asset's ``updated_at``, so a republished asset is fetched again instead of
-    a stale copy being read forever (#119's parity page read one). Returns ``(path, updated_at)``.
-    """
-    import os
-
-    headers = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
-    r = requests.get(f"https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/{tag}",
-                     headers=headers, timeout=60)
-    r.raise_for_status()
-    asset = next(a for a in r.json()["assets"] if a["name"] == name)
-    stamp = asset["updated_at"]
-    path = cache / f"{Path(name).stem}_{stamp.replace(':', '')}{Path(name).suffix}"
-    if not path.exists():
-        r = requests.get(asset["browser_download_url"], timeout=timeout)
-        r.raise_for_status()
-        path.write_bytes(r.content)
-    return path, stamp
-
 ROOT = Path.cwd()
 while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
 # the booster sdv-py and the released decision columns use (nfl_model_artifacts, since sdv-py #1469 and
 # SCHEMA_REV 16); the frozen nfl_4th_down_models fit is not what the release is scored with
-fd_path, fd_stamp = _release_asset("nfl_model_artifacts", "fd_model.ubj", CACHE)
-fd_card = json.loads(_release_asset("nfl_model_artifacts", "fd_model.card.json", CACHE)[0].read_text(encoding="utf-8"))
+fd_path, fd_stamp = release_asset("nfl_model_artifacts", "fd_model.ubj", CACHE)
+fd_card = json.loads(release_asset("nfl_model_artifacts", "fd_model.card.json", CACHE)[0].read_text(encoding="utf-8"))
 fd_sha = hashlib.sha256(fd_path.read_bytes()).hexdigest()
 assert fd_sha == fd_card["booster_sha256"], (fd_sha, fd_card["booster_sha256"])
 # the prose below says SCHEMA_REV 16 files are scored with this booster (python/nfl_espn_build/config.py pins it
 # there): a republished booster has to update that paragraph, so the render stops here instead of misreporting
 assert fd_sha.startswith("a14f3e1e71fb"), f"fd booster republished ({fd_sha[:12]}): update the 'Which booster' paragraph and SCHEMA_REV"
 # the decision WP of the same pair, which the paragraph names too
-wp_card = json.loads(_release_asset("nfl_model_artifacts", "wp_model.card.json", CACHE)[0].read_text(encoding="utf-8"))
+wp_card = json.loads(release_asset("nfl_model_artifacts", "wp_model.card.json", CACHE)[0].read_text(encoding="utf-8"))
 assert str(wp_card.get("booster_sha256", "")).startswith("912dacb9d8c1"), wp_card.get("booster_sha256")
 bst = xgb.Booster()
 bst.load_model(str(fd_path))
 def _pbp_release(season):
     """A model_pbp file, checked to be SCHEMA_REV 16 or later (the pair the "Which booster" paragraph names)."""
-    path = _release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
+    path = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
     version = pq.ParquetFile(path).metadata.metadata[b"processing_version"].decode()
     assert int(version.rsplit(".", 1)[1]) >= 16, (season, version)
     return path

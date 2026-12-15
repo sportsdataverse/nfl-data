@@ -14,7 +14,6 @@ jupyter: python3
 import json
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import (
@@ -26,20 +25,23 @@ from IPython.display import HTML, display
 from sportsdataverse.nfl import ep_wp
 
 ROOT = Path.cwd()
-while not (ROOT / "models" / "wp_spread.ubj").is_file():
+while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 FIG = ROOT / "docs" / "models" / "figures"
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path, pbp_stamp = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)
 pbp = pl.read_parquet(pbp_path)
 metrics = json.loads((FIG / "metrics.json").read_text())
+# models/*.ubj is gitignored: a fresh clone (or a worktree) scores the released copy
+bst_path = ROOT / "models" / "wp_spread.ubj"
+if not bst_path.is_file():
+    bst_path = release_asset("nfl_model_artifacts", "wp_spread.ubj", CACHE)[0]
 bst = xgb.Booster()
-bst.load_model(str(ROOT / "models" / "wp_spread.ubj"))
+bst.load_model(str(bst_path))
 feats = ep_wp.WP_SPREAD_FEATURES
 
 def gt_show(g):
@@ -53,9 +55,9 @@ produces the nflfastR `vegas_wp` surface; consecutive-play differences define
 nflfastR spread WP model (nflverse `fastrmodels`, Ben Baldwin).
 
 This document is compiled: the LOSO calibration re-plots from the committed
-report artifact, and the SHAP/results sections score the committed booster
-(`models/wp_spread.ubj`) over the latest published `nfl_model_pbp` season at
-render time.
+report artifact, and the SHAP/results sections score the booster
+(`models/wp_spread.ubj`, or its `nfl_model_artifacts` copy) over the latest published `nfl_model_pbp` season at
+render time (`model_pbp_2025.parquet` as uploaded `{python} pbp_stamp`).
 
 ## Model features
 
@@ -222,7 +224,7 @@ the construction pipeline upstream, not the model head.
 | `hyperparameters` | eta=0.05, max_depth=5 |
 | `lineage` | nflfastR spread-WP model · nflverse `fastrmodels` (Ben Baldwin) |
 | `parity` | `vegas_wp` r 0.998 · `wpa` r ≈0.89 (SNR ceiling) |
-| `artifact` | `models/wp_spread.ubj` (committed; also on `nfl_model_artifacts`) |
+| `artifact` | `models/wp_spread.ubj` (local, gitignored; the card falls back to the `nfl_model_artifacts` copy) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues

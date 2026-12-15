@@ -13,7 +13,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import (
@@ -23,23 +22,22 @@ from great_tables import GT
 from IPython.display import HTML, display
 
 ROOT = Path.cwd()
-while not (ROOT / "models" / "xyac_model.ubj").is_file():
+while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0]
 pbp = pl.read_parquet(pbp_path)
+# models/*.ubj is gitignored: a fresh clone (or a worktree) scores the released copy
+bst_path = ROOT / "models" / "xyac_model.ubj"
+if not bst_path.is_file():
+    bst_path = release_asset("nfl_model_artifacts", "xyac_model.ubj", CACHE)[0]
 bst = xgb.Booster()
-bst.load_model(str(ROOT / "models" / "xyac_model.ubj"))
-ros_path = CACHE / "roster_2025.parquet"
-if not ros_path.exists():
-    ros_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_rosters/roster_2025.parquet",
-        timeout=300).content)
+bst.load_model(str(bst_path))
+ros_path = release_asset("nfl_rosters", "roster_2025.parquet", CACHE, timeout=300)[0]
 ros = pl.read_parquet(ros_path).select("gsis_id", "headshot_url").unique(subset="gsis_id")
 
 def gt_show(g):
@@ -86,7 +84,7 @@ at each resulting yard line. Trained on **222,020 completed passes (2006–2025)
 **Evaluation.** Faithful port of nflfastR `add_xyac` — the 76-class multinomial
 reproduces the nflverse YAC distribution. xYAC is a **download-on-demand** model
 in `sportsdataverse` (the ~34 MB artifact is fetched and cached rather than
-bundled); the artifact is committed here at `models/xyac_model.ubj`.
+bundled); this repo keeps a gitignored local copy at `models/xyac_model.ubj`.
 
 ## Feature importance
 
@@ -203,7 +201,7 @@ Because it depends on `air_yards`, it is a 2006+ surface.
 | `n_training_rows` | 222,020 |
 | `hyperparameters` | eta=0.025, max_depth=4 |
 | `lineage` | nflfastR `add_xyac` |
-| `artifact` | `models/xyac_model.ubj` (committed; download-on-demand in sportsdataverse) |
+| `artifact` | `models/xyac_model.ubj` (local, gitignored; the card falls back to the `nfl_model_artifacts` copy; download-on-demand in sportsdataverse) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues

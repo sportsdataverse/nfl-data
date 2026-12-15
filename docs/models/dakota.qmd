@@ -14,7 +14,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 from pathlib import Path
 from plotnine import (
     ggplot, aes, geom_point, geom_abline, labs, theme_minimal,
@@ -22,34 +21,19 @@ from plotnine import (
 from great_tables import GT
 from IPython.display import HTML, display
 
-def _fetch(url, timeout=600):
-    """Fetch bytes, refusing to return a non-200 body.
-
-    Without raise_for_status a 404/500 HTML error page is written under a
-    .parquet/.ubj filename, and every later run treats it as valid because only
-    file EXISTENCE is checked -- a poisoned cache and a silently wrong document.
-    """
-    r = requests.get(url, timeout=timeout)
-    r.raise_for_status()
-    return r.content
-
 ROOT = Path.cwd()
 while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-DL = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp"
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
 frames = {}
 for season in (2024, 2025):
-    p = CACHE / f"model_pbp_{season}.parquet"
-    if not p.exists():
-        p.write_bytes(_fetch(f"{DL}/model_pbp_{season}.parquet", timeout=600))
+    p = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
     frames[season] = pl.read_parquet(p)
-ros_path = CACHE / "roster_2025.parquet"
-if not ros_path.exists():
-    ros_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_rosters/roster_2025.parquet",
-        timeout=300))
+ros_path = release_asset("nfl_rosters", "roster_2025.parquet", CACHE, timeout=300)[0]
 ros = pl.read_parquet(ros_path).select("gsis_id", "headshot_url").unique(subset="gsis_id")
 
 def passer_season(df, season):
@@ -181,9 +165,7 @@ from model_training.play_level.validate import (  # noqa: E402
 gate_cols = ["season", "passer_player_id", "passer_player_name", "qb_epa", "cpoe"]
 gate_frames = []
 for season in range(2006, 2026):
-    p = CACHE / f"model_pbp_{season}.parquet"
-    if not p.exists():
-        p.write_bytes(_fetch(f"{DL}/model_pbp_{season}.parquet", timeout=600))
+    p = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
     gate_frames.append(pl.read_parquet(p).select(gate_cols))
 gate_pbp = pl.concat(gate_frames, how="vertical_relaxed")
 g = validate_dakota(gate_pbp)

@@ -9,7 +9,12 @@ import model_training.play_level.validate as val_mod
 import numpy as np
 import polars as pl
 import pytest
-from model_training.play_level.constants import EP_FEATURES, WP_SPREAD_FEATURES
+from model_training.play_level.constants import (
+    EP_FEATURES,
+    EP_GATE_SEASONS,
+    EP_TRAINING_SEASONS,
+    WP_SPREAD_FEATURES,
+)
 from model_training.play_level.validate import (
     brier_score,
     pearson_correlation,
@@ -220,7 +225,9 @@ class TestValidateWp:
 class TestRunParityGate:
     def _setup(self, monkeypatch, ep_corr: float = 0.99, wp_brier: float = 0.15, tmp_path=None):
         if tmp_path is not None:  # the EP booster's card, as model_training.play_level writes it
-            (tmp_path / "ep.json").write_text('{"roof_mapping": "nflfastr"}', encoding="utf-8")
+            (tmp_path / "ep.json").write_text(
+                '{"roof_mapping": "nflfastr", "training_seasons": [1999, 2019]}', encoding="utf-8"
+            )
         monkeypatch.setattr(val_mod, "_load_model", lambda path: MagicMock())
         monkeypatch.setattr(val_mod, "_load_pbp_for_validation", lambda seasons, data_dir: (_ep_frame(), _wp_frame()))
         monkeypatch.setattr(
@@ -279,6 +286,45 @@ class TestRunParityGate:
         assert result["overall_pass"] is False
         assert result["wp"]["gate_pass"] is False
 
+    def test_one_failing_season_fails_the_gate_even_when_the_pool_passes(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+
+        def ep(model, df, **kw):  # 2023 alone misses a floor; the pooled frame (both seasons) passes
+            fails = set(df["season"].unique().to_list()) == {2023}
+            return {"correlation": 0.99, "mae": 0.09, "bias": 0.05 if fails else 0.02,
+                    "gate_pass": not fails, "n_plays": df.height}
+
+        monkeypatch.setattr(val_mod, "validate_ep", ep)
+        result = run_parity_gate(
+            ep_model_path=tmp_path / "ep.ubj",
+            wp_model_path=tmp_path / "wp.ubj",
+            sample_seasons=[2022, 2023],
+        )
+        assert result["ep"]["pooled_pass"] is True
+        assert result["ep"]["by_season"][2022]["gate_pass"] is True
+        assert result["ep"]["by_season"][2023]["gate_pass"] is False
+        assert result["ep"]["gate_pass"] is False and result["overall_pass"] is False
+
+    def test_defaults_to_the_held_out_gate_seasons(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        seen = {}
+        monkeypatch.setattr(
+            val_mod, "_load_pbp_for_validation",
+            lambda seasons, data_dir: (seen.update(seasons=seasons) or _ep_frame(), _wp_frame()),
+        )
+        result = run_parity_gate(ep_model_path=tmp_path / "ep.ubj", wp_model_path=tmp_path / "wp.ubj")
+        assert seen["seasons"] == EP_GATE_SEASONS == [2022, 2023, 2024, 2025]
+        assert sorted(result["ep"]["by_season"]) == EP_GATE_SEASONS
+
+    def test_a_season_the_booster_trained_on_is_refused(self, tmp_path, monkeypatch):
+        self._setup(monkeypatch, tmp_path=tmp_path)
+        with pytest.raises(ValueError, match=r"\[2019\] are inside ep.ubj's training seasons 1999-2019"):
+            run_parity_gate(
+                ep_model_path=tmp_path / "ep.ubj",
+                wp_model_path=tmp_path / "wp.ubj",
+                sample_seasons=[2019, 2022],
+            )
+
     def test_result_has_ep_and_wp_keys(self, tmp_path, monkeypatch):
         self._setup(monkeypatch, tmp_path=tmp_path)
         result = run_parity_gate(
@@ -301,3 +347,27 @@ class TestEpRoofMapping:
             check_ep_roof_mapping(ubj)  # a card that predates the mapping
         (tmp_path / "ep_model.json").write_text('{"roof_mapping": "nflfastr"}', encoding="utf-8")
         check_ep_roof_mapping(ubj)
+
+
+class TestEpHoldout:
+    def test_gate_seasons_are_outside_the_training_window(self):
+        lo, hi = EP_TRAINING_SEASONS
+        assert (lo, hi) == (1999, 2019)  # nflfastR-data models/model_data.R cal_data window
+        assert not [s for s in EP_GATE_SEASONS if lo <= s <= hi]
+
+    def test_a_card_without_a_training_range_is_refused(self, tmp_path):
+        from model_training.play_level.validate import check_ep_holdout
+
+        ubj = tmp_path / "ep_model.ubj"
+        with pytest.raises(ValueError, match="no training_seasons range"):
+            check_ep_holdout(ubj, [2022])  # no card at all
+        (tmp_path / "ep_model.json").write_text('{"roof_mapping": "nflfastr"}', encoding="utf-8")
+        with pytest.raises(ValueError, match="no training_seasons range"):
+            check_ep_holdout(ubj, [2022])
+        (tmp_path / "ep_model.json").write_text('{"training_seasons": [1999, 2025]}', encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\[2022\] are inside"):
+            check_ep_holdout(ubj, [2022])  # the 2026-10-27 booster's window: every gate season is in-sample
+        with pytest.raises(ValueError, match="at least one season"):
+            check_ep_holdout(ubj, [])
+        (tmp_path / "ep_model.json").write_text('{"training_seasons": [1999, 2019]}', encoding="utf-8")
+        check_ep_holdout(ubj, EP_GATE_SEASONS)

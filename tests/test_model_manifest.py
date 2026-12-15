@@ -113,3 +113,14 @@ def test_data_stage_modules_import_and_expose_main():
     for p in sorted(DATA_STAGES_DIR.glob("nfl_data_[0-9][0-9]_*.py")):
         mod = import_module(p.stem)
         assert callable(getattr(mod, "main", None)), f"{p.stem} has no main()"
+
+
+def test_ep_training_and_gate_seasons_match_the_code_and_are_disjoint():
+    from model_training.play_level.constants import EP_GATE_SEASONS, EP_TRAINING_SEASONS
+
+    ep = _suites()["play_level"]["models"]["ep"]
+    assert tuple(ep["training_seasons"]) == EP_TRAINING_SEASONS
+    assert ep["gate_seasons"] == EP_GATE_SEASONS
+    lo, hi = EP_TRAINING_SEASONS
+    assert not [s for s in ep["gate_seasons"] if lo <= s <= hi], "EP gate seasons must be held out of training"
+    assert (ROOT / ep["gate_record"]).is_file(), f"missing {ep['gate_record']}"

@@ -85,6 +85,28 @@ def wp_card_extra() -> dict:
     return {"derived_feature_constants": {"spread_time_decay_exponent": SPREAD_TIME_DECAY_EXPONENT}}
 
 
+def _ep_training_seasons(seasons: List[int]) -> List[int]:
+    """The requested seasons inside :data:`constants.EP_TRAINING_SEASONS`; the rest are the EP gate's holdout.
+
+    Raises:
+        ValueError: None of ``seasons`` is in the EP training window.
+    """
+    from .constants import EP_TRAINING_SEASONS
+
+    lo, hi = EP_TRAINING_SEASONS
+    kept = sorted(s for s in seasons if lo <= s <= hi)
+    if not kept:
+        raise ValueError(f"EP trains on {lo}-{hi} (nflfastR's cal_data window); none of {sorted(seasons)} is in it")
+    return kept
+
+
+def _ep_card_extra() -> dict:
+    """Card fields the EP booster carries beyond the shared contract: its roof mapping and its gate's holdout."""
+    from .constants import EP_GATE_SEASONS, EP_ROOF_MAPPING
+
+    return {"roof_mapping": EP_ROOF_MAPPING, "gate_seasons": list(EP_GATE_SEASONS)}
+
+
 def _build_ep(df: pl.DataFrame) -> pl.DataFrame:
     from .label import build_ep_training_set
 
@@ -141,8 +163,10 @@ def run_ep_pipeline(
 ) -> Path:
     """Download PBP (optional), build EP training set, train, save model.
 
+    Only the seasons inside :data:`constants.EP_TRAINING_SEASONS` are loaded and trained on.
+
     Args:
-        seasons: NFL seasons to use for training.
+        seasons: NFL seasons to use for training; those outside the EP window are dropped.
         data_dir: Directory containing (or to receive) ``pbp_{season}.parquet`` files.
         models_dir: Directory where ``ep_model.ubj`` is written.
         download: When ``True``, download PBP from nflverse before training.
@@ -153,13 +177,14 @@ def run_ep_pipeline(
     models_dir = Path(models_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
 
+    seasons = _ep_training_seasons(seasons)
     if download:
         _download_pbp(seasons, Path(data_dir))
     df = _load_pbp(seasons, Path(data_dir))
     ep_df = _build_ep(df)
     output_path = models_dir / "ep_model.ubj"
     _train_ep(ep_df, output_path)
-    from .constants import EP_FEATURES, EP_HYPERPARAMS, EP_ROOF_MAPPING
+    from .constants import EP_FEATURES, EP_HYPERPARAMS
     from .model_card import write_model_card
 
     write_model_card(
@@ -171,7 +196,7 @@ def run_ep_pipeline(
         n_rows=ep_df.height,
         hyperparams=EP_HYPERPARAMS,
         source="nflverse",
-        extra={"roof_mapping": EP_ROOF_MAPPING},
+        extra=_ep_card_extra(),
     )
     return output_path
 
@@ -353,14 +378,13 @@ def run_full_pipeline(
                 extra=extra,
             )
 
-    print("[pipeline] building EP training set...")
-    ep_df = _build_ep(df)
+    ep_seasons = _ep_training_seasons(seasons)
+    print(f"[pipeline] building EP training set on {ep_seasons[0]}-{ep_seasons[-1]} (the EP window)...")
+    ep_df = _build_ep(df.filter(pl.col("season").is_in(ep_seasons)))
     print(f"[pipeline] EP: {ep_df.height:,} plays → training")
     ep_path = models_dir / "ep_model.ubj"
     _train_ep(ep_df, ep_path)
-    from .constants import EP_ROOF_MAPPING
-
-    _card(ep_path, "ep", EP_FEATURES, "next_score_class", EP_HYPERPARAMS, ep_df.height, {"roof_mapping": EP_ROOF_MAPPING})
+    _card(ep_path, "ep", EP_FEATURES, "next_score_class", EP_HYPERPARAMS, ep_df.height, _ep_card_extra(), ep_seasons)
     print(f"[pipeline] EP model saved → {ep_path}")
 
     print("[pipeline] building WP-spread training set...")

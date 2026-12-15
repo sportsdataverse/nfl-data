@@ -5,21 +5,22 @@ Compares EP predictions against nflfastR's pre-#618 ``ep``, pinned in
 (see :data:`EP_ORACLE_PIN`), and WP predictions against game outcomes.
 
 Gate criteria (from HANDOFF.md):
-    - EP: Pearson r ≥ 0.98, MAE ≤ 0.10 and |bias| ≤ 0.03 against the pinned ``ep``, on ≥ 50,000 plays of
-      ``--sample-seasons``. Never lower these to make a model pass; a ceiling moves only on a documented
-      re-derivation from observed values.
+    - EP: Pearson r ≥ 0.98, MAE ≤ 0.06 and |bias| ≤ 0.02 against the pinned ``ep``, in every gated season alone
+      and pooled over them, on ≥ 50,000 pooled plays. The gated seasons default to :data:`constants.EP_GATE_SEASONS`
+      (2022-2025) and must lie outside the booster's training seasons (its card). Never lower these to make a model
+      pass; a ceiling moves only on a documented re-derivation from observed values.
     - WP: Brier score ≤ 0.20 on held-out plays
     - Feature names in saved model == EP_FEATURES / WP_SPREAD_FEATURES
 
 Usage::
 
-    uv run python -m model_training.play_level.validate \\
+    uv run python -m model_training.play_level validate \\
         --ep-model models/ep_model.ubj \\
-        --wp-model models/wp_spread.ubj \\
-        --sample-seasons 2022 2023
+        --wp-model models/wp_spread.ubj
 
-The shipped EP booster fails that example's EP floors (each season from 2019 on fails alone; see the per-season
-table in ``models/oracles/README.md``): a FAIL there is the gate working, not breakage.
+The booster sdv-py bundled on 2026-10-27 trained on 1999-2025, so this gate refuses it (its card would put the
+gated seasons in-sample); scored anyway, every season from 2018 on misses the bias floor (+0.044 to +0.049; see
+``models/oracles/README.md``). The 1999-2019 refit (``models/ep/ep_refit_r1.gate.json``) passes each season.
 """
 from __future__ import annotations
 
@@ -32,18 +33,21 @@ import polars as pl
 from .constants import (
     EP_CLASS_ORDER,
     EP_FEATURES,
+    EP_GATE_SEASONS,
     EP_LABEL_TO_SCORE,
     EP_ROOF_MAPPING,
     WP_SPREAD_FEATURES,
 )
 
-#: EP level ceilings and the frame's play floor. Pearson r ignores a shift or a rescale, so the gate also bounds the
-#: error: the aligned 1999-2025 refit measured MAE 0.0904 and bias +0.0288 against nflfastR's ep on 324,927 plays of
-#: 1999/2005/2012/2019/2022-2025 (2026-10-27), rounded up to the next 0.01. Those seasons are in its training window.
-#: The pool passes, but every season from 2019 on fails alone (bias +0.048 to +0.053 against the pin; per-season table
-#: in ``models/oracles/README.md``), so the verdict depends on ``--sample-seasons``: the gate prints each season.
-EP_MAE_THRESHOLD = 0.10
-EP_BIAS_THRESHOLD = 0.03
+#: EP level ceilings and the pooled play floor. Pearson r ignores a shift or a rescale, so the gate also bounds the
+#: error. Each ceiling is the worst held-out season of the 1999-2019 refit rounded up to the next 0.01: MAE 0.0517 and
+#: bias -0.0138 (2024), against the pin on 2022-2025, 165,790 plays (2026-12-15, ``models/ep/ep_refit_r1.gate.json``).
+#: The ceilings they replace (MAE 0.10, |bias| 0.03) came the same way from the 1999-2025 refit's pooled, in-sample
+#: MAE 0.0904 and bias +0.0288 (2026-10-27); every season from 2019 on failed them alone (bias +0.048 to +0.053), so
+#: the gate holds each season to the ceilings and scores only seasons outside the training window
+#: (:data:`EP_GATE_SEASONS`).
+EP_MAE_THRESHOLD = 0.06
+EP_BIAS_THRESHOLD = 0.02
 EP_MIN_PLAYS = 50_000
 
 _ORACLE_DIR = Path(__file__).resolve().parents[3] / "models" / "oracles"
@@ -331,6 +335,31 @@ def check_ep_roof_mapping(ep_model_path: Path) -> None:
         )
 
 
+def check_ep_holdout(ep_model_path: Path, seasons: List[int]) -> None:
+    """Refuse to gate ``seasons`` that the EP booster trained on, per its card's ``training_seasons`` range.
+
+    The card records the inclusive ``[first, last]`` training season, so a season inside that range counts as
+    in-sample even if a run skipped it. A booster without the range is refused: its holdout cannot be shown.
+
+    Raises:
+        ValueError: The card has no ``training_seasons``, ``seasons`` is empty, or a season is in the range.
+    """
+    import json
+
+    if not seasons:
+        raise ValueError("the EP gate needs at least one season")
+    card = Path(ep_model_path).with_suffix(".json")
+    span = json.loads(card.read_text(encoding="utf-8")).get("training_seasons") if card.exists() else None
+    if not span or len(span) != 2:
+        raise ValueError(f"{card.name} records no training_seasons range; the EP gate's holdout cannot be checked")
+    inside = sorted(s for s in seasons if span[0] <= s <= span[1])
+    if inside:
+        raise ValueError(
+            f"EP gate seasons {inside} are inside {Path(ep_model_path).name}'s training seasons {span[0]}-{span[1]}; "
+            f"gate on held-out seasons (default {EP_GATE_SEASONS})"
+        )
+
+
 def validate_wp(
     model,
     df: pl.DataFrame,
@@ -369,7 +398,7 @@ def validate_wp(
 def run_parity_gate(
     ep_model_path: Path,
     wp_model_path: Path,
-    sample_seasons: List[int],
+    sample_seasons: List[int] | None = None,
     *,
     data_dir: Path = Path("data"),
     ep_correlation_threshold: float = 0.98,
@@ -380,14 +409,16 @@ def run_parity_gate(
     Args:
         ep_model_path: Path to ``ep_model.ubj``.
         wp_model_path: Path to ``wp_spread.ubj``.
-        sample_seasons: Seasons of nflverse PBP to compare against.
+        sample_seasons: Seasons of nflverse PBP to compare against (default :data:`EP_GATE_SEASONS`); each must be
+            outside the EP booster's training seasons.
         data_dir: Directory containing ``pbp_{season}.parquet`` files.
         ep_correlation_threshold: Gate threshold for EP Pearson r (default 0.98).
         wp_brier_threshold: Gate threshold for WP Brier score (default 0.20).
 
     Returns:
-        Dict with keys ``ep`` (EP result dict), ``wp`` (WP result dict), and
-        ``overall_pass`` (True only when both gates pass).
+        Dict with keys ``ep`` (EP result dict, whose ``gate_pass`` needs the pooled frame and every season to
+        pass, with the per-season results under ``by_season``), ``wp`` (WP result dict), and ``overall_pass``
+        (True only when both gates pass).
 
     Example:
         Run the gate after training::
@@ -398,11 +429,12 @@ def run_parity_gate(
             result = run_parity_gate(
                 ep_model_path=Path("models/ep_model.ubj"),
                 wp_model_path=Path("models/wp_spread.ubj"),
-                sample_seasons=[2022, 2023],
             )
             print("PASS" if result["overall_pass"] else "FAIL", result)
     """
+    sample_seasons = list(EP_GATE_SEASONS if sample_seasons is None else sample_seasons)
     check_ep_roof_mapping(Path(ep_model_path))
+    check_ep_holdout(Path(ep_model_path), sample_seasons)
     ep_model = _load_model(Path(ep_model_path))
     wp_model = _load_model(Path(wp_model_path))
 
@@ -412,17 +444,23 @@ def run_parity_gate(
     ep_result = validate_ep(
         ep_model, ep_df, correlation_threshold=ep_correlation_threshold
     )
-    print(f"[validate] EP correlation = {ep_result['correlation']:.4f} (≥ {ep_correlation_threshold}), "
+    print(f"[validate] EP pooled: correlation = {ep_result['correlation']:.4f} (≥ {ep_correlation_threshold}), "
           f"MAE = {ep_result['mae']:.4f} (≤ {EP_MAE_THRESHOLD}), bias = {ep_result['bias']:+.4f} "
-          f"(|·| ≤ {EP_BIAS_THRESHOLD}) → {'PASS' if ep_result['gate_pass'] else 'FAIL'}")
-    # Reported, not gated: the pooled verdict above can hide a season that fails alone (see EP_MAE_THRESHOLD).
-    for season in sorted(ep_df["season"].unique().to_list()):
+          f"(|·| ≤ {EP_BIAS_THRESHOLD}) → {'pass' if ep_result['gate_pass'] else 'fail'}")
+    # Gated: a pooled pass can hide a season that fails alone (see EP_MAE_THRESHOLD). The play floor is the pool's.
+    by_season: Dict[int, Dict[str, Any]] = {}
+    for season in sample_seasons:
         s_res = validate_ep(
             ep_model, ep_df.filter(pl.col("season") == season),
             correlation_threshold=ep_correlation_threshold, min_plays=1,
         )
+        by_season[season] = s_res
         print(f"[validate]   EP {season}: {s_res['n_plays']:,} plays, r {s_res['correlation']:.4f}, "
-              f"MAE {s_res['mae']:.4f}, bias {s_res['bias']:+.4f} → {'pass' if s_res['gate_pass'] else 'fail'} alone")
+              f"MAE {s_res['mae']:.4f}, bias {s_res['bias']:+.4f} → {'pass' if s_res['gate_pass'] else 'fail'}")
+    ep_result["pooled_pass"] = ep_result["gate_pass"]
+    ep_result["by_season"] = by_season
+    ep_result["gate_pass"] = ep_result["pooled_pass"] and all(r["gate_pass"] for r in by_season.values())
+    print(f"[validate] EP (pooled and every season) → {'PASS' if ep_result['gate_pass'] else 'FAIL'}")
     if "live_ep" in ep_result:
         live = ep_result["live_ep"]
         print(f"[validate] EP oracle: pinned pre-#618 ep; the live nflverse ep differs on {live['n_moved']:,} of "

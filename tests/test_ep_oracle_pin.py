@@ -75,12 +75,14 @@ def test_gate_frame_carries_the_pinned_ep_not_the_live_one():
 def test_shipped_booster_passes_on_the_pin_and_fails_on_the_live_column():
     booster = _shipped_ep_booster()
     frame = _frame()
-    pinned = val.validate_ep(booster, frame, min_plays=frame.height)
-    live = val.validate_ep(
-        booster, frame.with_columns(ep=pl.col("ep_live")).drop("ep_live"), min_plays=frame.height
-    )
+    # The ceilings the shipped booster was gated under (2026-10-27): it passes the pin and fails the live column.
+    old = {"mae_threshold": 0.10, "bias_threshold": 0.03, "min_plays": frame.height}
+    pinned = val.validate_ep(booster, frame, **old)
+    live = val.validate_ep(booster, frame.with_columns(ep=pl.col("ep_live")).drop("ep_live"), **old)
     assert pinned["gate_pass"], pinned
     assert not live["gate_pass"]
+    # The ceilings re-derived from the 1999-2019 refit (MAE 0.06): the shipped booster's MAE here is 0.063.
+    assert not val.validate_ep(booster, frame, min_plays=frame.height)["gate_pass"]
     # The #618 shift itself, independent of any booster: the live column sits ~0.33 points below the pin.
     assert pinned["live_ep"]["live_minus_pin_mean"] < -0.3
     assert pinned["live_ep"]["n_moved"] > 0.99 * frame.height

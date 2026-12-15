@@ -115,11 +115,33 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   must match; 100.00% on 2016/2024/2025). A season outside the pin fails the gate
   instead of falling back to the live column. The live `ep` is kept and reported (rows
   moved, MAE and bias against it), never gated.
-- **Which seasons**: the gate scores `--sample-seasons` and prints each season beside the
-  pooled verdict. The floors were measured on the eight-season pool below; the shipped
-  booster passes that pool and fails every season from 2019 on alone, so the verdict
-  depends on the seasons passed (shipped sdv-py `ep_model.ubj`, sha256 `5fa5abcb…`, the
-  one `tests/test_ep_oracle_pin.py` pins, against this pin, 2026-12-14):
+- **Which seasons**: the gate scores `constants.EP_GATE_SEASONS` (2022-2025, also in
+  `models/manifest.yaml`) unless `--sample-seasons` says otherwise. Each season must pass
+  alone and the pool must pass; a season inside the booster's card `training_seasons` is
+  refused, so the gated seasons are always held out. The EP booster trains on 1999-2019
+  (`constants.EP_TRAINING_SEASONS`), nflfastR's own `cal_data` window.
+- **Why 1999-2019** (2026-12-15, `models/ep/ep_refit_r1.gate.json`): the booster sdv-py
+  bundled on 2026-10-27 (`ep_model.ubj`, sha256 `5fa5abcb…`, the one
+  `tests/test_ep_oracle_pin.py` pins) trained on 1999-2025. nflfastR's pre-#618 EP trained
+  on 1999-2019, so its `era4` (2018+) bucket saw 2018-2019 only. Against this pin the
+  1999-2025 booster sat -0.005 to -0.015 in every season before 2018 and a flat +0.044 to
+  +0.049 in every season 2018-2025: one shift for the whole bucket, not per-season drift.
+  Adding 2020-2021 (mean next-score points per play 2.17 and 2.04, against 1.92 and 1.87
+  in 2018-2019) is enough to produce it: refit on 1999-2021 and scored on held-out
+  2022-2025, it sat +0.048 above the pin, with holdout log loss 1.2917 against 1.2909 for
+  a 1999-2019 refit (not significance-tested). The 1999-2019 refit, held out on 2022-2025:
+
+  | season | plays | r | MAE | bias | gate |
+  |---|---:|---:|---:|---:|---|
+  | 2022 | 41,604 | 0.9987 | 0.0499 | -0.0129 | pass |
+  | 2023 | 41,925 | 0.9987 | 0.0494 | -0.0132 | pass |
+  | 2024 | 41,483 | 0.9986 | 0.0517 | -0.0138 | pass |
+  | 2025 | 40,778 | 0.9986 | 0.0513 | -0.0137 | pass |
+  | pool | 165,790 | 0.9987 | 0.0506 | -0.0134 | pass |
+
+  The ceilings are now MAE 0.06 and |bias| 0.02: the worst season above, rounded up to
+  the next 0.01. The table below is the 1999-2025 booster under the old ceilings (MAE
+  0.10, |bias| 0.03), in-sample on every season, against this pin (2026-12-14):
 
   | season | plays | r | MAE | bias | alone |
   |---|---:|---:|---:|---:|---|
@@ -133,8 +155,8 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   | 2025 | 40,778 | 0.9967 | 0.1046 | +0.0512 | fail |
   | pool | 324,927 | 0.9967 | 0.0904 | +0.0288 | pass |
 
-  The +0.05 bias from 2019 on is a disagreement with nflfastR's pre-#618 EP that exists
-  independently of #618; which side is off would take a check against outcomes.
+  The +0.05 bias from 2019 on exists independently of #618; its cause is the training
+  window above.
 - **Check**: on the threshold seasons the pinned gate reproduces the 2026-10-27 numbers
   exactly (r 0.9967, MAE 0.0904, bias +0.0288, 324,927 plays), and on the post-#618
   2016/2024/2025 downloads it gives the same per-season numbers as the June cache.

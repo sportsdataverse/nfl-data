@@ -39,6 +39,7 @@ GH_RATE_PAUSES = 2
 #: its timestamp re-stamped; it just ships no package_function.
 PKG_FUNCTION: dict[str, str] = {
     "nfl_4th_down_models": "python/nfl_model_publish/decision_models_artifacts.py",
+    "nfl_adjusted_breakdowns": "python/nfl_data_12_adjusted_breakdowns.py",
     "nfl_defense_vs_position": "python/nfl_data_08_defense_vs_position.py",
     "nfl_espn_qbr": "sportsdataverse.nfl.load_nfl_espn_qbr()",
     "nfl_metric_curves": "python/nfl_data_07_metric_curves.py",
@@ -50,12 +51,34 @@ PKG_FUNCTION: dict[str, str] = {
     "nfl_players": 'sportsdataverse.nfl.load_nfl_players(source="sdv")',
     "nfl_ratings_weekly": "sportsdataverse.nfl.load_nfl_ratings_weekly()",
     "nfl_rosters": 'sportsdataverse.nfl.load_nfl_rosters(source="sdv")',
+    "nfl_special_teams_phase": "python/nfl_data_13_special_teams_phase.py",
     "nfl_team_adjustment_ledger": "python/nfl_data_10_team_adjustment_ledger.py",
     "nfl_team_stats": 'sportsdataverse.nfl.load_nfl_team_stats(source="sdv")',
+    "nfl_team_week_profile": "python/nfl_data_14_team_week_profile.py",
 }
 
 
 _RELEASE_BODY = {
+    "nfl_adjusted_breakdowns": (
+        "NFL team breakdowns (EPA and success by down, play type, half and quarter, offense and "
+        "defense): sdv-py nfl_adjusted_breakdowns over the season's nfl_model_pbp, one file per "
+        "season from 1999, regular season only, as parquet + rds + csv.gz. One row per team "
+        "(ESPN team_id); each breakdown's raw value, display-shrunk value, plays and rank. No NFL "
+        "breakdown passes the opponent-adjustment rule, so the _adj columns are null."
+    ),
+    "nfl_special_teams_phase": (
+        "NFL special teams by phase: sdv-py nfl_special_teams_phase over the season's "
+        "nfl_model_pbp, one file per season from 1999, regular season only, as parquet + rds + "
+        "csv.gz. One row per team (ESPN team_id): punt, kickoff, punt-return and kick-return EPA "
+        "per opportunity (raw and shrunk), field goals made over expected, and the per-game total."
+    ),
+    "nfl_team_week_profile": (
+        "NFL team-week matchup profile: sdv-py nfl_team_week_profile over the season's "
+        "nfl_model_pbp, one file per season from 1999, regular season + postseason, as parquet + "
+        "rds + csv.gz. One row per (game, team, side): efficiency and neutral-script tendencies "
+        "for the game, each one's season to date from strictly earlier weeks, and that week's "
+        "rank. game_id is the ESPN event id beside nflverse_game_id."
+    ),
     "nfl_model_artifacts": (
         "NFL model bundle read by sportsdataverse-py: every NFL model as <model>.ubj + "
         "<model>.card.json (punt: punt_data.parquet, no card), and MANIFEST.json (the "

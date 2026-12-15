@@ -1,12 +1,19 @@
-"""The EP gate scores against the pinned pre-#618 nflverse ``ep``, not the live column (ACC-2026-0302).
+"""The EP gate's oracle is the published pre-#618 nflfastR EP model; the pinned ep checks it (ACC-2026-0302).
 
-Fixture ``nflverse_pbp_2016_wk1_post618.parquet``: every 2016 week-1 play (2,831 rows, 16 games) from the nflverse
-``play_by_play_2016.parquet`` release asset as downloaded 2026-12-01 (sha256
-38d95978904775106a5687e35595049da688df73b820c7f654631aacc28edf2a), after nflfastR #618 (2026-11-16) re-defined
-``ep`` as points net of the next possession. It keeps the 13 columns the EP frame needs: season, game_id, play_id
-(Float64, as nflverse ships it), ep, home_team, posteam, yardline_100,
-half_seconds_remaining, down, ydstogo, posteam_timeouts_remaining, defteam_timeouts_remaining, roof. The shipped
-sdv-py EP booster passes the gate against the pin and fails it against the live column.
+Fixtures, cut from the nflverse ``play_by_play_2016.parquet`` release asset (sha256
+38d95978904775106a5687e35595049da688df73b820c7f654631aacc28edf2a, uploaded 2026-11-28T19:09:44Z, the same bytes on
+2026-12-01 and 2026-12-15), after nflfastR #618 (2026-11-16) re-defined ``ep`` as points net of the next possession:
+
+- ``nflverse_pbp_2016_wk1_post618.parquet``: every week-1 play (2,831 rows, 16 games);
+- ``nflverse_pbp_2016_nyg_la_post618.parquet``: 2016_07_NYG_LA (London, ``location`` "Neutral"; 181 rows).
+
+Both keep the 15 columns the EP frame needs: season, game_id, play_id (Float64, as nflverse ships it), ep,
+home_team, posteam, yardline_100, half_seconds_remaining, down, ydstogo, posteam_timeouts_remaining,
+defteam_timeouts_remaining, roof, play_type, location. The oracle (``validate.EP_ORACLE_URL``) is fetched once into
+``python/.cache/fastrmodels`` and refused unless its sha256 is the pinned one.
+
+The mutation tests below each break one piece of the oracle or its partition and show the frame is refused: the
+neutral-site rule, the field-goal and kneel partitions, the booster's class order.
 """
 
 from __future__ import annotations
@@ -23,13 +30,19 @@ from model_training.play_level.features import make_model_mutations
 
 #: sha256 of the EP booster sdv-py ships (locked sdv-py 37cdc64); a lock bump that changes it must update this on purpose.
 SHIPPED_EP_SHA256 = "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521"
-FIXTURE = Path(__file__).parent / "fixtures" / "nflverse_pbp_2016_wk1_post618.parquet"
+FIXTURES = Path(__file__).parent / "fixtures"
+WK1 = FIXTURES / "nflverse_pbp_2016_wk1_post618.parquet"
+NEUTRAL = FIXTURES / "nflverse_pbp_2016_nyg_la_post618.parquet"
 #: The seasons the EP floors were measured on (validate.py, 2026-10-27), plus 2016.
 THRESHOLD_SEASONS = {1999, 2005, 2012, 2016, 2019, 2022, 2023, 2024, 2025}
 
 
+def _raw() -> pl.DataFrame:
+    return pl.concat([pl.read_parquet(WK1), pl.read_parquet(NEUTRAL)])
+
+
 def _frame(df: pl.DataFrame | None = None) -> pl.DataFrame:
-    df = pl.read_parquet(FIXTURE) if df is None else df
+    df = _raw() if df is None else df
     return val._ep_oracle_frame(make_model_mutations(df, nflfastr_roof=True), [2016])
 
 
@@ -37,9 +50,13 @@ def _shipped_ep_booster():
     from xgboost import Booster
 
     spec = importlib.util.find_spec("sportsdataverse.nfl")
-    assert spec is not None, "sportsdataverse (a project dependency) ships the EP booster under test; install it"
+    assert spec is not None, (
+        "sportsdataverse (a project dependency) ships the EP booster under test; install it"
+    )
     path = Path(spec.origin).parent / "models" / "ep_model.ubj"
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == SHIPPED_EP_SHA256, "the shipped EP booster changed"
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == SHIPPED_EP_SHA256, (
+        "the shipped EP booster changed"
+    )
     booster = Booster()
     booster.load_model(str(path))
     return booster
@@ -54,57 +71,119 @@ def test_pin_is_intact_unique_and_covers_the_threshold_seasons():
     assert pin["ep"].null_count() == 0
 
 
-def test_gate_frame_carries_the_pinned_ep_not_the_live_one():
-    fx = pl.read_parquet(FIXTURE)
-    frame = _frame(fx)
+def test_the_oracle_is_the_published_booster():
+    oracle = val.load_ep_oracle()
+    assert hashlib.sha256(val.EP_ORACLE_CACHE.read_bytes()).hexdigest() == val.EP_ORACLE_SHA256
+    assert oracle.num_features() == len(val.EP_FEATURES)
+    assert val.EP_ORACLE_PUBLISHED < "2026-11-16"  # uploaded before nflfastR #618 merged
+
+
+def test_gate_frame_carries_the_oracle_ep_and_the_pin():
+    raw = _raw()
+    frame = _frame(raw)
     pin = val._read_ep_oracle_pin().filter(pl.col("season") == 2016)
-    expected = make_model_mutations(fx, nflfastr_roof=True).join(
-        pin.select(*val._EP_ORACLE_KEYS, pl.col("ep").alias("ep_pin")), on=val._EP_ORACLE_KEYS
+    expected = (
+        make_model_mutations(raw, nflfastr_roof=True)
+        .join(
+            pin.select(*val._EP_ORACLE_KEYS, pl.col("ep").alias("ep_pin")), on=val._EP_ORACLE_KEYS
+        )
+        .filter(pl.col("down").is_not_null())
     )
-    assert frame.height == 2380  # all 16 week-1 games, the EP model's domain
-    assert sorted(frame["ep"].to_list()) == sorted(
-        expected.filter(pl.col("ep_pin").is_not_null() & pl.col("down").is_not_null())[
-            "ep_pin"
-        ].to_list()
+    assert frame.height == expected.height == 2380 + 159  # 16 week-1 games and the London game
+    assert sorted(frame["ep_pin"].to_list()) == sorted(expected["ep_pin"].to_list())
+    # ep is the published booster on nflfastR's features, scored independently of the frame here
+    np.testing.assert_allclose(
+        np.sort(frame["ep"].to_numpy()), np.sort(val.ep_oracle_values(expected)), atol=1e-6
     )
-    # The fixture is post-#618: the live column moved on nearly every row, which is why the gate pins.
-    moved = (frame["ep"] - frame["ep_live"]).abs() > 1e-6
+    # The fixture is post-#618: the live column moved on nearly every row, which is why it cannot gate.
+    moved = (frame["ep_pin"] - frame["ep_live"]).abs() > 1e-6
     assert moved.mean() > 0.99
 
 
-def test_shipped_booster_passes_on_the_pin_and_fails_on_the_live_column():
+def test_the_oracle_reproduces_the_pin_on_model_plays_and_not_on_rule_plays():
+    frame = _frame()
+    stats = val._check_oracle_against_pin(frame)[2016]
+    assert set(stats) == {"model", "fg_attempt", "own_side_kneel"}
+    assert stats["model"]["pin_agreement"] == 1.0
+    assert stats["fg_attempt"]["plays"] == 69 and stats["fg_attempt"]["pin_agreement"] < 0.02  # 1 of 69
+    assert stats["own_side_kneel"]["plays"] > 10 and stats["own_side_kneel"]["pin_agreement"] == 0.0
+
+
+def test_mutation_no_neutral_site_rule_is_refused(monkeypatch):
+    monkeypatch.setattr(val, "nflfastr_ep_features", lambda df: df)
+    with pytest.raises(ValueError, match=r"2016's \d[\d,]* model plays"):
+        _frame()
+
+
+def test_mutation_field_goals_left_in_the_model_part_is_refused(monkeypatch):
+    real = val.ep_part
+
+    def no_fg():
+        return pl.when(pl.col("play_type") == "field_goal").then(pl.lit("model")).otherwise(real())
+
+    monkeypatch.setattr(val, "ep_part", no_fg)
+    with pytest.raises(ValueError, match="model plays"):
+        _frame()
+
+
+def test_mutation_every_play_a_rule_play_is_refused(monkeypatch):
+    monkeypatch.setattr(val, "ep_part", lambda: pl.lit("fg_attempt"))
+    with pytest.raises(ValueError, match="fg_attempt plays .* the partition is wrong"):
+        _frame()
+
+
+def test_mutation_kneels_on_the_wrong_side_of_midfield_is_refused(monkeypatch):
+    pt = pl.col("play_type")
+
+    def flipped():
+        return (
+            pl.when(pt == "field_goal")
+            .then(pl.lit("fg_attempt"))
+            .when((pt == "qb_kneel") & (pl.col("yardline_100") <= 50))
+            .then(pl.lit("own_side_kneel"))
+            .when(pt == "qb_kneel")
+            .then(pl.lit("model"))
+            .otherwise(pl.lit("model"))
+        )
+
+    monkeypatch.setattr(val, "ep_part", flipped)
+    with pytest.raises(ValueError, match="model plays"):
+        _frame()
+
+
+def test_mutation_a_class_order_slip_is_refused(monkeypatch):
+    monkeypatch.setattr(val, "_EP_POINT_VALUES", val._EP_POINT_VALUES[[1, 0, 2, 3, 4, 5, 6]])
+    with pytest.raises(ValueError, match="model plays"):
+        _frame()
+
+
+def test_shipped_booster_scored_against_the_oracle_and_the_live_column():
     booster = _shipped_ep_booster()
     frame = _frame()
-    # The ceilings the shipped booster was gated under (2026-10-27): it passes the pin and fails the live column.
     old = {"mae_threshold": 0.10, "bias_threshold": 0.03, "min_plays": frame.height}
-    pinned = val.validate_ep(booster, frame, **old)
+    oracle = val.validate_ep(booster, frame, **old)
     live = val.validate_ep(booster, frame.with_columns(ep=pl.col("ep_live")).drop("ep_live"), **old)
-    assert pinned["gate_pass"], pinned
+    assert oracle["gate_pass"], oracle
     assert not live["gate_pass"]
-    # The ceilings re-derived from the 1999-2019 refit (MAE 0.06): the shipped booster's MAE here is 0.063.
-    assert not val.validate_ep(booster, frame, min_plays=frame.height)["gate_pass"]
+    assert set(oracle["parts"]) == {"model", "fg_attempt", "own_side_kneel"}
     # The #618 shift itself, independent of any booster: the live column sits ~0.33 points below the pin.
-    assert pinned["live_ep"]["live_minus_pin_mean"] < -0.3
-    assert pinned["live_ep"]["n_moved"] > 0.99 * frame.height
-    assert pinned["live_ep"]["mae"] == pytest.approx(live["mae"])
+    assert oracle["live_ep"]["live_minus_pin_mean"] < -0.3
+    assert oracle["live_ep"]["n_moved"] > 0.99 * frame.height
+    assert oracle["live_ep"]["mae"] == pytest.approx(live["mae"])
 
 
 def test_unpinned_season_fails_closed():
     with pytest.raises(ValueError, match="no pre-#618 EP oracle pinned for \\[2026\\]"):
-        val._ep_oracle_frame(
-            make_model_mutations(pl.read_parquet(FIXTURE), nflfastr_roof=True), [2026]
-        )
+        val._ep_oracle_frame(make_model_mutations(_raw(), nflfastr_roof=True), [2026])
 
 
 def test_key_dtype_mismatch_is_refused():
-    fx = pl.read_parquet(FIXTURE).with_columns(pl.col("play_id").cast(pl.Int64))
     with pytest.raises(ValueError, match="'play_id'"):
-        _frame(fx)
+        _frame(_raw().with_columns(pl.col("play_id").cast(pl.Int64)))
 
 
 def test_low_match_rate_is_refused():
-    fx = pl.read_parquet(FIXTURE)
-    fx = fx.with_columns(
+    fx = _raw().with_columns(
         pl.when(pl.int_range(pl.len()) % 2 == 0)
         .then(pl.lit("2016_99_XXX_YYY"))
         .otherwise(pl.col("game_id"))
@@ -120,15 +199,39 @@ def test_a_changed_pin_is_refused(monkeypatch):
         _frame()
 
 
-def test_the_loader_builds_the_ep_frame_through_the_pin(monkeypatch):
-    """``run_parity_gate``'s loader routes the EP frame through the pin, on the requested seasons."""
+def test_a_changed_oracle_is_refused(monkeypatch, tmp_path):
+    fake = tmp_path / "ep_model.ubj"
+    fake.write_bytes(b"not the booster")
+    monkeypatch.setattr(val, "EP_ORACLE_CACHE", fake)
+    with pytest.raises(ValueError, match="not the pinned EP oracle"):
+        val.load_ep_oracle()
+
+
+def test_a_fetched_oracle_with_another_sha_is_not_written(monkeypatch, tmp_path):
+    import requests
+
+    class Resp:
+        content = b"a re-uploaded asset"
+
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(requests, "get", lambda url, timeout: Resp())
+    dest = tmp_path / "cache" / "ep_model.ubj"
+    with pytest.raises(ValueError, match="not the pinned EP oracle"):
+        val.fetch_ep_oracle(dest)
+    assert not dest.exists()
+
+
+def test_the_loader_builds_the_ep_frame_through_the_oracle(monkeypatch):
+    """``run_parity_gate``'s loader routes the EP frame through the oracle and the pin, on the requested seasons."""
     from model_training.play_level import ingest
 
     loaded, seen = [], {}
 
     def fake_load(seasons, data_dir):
         loaded.append(list(seasons))
-        return pl.read_parquet(FIXTURE)
+        return _raw()
 
     real = val._ep_oracle_frame
 
@@ -144,15 +247,30 @@ def test_the_loader_builds_the_ep_frame_through_the_pin(monkeypatch):
     with pytest.raises(Stop):
         val._load_pbp_for_validation([2016], Path("unused"))
     assert loaded == [[2016]] and seen["seasons"] == [2016]
-    assert seen["frame"].height == 2380 and {"ep_live", "season"} <= set(seen["frame"].columns)
+    assert seen["frame"].height == 2380 + 159
+    assert {"ep_pin", "ep_live", "ep_part", "season"} <= set(seen["frame"].columns)
 
 
 def test_a_null_live_ep_keeps_the_row_and_the_diagnostics_finite():
-    # The pinned ep is the reference; a null in the live column must not shrink the gate frame.
-    fx = pl.read_parquet(FIXTURE)
-    fx = fx.with_columns(pl.when(pl.int_range(pl.len()) % 10 == 0).then(None).otherwise(pl.col("ep")).alias("ep"))
+    # The oracle ep is the reference; a null in the live column must not shrink the gate frame.
+    fx = _raw()
+    fx = fx.with_columns(
+        pl.when(pl.int_range(pl.len()) % 10 == 0).then(None).otherwise(pl.col("ep")).alias("ep")
+    )
     frame = _frame(fx)
-    assert frame.height == 2380
+    assert frame.height == 2380 + 159
     live = val.validate_ep(_shipped_ep_booster(), frame, min_plays=frame.height)["live_ep"]
     assert live["n_null"] == frame["ep_live"].null_count() > 0
     assert np.isfinite([live["mae"], live["bias"], live["live_minus_pin_mean"]]).all()
+
+
+def test_the_gate_goes_red_on_a_shifted_model(monkeypatch):
+    """The model-vs-oracle assertion can fail: the same booster, shifted +0.04 points after scoring, misses |bias|."""
+    booster = _shipped_ep_booster()
+    frame = _frame()  # built before the patch, so the oracle's ep is untouched
+    old = {"mae_threshold": 0.10, "bias_threshold": 0.03, "min_plays": frame.height}
+    assert val.validate_ep(booster, frame, **old)["gate_pass"]
+    real = val._ep_expected_points
+    monkeypatch.setattr(val, "_ep_expected_points", lambda probs: real(probs) + 0.04)
+    shifted = val.validate_ep(booster, frame, **old)
+    assert not shifted["gate_pass"] and shifted["bias"] > 0.03

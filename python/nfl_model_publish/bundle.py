@@ -108,13 +108,17 @@ def check_gated(name: str, card: dict | None, spec: dict) -> None:
 
     ``spec`` is the model's ``models/manifest.yaml`` entry. :func:`stage_bundle` checks the card's ``booster_sha256``
     against the booster first, so the stamp is its own. It must PASS, on the card's ``training_seasons`` equal to
-    the manifest's, scoring every ``gate_seasons`` season, against today's oracle pin and ceilings. EP is the only
-    gated model, so the pin and ceilings are the EP gate's.
+    the manifest's, scoring every ``gate_seasons`` season, against today's oracle, oracle pin and ceilings. EP is the
+    only gated model, so the oracle, pin and ceilings are the EP gate's.
 
     Raises:
         ValueError: no trainer card, no stamp, or a stamp that did not pass or is not today's gate.
     """
-    from model_training.play_level.validate import EP_ORACLE_PIN_SHA256, ep_gate_ceilings
+    from model_training.play_level.validate import (
+        EP_ORACLE_PIN_SHA256,
+        EP_ORACLE_SHA256,
+        ep_gate_ceilings,
+    )
 
     card = card or {}
     gate = card.get("gate") or {}
@@ -122,6 +126,7 @@ def check_gated(name: str, card: dict | None, spec: dict) -> None:
         gate.get("verdict") != "PASS" and f"verdict {gate.get('verdict') or 'none'}",
         card.get("training_seasons") != spec["training_seasons"] and f"trained on {card.get('training_seasons')}",
         not {str(s) for s in spec["gate_seasons"]} <= set(gate.get("seasons") or {}) and "a gate season not scored",
+        gate.get("oracle_sha256") != EP_ORACLE_SHA256 and "another oracle",
         gate.get("oracle_pin_sha256") != EP_ORACLE_PIN_SHA256 and "another oracle pin",
         gate.get("ceilings") != ep_gate_ceilings() and "other ceilings",
     ]

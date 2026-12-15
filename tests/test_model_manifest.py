@@ -131,7 +131,7 @@ def test_ep_training_and_gate_seasons_match_the_code_and_are_disjoint():
 
 
 def test_ep_gate_record_matches_the_code_and_passes_its_ceilings():
-    """The committed record is ep_refit's output for today's seasons and ceilings; rerun it when either moves."""
+    """The committed record is ep_oracle_record's output for today's seasons, oracle and ceilings; rerun it when any moves."""
     import json
 
     from model_training.play_level.constants import (
@@ -146,10 +146,17 @@ def test_ep_gate_record_matches_the_code_and_passes_its_ceilings():
         EP_MAE_THRESHOLD,
         EP_MIN_PLAYS,
         EP_MIN_SEASON_PLAYS,
+        EP_ORACLE_PIN_SHA256,
+        EP_ORACLE_SHA256,
+        ep_gate_ceilings,
     )
 
     rec = json.loads((ROOT / _suites()["play_level"]["models"]["ep"]["gate_record"]).read_text(encoding="utf-8"))
     assert rec["candidate"]["card"]["training_seasons"] == list(EP_TRAINING_SEASONS)
+    assert rec["oracle"]["sha256"] == EP_ORACLE_SHA256 and rec["oracle"]["pin_sha256"] == EP_ORACLE_PIN_SHA256
+    assert rec["gate"]["ceilings"] == ep_gate_ceilings()
+    assert rec["candidate"]["card"]["gate"]["oracle_sha256"] == EP_ORACLE_SHA256
+    assert rec["candidate"]["card"]["gate"]["ceilings"] == ep_gate_ceilings()
     assert [int(s) for s in rec["gate"]["seasons"]] == EP_GATE_SEASONS
     assert [int(s) for s in rec["gate"]["era_seasons"]] == EP_ERA_SEASONS
     assert rec["gate"]["pooled"]["plays"] >= EP_MIN_PLAYS

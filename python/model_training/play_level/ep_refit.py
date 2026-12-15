@@ -166,10 +166,11 @@ def run(data_dir: Path, wp_model: Path, reference_ep: Path, out_dir: Path) -> Di
         "decision": "owner 2026-12-15 01:50 ET: 'Refit EP' (instead of pinning the gate to pooled seasons)",
         "code_commit": _commit(),
         "rule": (
-            f"EP vs the pinned pre-#618 nflfastR ep on held-out seasons {EP_GATE_SEASONS}, each season alone "
+            f"EP vs the published pre-#618 nflfastR EP model (checked against the pinned ep) on held-out seasons "
+            f"{EP_GATE_SEASONS}, each season alone "
             f"(>= {v.EP_MIN_SEASON_PLAYS:,} plays) and pooled (>= {v.EP_MIN_PLAYS:,}): r >= 0.98, MAE <= "
             f"{v.EP_MAE_THRESHOLD}, |bias| <= {v.EP_BIAS_THRESHOLD} (the worst held-out season rounded up to the "
-            f"next 0.01; they were 0.10 / 0.03); the era seasons {EP_ERA_SEASONS} inside the training window, each "
+            f"next 0.01; models/ep/ep_oracle_r2.gate.json); the era seasons {EP_ERA_SEASONS} inside the training window, each "
             f"alone: r >= 0.98, MAE <= {v.EP_ERA_MAE_THRESHOLD}, |bias| <= {v.EP_ERA_BIAS_THRESHOLD} (the worst era "
             "season rounded up the same way); gate seasons disjoint from the training_seasons of a card whose "
             "booster_sha256 is the booster's (validate.run_ep_gate); the verdict is stamped into the card, which the "
@@ -181,6 +182,7 @@ def run(data_dir: Path, wp_model: Path, reference_ep: Path, out_dir: Path) -> Di
             "trained_by": f"model_training.play_level.ep_refit: run_ep_pipeline(range(1999, 2026)) keeps {lo}-{hi}",
         },
         "inputs_sha256": {
+            "ep_oracle": v.EP_ORACLE_SHA256,
             "ep_oracle_pin": _sha(v.EP_ORACLE_PIN),
             "wp_spread": _sha(wp_model),
             **{f"pbp_{s}": _sha(Path(data_dir) / f"pbp_{s}.parquet") for s in range(1999, 2026)},

@@ -117,16 +117,21 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   moved, MAE and bias against it), never gated.
 - **Which seasons**: the gate scores `constants.EP_GATE_SEASONS` (2022-2025, also in
   `models/manifest.yaml`) unless `--sample-seasons` says otherwise. Each season must pass
-  alone and the pool must pass; a season inside the booster's card `training_seasons` is
-  refused, so the gated seasons are always held out. The EP booster trains on 1999-2019
-  (`constants.EP_TRAINING_SEASONS`), nflfastR's own `cal_data` window.
+  alone (at least 35,000 plays) and the pool must pass; a season inside the `training_seasons`
+  of the booster's card is refused, and the card must record the booster's own sha256, so the
+  gated seasons are always held out. The EP booster trains on 1999-2019
+  (`constants.EP_TRAINING_SEASONS`), nflfastR's own `cal_data` window. Every held-out season
+  is `era4`, so the gate also scores `constants.EP_ERA_SEASONS` (1999, 2005, 2012, 2016,
+  2019: one per era, inside the training window) each alone, at MAE 0.08 and |bias| 0.03.
+  2020-2021 are neither trained on nor gated: the pin has no rows for them.
 - **Why 1999-2019** (2026-12-15, `models/ep/ep_refit_r1.gate.json`, written by
   `python -m model_training.play_level.ep_refit`): the booster sdv-py
   bundled on 2026-10-27 (`ep_model.ubj`, sha256 `5fa5abcb…`, the one
   `tests/test_ep_oracle_pin.py` pins) trained on 1999-2025. nflfastR's pre-#618 EP trained
   on 1999-2019, so its `era4` (2018+) bucket saw 2018-2019 only. Against this pin the
   1999-2025 booster sat -0.005 to -0.015 in every season before 2018 and a flat +0.044 to
-  +0.049 in every season 2018-2025: one shift for the whole bucket, not per-season drift.
+  +0.049 in every season 2018-2025 (on the EP training domain; +0.048 to +0.051 on the
+  gate's frame): one shift for the whole bucket, not per-season drift.
   Adding 2020-2021 (mean next-score points per play 2.17 and 2.04, against 1.92 and 1.87
   in 2018-2019) is enough to produce it: refit on 1999-2021 and scored on held-out
   2022-2025, it sat +0.048 above the pin, with holdout log loss 1.2917 against 1.2909 for
@@ -141,7 +146,21 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   | pool | 165,790 | 0.9987 | 0.0506 | -0.0134 | pass |
 
   The ceilings are now MAE 0.06 and |bias| 0.02: the worst season above, rounded up to
-  the next 0.01. The table below is the 1999-2025 booster under the old ceilings (MAE
+  the next 0.01. The worst MAE (0.0517) sits 0.008 under its ceiling: a retrain on another
+  xgboost version can land close to it. The era seasons, in-sample:
+
+  | season | plays | r | MAE | bias |
+  |---|---:|---:|---:|---:|
+  | 1999 | 39,099 | 0.9931 | 0.0711 | -0.0201 |
+  | 2005 | 39,780 | 0.9987 | 0.0541 | -0.0155 |
+  | 2012 | 40,426 | 0.9988 | 0.0473 | -0.0110 |
+  | 2016 | 40,241 | 0.9988 | 0.0481 | -0.0068 |
+  | 2019 | 39,832 | 0.9988 | 0.0493 | -0.0125 |
+
+  Their ceilings (MAE 0.08, |bias| 0.03) are 1999 rounded up the same way. The gate record
+  names the code commit, the WP booster and every input file's sha256; `validate` on a
+  later download scores features nflverse has since revised and need not reproduce it
+  exactly. The table below is the 1999-2025 booster under the old ceilings (MAE
   0.10, |bias| 0.03), in-sample on every season, against this pin (2026-12-14):
 
   | season | plays | r | MAE | bias | alone |

@@ -606,7 +606,8 @@ Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `s
 - `python/nfl_model_12_qbr.py` (frozen: CPU rebuild of sdv-py's QBR booster, gated against it; publishes nothing)
 
 Model release tags published from here: `nfl_model_artifacts` (every model, one bundle), `nfl_model_pbp`;
-`nfl_4th_down_models` is frozen until sdv-py's loaders read the bundle
+`nfl_4th_down_models` is frozen: sdv-py reads the fourth-down pair from the bundle since sportsdataverse-py#1469
+(`SCHEMA_REV` 16), and the frozen pair stays up unchanged for older installs.
 
 ## License
 

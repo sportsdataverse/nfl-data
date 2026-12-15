@@ -9,7 +9,8 @@ The model list is ``models/manifest.yaml``: the play-level artifacts come from `
 play_level trainers' output, cards as ``<model>.json``), the decision models from ``--decision-out``.
 Every trainer writes a ``<model>.json`` card beside its booster; a booster staged without one (an
 artifact trained before the decision trainers wrote cards) gets a card derived from it here that says
-so. ``nfl_4th_down_models`` is frozen as it is until sdv-py's loaders read this bundle.
+so. ``nfl_4th_down_models`` is frozen as it is: sdv-py reads the fourth-down pair from this bundle since
+sportsdataverse-py#1469, and the frozen tag stays up unchanged for older installs.
 
 ``--stages`` names the pipeline stages that ran (the ``nfl_model_pipeline.yml`` selectors: a number,
 a model name or a stage name; ``""`` is every stage): each one's artifact must be staged, so a stage

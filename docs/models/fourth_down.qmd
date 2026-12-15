@@ -12,6 +12,9 @@ jupyter: python3
 
 ```{python}
 #| output: false
+import hashlib
+import json
+
 import numpy as np
 import polars as pl
 import requests
@@ -24,35 +27,58 @@ from great_tables import GT
 from IPython.display import HTML, display
 from sportsdataverse.nfl import load_nfl_schedule, load_nfl_teams
 
-def _fetch(url, timeout=600):
-    """Fetch bytes, refusing to return a non-200 body.
+def _release_asset(tag, name, cache, timeout=600):
+    """A sportsdataverse-data release asset, cached under its upload time.
 
-    Without raise_for_status a 404/500 HTML error page is written under a
-    .parquet/.ubj filename, and every later run treats it as valid because only
-    file EXISTENCE is checked -- a poisoned cache and a silently wrong document.
+    The cache key is the asset's ``updated_at``, so a republished asset is fetched again instead of
+    a stale copy being read forever (#119's parity page read one). Returns ``(path, updated_at)``.
     """
-    r = requests.get(url, timeout=timeout)
+    import os
+
+    headers = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
+    r = requests.get(f"https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/{tag}",
+                     headers=headers, timeout=60)
     r.raise_for_status()
-    return r.content
+    asset = next(a for a in r.json()["assets"] if a["name"] == name)
+    stamp = asset["updated_at"]
+    path = cache / f"{Path(name).stem}_{stamp.replace(':', '')}{Path(name).suffix}"
+    if not path.exists():
+        r = requests.get(asset["browser_download_url"], timeout=timeout)
+        r.raise_for_status()
+        path.write_bytes(r.content)
+    return path, stamp
 
 ROOT = Path.cwd()
 while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-fd_path = CACHE / "fd_model.ubj"
-if not fd_path.exists():
-    fd_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_4th_down_models/fd_model.ubj",
-        timeout=600))
+# the booster sdv-py and the released decision columns use (nfl_model_artifacts, since sdv-py #1469 and
+# SCHEMA_REV 16); the frozen nfl_4th_down_models fit is not what the release is scored with
+fd_path, fd_stamp = _release_asset("nfl_model_artifacts", "fd_model.ubj", CACHE)
+fd_card = json.loads(_release_asset("nfl_model_artifacts", "fd_model.card.json", CACHE)[0].read_text(encoding="utf-8"))
+fd_sha = hashlib.sha256(fd_path.read_bytes()).hexdigest()
+assert fd_sha == fd_card["booster_sha256"], (fd_sha, fd_card["booster_sha256"])
 bst = xgb.Booster()
 bst.load_model(str(fd_path))
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600))
-pbp = pl.read_parquet(pbp_path)
+pbp = pl.read_parquet(_release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0])
+_train = fd_card["training_seasons_list"]
+_excluded = fd_card.get("excluded_seasons", [])
+
+
+def _go_rec_match(frame):
+    """``(go recommendations with go_wp_diff == 0, go recommendations, rows with go_wp_diff == 0)``."""
+    d = frame.filter((pl.col("down") == 4) & pl.col("fourth_down_recommendation").is_not_null())
+    is_go = pl.col("fourth_down_recommendation") == "go"
+    zero = pl.col("go_wp_diff") == 0
+    return (d.filter(is_go & zero).height, d.filter(is_go).height, d.filter(zero).height)
+
+
+_m25 = _go_rec_match(pbp)
+_m24 = _go_rec_match(pl.read_parquet(
+    _release_asset("nfl_model_pbp", "model_pbp_2024.parquet", CACHE)[0],
+    columns=["down", "fourth_down_recommendation", "go_wp_diff"],
+))
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))
@@ -75,7 +101,8 @@ distance-to-go), and compared with the latest published season's **empirical**
 
 ## Model features
 
-**14 features**; one row per 3rd/4th-down scrimmage play (1999–2025, `qb_kneel==0`,
+**14 features**; one row per 3rd/4th-down scrimmage play (`{python} f"{min(_train)}–{max(_train)}"`
+without `{python} ", ".join(str(s) for s in _excluded) or "none"`, the R1 refit's holdout; `qb_kneel==0`,
 `week<=17`). The label is `yards_gained` clamped to **[−10, 65]** and shifted into
 **76 ordinal classes** (`label = yards_gained + 10`).
 
@@ -98,9 +125,26 @@ rounds**, `eta=0.01`, `max_depth=2`, `gamma=2`, `subsample=0.8`,
 P(first down) for any distance-to-go is recovered by summing class probabilities
 for gains ≥ the distance.
 
-**Evaluation.** Parity against the converted nflverse artifact: **mean-gain
-correlation 0.9856** (informational — era-aware full-history retrain vs the
-nfl4th 2014–19 oracle) — see [Parity](parity.md).
+**Evaluation.** The shipped booster is the R1 refit
+(`models/fourth_down/PREREG_fd_wp_refit_r1.md`): on the 2022–2023 holdout (14,816 plays,
+511 games) its Brier is within the pre-registered non-inferiority margin of the
+previous fit (R1 − A +0.000142, 97.5% upper +0.000187;
+`fd_wp_refit_r1.gate.json`). The previous fit's parity against the converted
+nflverse artifact was a **mean-gain correlation of 0.9856** (informational —
+era-aware full-history retrain vs the nfl4th 2014–19 oracle) — see
+[Parity](parity.md).
+
+**Which booster scores the release.** `nfl_model_pbp` from `SCHEMA_REV` 16 on
+(sdv-py #1469, rebuilt 2026-12-13) is scored with this booster and the decision WP
+on `nfl_model_artifacts`. The previous pair stays frozen on `nfl_4th_down_models`
+for older sdv-py installs; files built before rev 16 (for example the
+2026-12-03 upload) used it. Rescoring a release with the other pair moves the
+decision columns by about 0.5 WP points a play (`go_wp` 0.56, `fg_wp` 0.69,
+`go_boost` 0.41 mean absolute, 2017–2025) and flips about 7% of
+recommendations, almost all from the decision-WP swap (measured 2026-12-15 by
+rescoring both release vintages with each pair:
+`ClaudeCowork/notes/2026-12-15-acc-0112-nfl-4th-rescore-gap.md`). Score a file
+with the pair its rev names.
 
 ## P(convert) vs reality, render time
 
@@ -179,8 +223,11 @@ it is never satisfied on any play in any season — and a table built on it
 silently reports "the model never says go" plus an agreement rate that is really
 just the share of 4th downs teams did not go for. This document made that
 mistake until 2026-09-01. The unambiguous column is
-`fourth_down_recommendation`, which matches `go_wp_diff == 0` exactly (2025:
-2,004 of 2,004; 2024: 1,860 of 1,860), so it is what the tables below use.
+`fourth_down_recommendation`, which matches `go_wp_diff == 0` (go
+recommendations with a zero `go_wp_diff`, of all go recommendations, and all rows
+with a zero `go_wp_diff`: 2025 `{python} f"{_m25[0]:,} of {_m25[1]:,}; {_m25[2]:,}"`,
+2024 `{python} f"{_m24[0]:,} of {_m24[1]:,}; {_m24[2]:,}"`), so it is what the
+tables below use.
 
 ```{python}
 dec = pbp.filter((pl.col("down") == 4) & pl.col("fourth_down_recommendation").is_not_null())
@@ -199,7 +246,8 @@ gt_show(
                   float((dec["went"] == dec["should_go"]).mean())],
     }).to_pandas())
     .tab_header(title="Decision layer vs coaches — 2025 season",
-                subtitle="the model recommends going on ~47% of 4th downs; teams go on ~21%")
+                subtitle=f"the model recommends going on {dec['should_go'].mean():.0%} of 4th downs; "
+                         f"teams go on {dec['went'].mean():.0%}")
     .fmt_number(columns="value", decimals=3)
 )
 ```
@@ -216,11 +264,7 @@ the ball) turns one number into a distribution:
 YEARS = [2021, 2022, 2023, 2024, 2025]
 frames = []
 for season in YEARS:
-    path = CACHE / f"model_pbp_{season}.parquet"
-    if not path.exists():
-        path.write_bytes(_fetch(
-            f"https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_{season}.parquet",
-            timeout=600))
+    path = _release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
     frames.append(
         pl.read_parquet(path)
         .filter((pl.col("down") == 4) & pl.col("fourth_down_recommendation").is_not_null())
@@ -328,9 +372,10 @@ gt_show(
 Three things this makes visible that the league-wide number cannot:
 
 - **The spread is large, and it survives sampling variation.** Go-rate-when-the-
-  model-says-go runs from 25% to 50% across coaches — the most aggressive coach
-  in the sample goes twice as often as the most conservative *in the same
-  recommended situations*. A range of point estimates alone would not establish
+  model-says-go runs from `{python} f"{_bot['go_when_should']:.0%} to {_top['go_when_should']:.0%}"`
+  across coaches — the most aggressive coach in the sample goes
+  `{python} f"{_top['go_when_should'] / _bot['go_when_should']:.1f}"` times as often as the most
+  conservative *in the same recommended situations*. A range of point estimates alone would not establish
   that, so the extremes carry Wilson 95% intervals:
   `{python} f"{_top['coach']} {_top['go_when_should']:.1%} [{_top['gws_lo']:.1%}, {_top['gws_hi']:.1%}] on n={int(_top['n_should'])}"`
   versus
@@ -400,11 +445,11 @@ but it does bound how much weight a single flagged decision can carry.
 | `objective` | multi:softprob (num_class=76) |
 | `features` | 14 (era0..4 + see above) |
 | `label` | yards_gained + 10 (clamped −10..65) |
-| `training_seasons` | 1999–2025 (182,138 plays) |
-| `hyperparameters` | eta=0.01, max_depth=2, nrounds=1124 |
-| `lineage` | nfl4th go-for-it model |
-| `parity` | mean-gain corr 0.986 (informational; full-history vs nfl4th 2014–19) |
-| `distribution` | `nfl_4th_down_models` release (download-on-demand; 76-class model) |
+| `training_seasons` | `{python} f"{min(_train)}–{max(_train)} without {', '.join(map(str, _excluded))} ({fd_card['n_training_rows']:,} plays)"` |
+| `hyperparameters` | `{python} f"eta={fd_card['hyperparameters']['eta']}, max_depth={fd_card['hyperparameters']['max_depth']}, nrounds={fd_card['hyperparameters']['nrounds']}"` |
+| `lineage` | nfl4th go-for-it model; R1 refit (`models/fourth_down/PREREG_fd_wp_refit_r1.md`) |
+| `parity` | mean-gain corr 0.986 for the previous fit (informational; full-history vs nfl4th 2014–19) |
+| `distribution` | `nfl_model_artifacts` release (`fd_model.ubj`, uploaded `{python} fd_stamp`, sha256 `{python} fd_sha[:12]`; download-on-demand); the previous fit stays frozen on `nfl_4th_down_models` |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues

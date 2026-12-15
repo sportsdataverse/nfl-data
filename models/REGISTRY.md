@@ -104,11 +104,18 @@ copies in its `sportsdataverse/nfl/models/` package data, which
 |---|---|---|---|---|---|---|---|
 | NFL ratings (weekly vintages) | `nfl_ratings_weekly_{season}.parquet`, 1999–2025 | `nfl_ratings_weekly` | model_pbp season-to-date, `as_of_week` EXCLUSIVE (leak-safe, nfl-data#24) | `python/nfl_ratings_weekly` | vintage discipline: as-of split enforced in the builder | 2026-08-07 (backfill publish) | weekly in-season (Tue 14:00 UTC, Sep–Feb) |
 
+## Bundled in sdv-py only, frozen
+
+Never published to `nfl_model_artifacts`, never refit by the annual pipeline. The trainer below exists for lineage.
+
+| model | artifact(s) | release tag | training data | fitting script | gates at publish | last retrain | cadence |
+|---|---|---|---|---|---|---|---|
+| QBR | `qbr_model.ubj` (sha256 `25bfb25d…`) | none: sdv-py package data | shipped booster: unknown (Akshay Easwaran's 2021 college xQBR, label ESPN college TQBR; cfb_qbr's 45-round script trains CFB 2004–2020 with opponent/era one-hots, which the six-feature booster lacks); port: the committed CFB 2014–2021 frame, 10,172 QB-games (`models/qbr/README.md`) | `python/model_training/qbr.py` (port of cfb_qbr `qbr_xgb.R`) | none at publish; `tests/test_qbr_trainer.py` holds the port to the shipped booster on 573 NFL 2023 QB-games (r ≥ 0.99, MAE ≤ 2.0, p95 ≤ 5.0 QBR points, Spearman vs ESPN within 0.01; 45 trees of depth 4, base_score 0.5) | 2021-10 (R, cfb_qbr; in sdv-py 2021-10-13), UBJ 2026-05-07, re-saved with feature names 2026-10-11 (sdv-py #795, same trees); never refit on NFL | frozen |
+
 ## Documented but not trained here
 
 | model | status |
 |---|---|
-| QBR (`qbr_model.ubj`) | card at `docs/models/qbr.md`; artifact ships in sdv-py's bundle and is Akshay Easwaran's 2021 college xQBR (target: ESPN opponent-adjusted college Total QBR, 10,172 FBS QB-games 2014–2021), never refit on NFL. Fitting script: `python/model_training/qbr.py`, a port of akeaswaran/cfb_qbr `qbr_xgb.R` on the frame committed in `models/qbr/` (provenance in its README); `tests/test_qbr_trainer.py` holds it to the shipped booster on 573 NFL 2023 QB-games (r ≥ 0.99, MAE ≤ 2.0, p95 ≤ 5.0 QBR points, Spearman vs ESPN within 0.01). Last retrain: 2021-10 (R, cfb_qbr; entered sdv-py 2021-10-12), re-saved with feature names 2026-10-11 (sdv-py #795, same trees). Not a manifest stage: the annual pipeline does not refit it. |
 | dakota | derived metric (EPA + CPOE composite) — no artifact to register; see `docs/models/dakota.md`. **Gated** by `play_level.validate.validate_dakota` (opt-in: `python -m model_training.play_level validate … --dakota-seasons 2006 2025`). Measured on model_pbp 2006–2025, 488 passer-season pairs (2026-09-01): CPOE YoY r **0.7031** (floor 0.60) vs EPA/play's 0.4508 — the blend's premise; dakota YoY r **0.6820** (floor 0.58) at a **+0.2313** margin over EPA (floor 0.15); agreement with the published nflfastR GAM r **0.8542** (floor 0.80). Re-run 2026-10-29 on the CP refit (nflverse pbp 2006–2025 rescored): CPOE YoY r **0.7459**, dakota YoY r **0.7383**, margin **+0.2938**, GAM r **0.9052**: passes, every measure up. **Recalibration cadence: re-run this gate whenever `ep` or `cp` retrains** — dakota consumes both and its coefficients are frozen constants in sdv-py that no retrain touches, so a drifting input silently changes the metric. Reported, not gated: the linear blend does **not** out-forecast raw EPA/play for next-season EPA/play (0.3007 vs 0.4508). |
 
 ## Operability (Track C steps 2–6)

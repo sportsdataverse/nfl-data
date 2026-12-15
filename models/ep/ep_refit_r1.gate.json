@@ -1,7 +1,7 @@
 {
   "status": "complete",
   "decision": "owner 2026-12-15 01:50 ET: 'Refit EP' (instead of pinning the gate to pooled seasons)",
-  "rule": "EP vs the pinned pre-#618 nflfastR ep (models/oracles/nflverse_ep_pre618.parquet) on held-out seasons 2022-2025, each season alone and pooled: r >= 0.98, MAE <= 0.06, |bias| <= 0.02 (each this run's worst season rounded up to the next 0.01; they were 0.10 / 0.03); >= 50,000 pooled plays; gate seasons disjoint from the booster's training seasons (validate.run_parity_gate)",
+  "rule": "EP vs the pinned pre-#618 nflfastR ep on held-out seasons [2022, 2023, 2024, 2025], each season alone and pooled: r >= 0.98, MAE <= 0.06, |bias| <= 0.02 (the worst held-out season rounded up to the next 0.01; they were 0.10 / 0.03); >= 50,000 pooled plays; gate seasons disjoint from the card's training_seasons (validate.run_parity_gate)",
   "candidate": {
     "booster_sha256": "93d409a1221989363538e1908dfc4a87d25ae857d7c5a9d6cc06ab7b900854a9",
     "card": {
@@ -59,7 +59,7 @@
         2025
       ]
     },
-    "trained_by": "model_training.play_level.pipeline.run_ep_pipeline(range(1999, 2026)) -> keeps 1999-2019"
+    "trained_by": "model_training.play_level.ep_refit: run_ep_pipeline(range(1999, 2026)) keeps 1999-2019"
   },
   "inputs_sha256": {
     "ep_oracle_pin": "ad6ba793242f9893ec9fd81496f2b3a728dea5d4e654b37722593851db3eb9dc",
@@ -84,12 +84,14 @@
     "pbp_2017": "7369228d478a06ed9234f065308242187889fcc695cde557c70c09e4ca3a866f",
     "pbp_2018": "c9477ef3065e906f5de0e8489f82f4673fd317c8cf84ab3064388027c78f95be",
     "pbp_2019": "21e17daf6f4fa4654bebfc3bf97e0077731ab8ecc43f9b3125d879be3d4e37ff",
+    "pbp_2020": "699c3ad78d1d84389f9b4bcc661ad9552ce354afce0a0ac9c99600cd8d274c8c",
+    "pbp_2021": "aa8dec05bb188140f08ad56345395a1708e9012c102f90988c76e149e9b9d074",
     "pbp_2022": "ea18c6b92fb2390327a0dcaef628d7b1a726b9b9399c668839244716e302048b",
     "pbp_2023": "dd42da597b12a47b00c4ced90888e7b7b16152f0019c8f5a059e9902a571f8a1",
     "pbp_2024": "418ceb1b794c61d6f9d23aecc76bb6c8cc2f3a63941a8b5aed0c5ee928591844",
     "pbp_2025": "1b72717cbad9219dd91e80bd339f18612a0f69d519dfb7e8f2366359d1206b6b"
   },
-  "pbp_source": "nflverse pbp downloaded 2026-06-17 (2025: 2026-06-24) through sportsdataverse.nfl.load_nfl_pbp, pre-#618; the same files the oracle pin was built from (models/oracles/README.md)",
+  "pbp_source": "nflverse pbp downloaded 2026-06-17 (2025: 2026-06-24) through sportsdataverse.nfl.load_nfl_pbp, pre-#618; the files the oracle pin was built from (models/oracles/README.md)",
   "gate": {
     "seasons": {
       "2022": {
@@ -129,7 +131,7 @@
       "pass": true
     },
     "verdict": "PASS",
-    "features_from": "the pre-#618 cache, so the live-ep drift the gate reports is 0 rows by construction",
+    "features_from": "the pre-#618 download, so the live-ep drift the gate reports is 0 rows by construction",
     "wp_brier_reported": 0.1445
   },
   "in_sample_reported_not_gated": {
@@ -170,8 +172,9 @@
     }
   },
   "diagnosis": {
-    "cause": "nflfastR's pre-#618 EP trained on cal_data REG 1999-2019 (nflfastR-data models/model_data.R), so its era4 (2018+) saw 2018-2019 only; the 2026-10-27 booster trained on 1999-2025 and sat a flat +0.044 to +0.049 above it in every season 2018-2025 (-0.005 to -0.015 before 2018)",
-    "shipped_minus_pin_by_season_training_domain": {
+    "cause": "nflfastR's pre-#618 EP trained on cal_data REG 1999-2019 (nflfastR-data models/model_data.R), so its era4 (2018+) saw 2018-2019 only; the 2026-10-27 booster trained era4 on 2018-2025, and 2020-2021 scored more next-score points per play, which shifts the whole era4 bucket",
+    "reference_booster_sha256": "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521",
+    "reference_minus_pre618_ep_by_season": {
       "1999": -0.0118,
       "2000": -0.0106,
       "2001": -0.0112,
@@ -229,32 +232,26 @@
       "2024": 2.0754,
       "2025": 2.1181
     },
-    "holdout_2022_2025_window_comparison": [
+    "holdout_window_comparison": [
       {
-        "model": "shipped_1999_2025(in-sample)",
-        "logloss": 1.2802,
-        "bias_vs_realized_points": 0.051,
-        "bias_vs_pin": 0.0467
-      },
-      {
-        "model": "nflfastR_pre618",
-        "logloss": null,
-        "bias_vs_realized_points": 0.0043,
-        "bias_vs_pin": null
-      },
-      {
-        "model": "refit_1999_2019",
+        "training_seasons": [
+          1999,
+          2019
+        ],
         "logloss": 1.2909,
         "bias_vs_realized_points": -0.0115,
-        "bias_vs_pin": -0.0158
+        "bias_vs_pre618_ep": -0.0158
       },
       {
-        "model": "refit_1999_2021",
+        "training_seasons": [
+          1999,
+          2021
+        ],
         "logloss": 1.2917,
         "bias_vs_realized_points": 0.0522,
-        "bias_vs_pin": 0.0479
+        "bias_vs_pre618_ep": 0.0479
       }
     ],
-    "note": "window comparison on the EP training domain (REG snaps with a down), 156,498 plays; the shipped booster's row is in-sample; log-loss difference not significance-tested"
+    "note": "EP training domain (REG snaps with a down); holdout [2022, 2023, 2024, 2025] is 156,498 plays; the log-loss difference is not significance-tested"
   }
 }

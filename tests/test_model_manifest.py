@@ -124,3 +124,19 @@ def test_ep_training_and_gate_seasons_match_the_code_and_are_disjoint():
     lo, hi = EP_TRAINING_SEASONS
     assert not [s for s in ep["gate_seasons"] if lo <= s <= hi], "EP gate seasons must be held out of training"
     assert (ROOT / ep["gate_record"]).is_file(), f"missing {ep['gate_record']}"
+
+
+def test_ep_gate_record_matches_the_code_and_passes_its_ceilings():
+    """The committed record is ep_refit's output for today's seasons and ceilings; rerun it when either moves."""
+    import json
+
+    from model_training.play_level.constants import EP_GATE_SEASONS, EP_TRAINING_SEASONS
+    from model_training.play_level.validate import EP_BIAS_THRESHOLD, EP_MAE_THRESHOLD, EP_MIN_PLAYS
+
+    rec = json.loads((ROOT / _suites()["play_level"]["models"]["ep"]["gate_record"]).read_text(encoding="utf-8"))
+    assert rec["candidate"]["card"]["training_seasons"] == list(EP_TRAINING_SEASONS)
+    assert [int(s) for s in rec["gate"]["seasons"]] == EP_GATE_SEASONS
+    assert rec["gate"]["pooled"]["plays"] >= EP_MIN_PLAYS
+    for row in [*rec["gate"]["seasons"].values(), rec["gate"]["pooled"]]:
+        assert row["r"] >= 0.98 and row["mae"] <= EP_MAE_THRESHOLD and abs(row["bias"]) <= EP_BIAS_THRESHOLD, row
+    assert rec["gate"]["verdict"] == "PASS"

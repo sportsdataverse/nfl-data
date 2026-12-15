@@ -70,6 +70,42 @@ like-for-like. The parity gate floors EP at Pearson-r 0.98 and caps WP Brier at
 | `cp` / `cpoe` | scale-correct | CPOE on the percentage-point scale `100·(complete_pass − cp)` |
 | `wpa` | **r ≈ 0.89** | first-difference of WP — see ceiling note below |
 
+## EP after the 1999–2019 refit
+
+The EP gate scores each held-out season against the pinned pre-#618 nflfastR
+`ep`, not only the pool. The 1999–2025 booster (sdv-py #1027) sat about +0.05
+above the pin in every season from 2018 on, because nflfastR trained on
+1999–2019 and 2020–2021 shifted the whole `era4` bucket. The refit trains on
+1999–2019. Both columns below are on the EP training domain and come from
+`models/ep/ep_refit_r1.gate.json` (written by
+`python -m model_training.play_level.ep_refit`). The published
+`model_pbp` was built with the earlier booster, so the tables on the rest of
+this page do not move until `nfl_model_pbp` is republished.
+
+```{python}
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.play_level.validate import EP_BIAS_THRESHOLD, EP_MAE_THRESHOLD
+
+refit = json.loads((ROOT / "models" / "ep" / "ep_refit_r1.gate.json").read_text())
+before = refit["diagnosis"]["reference_minus_pre618_ep_by_season"]
+seasons = {**refit["gate"]["seasons"], "pooled": refit["gate"]["pooled"]}
+gt_show(
+    GT(pl.DataFrame([
+        {"season": s, "plays": r["plays"], "before_bias": before.get(s), "r": r["r"],
+         "mae": r["mae"], "bias": r["bias"], "gate": "pass" if r["pass"] else "FAIL"}
+        for s, r in seasons.items()
+    ]).to_pandas())
+    .tab_header(title="EP vs the pinned pre-#618 ep, held-out seasons",
+                subtitle=f"gate: r ≥ 0.98, MAE ≤ {EP_MAE_THRESHOLD}, |bias| ≤ {EP_BIAS_THRESHOLD} in each season "
+                         f"and pooled; refit trained on {refit['candidate']['card']['training_seasons']}")
+    .fmt_number(columns=["before_bias", "r", "mae", "bias"], decimals=4)
+    .fmt_number(columns="plays", sep_mark=",", decimals=0)
+    .cols_label(season="Season", plays="Plays", before_bias="1999–2025 booster bias",
+                r="refit r", mae="refit MAE", bias="refit bias", gate="Gate")
+)
+```
+
 ## The committed LOSO metrics behind the cards
 
 ```{python}
@@ -529,6 +565,22 @@ _reg = nv.filter((pl.col("qtr") <= 4) & pl.col("wp").is_not_null()
                  & pl.col("vegas_wp").is_not_null())
 _ot_stats["reg_vegas_eq_wp"] = float((_reg["vegas_wp"] - _reg["wp"]).abs().lt(1e-12).mean())
 _ot_stats["reg_n"] = _reg.height
+```
+
+```{python}
+#| output: asis
+# The analysis below was written when nflverse published the sudden-death form on 80.6% of 2025 overtime rows
+# and vegas_wp == wp on 96.6%. A re-render after nflverse's republish (nflfastR #618/#644) can find neither.
+if _ot_stats["sudden_death_exact"] < 0.5:
+    print(
+        f"> **Upstream changed since this section was written.** On the {_ot_stats['n']:,} overtime plays nflverse "
+        f"publishes for 2025 today, `wp` matches the sudden-death closed form on "
+        f"{_ot_stats['sudden_death_exact']:.1%} of rows (80.6% when this was written) and `vegas_wp` equals `wp` on "
+        f"{_ot_stats['vegas_eq_wp']:.1%} (96.6%). The rest of this section, including the decision to port only "
+        f"the sudden-death form, describes nflverse's overtime values before its republish after nflfastR "
+        f"#618/#644 and has not been redone against the new ones. The published `model_pbp` sits at overtime "
+        f"`wp` MAE {_b['overtime']['wp_mae']:.4f} against live nflverse (rare-branch table above).\n"
+    )
 ```
 
 On the `{python} f"{_ot_stats['n']:,}"` published overtime plays of 2025,

@@ -34,7 +34,7 @@ suites:
         # (constants.EP_GATE_SEASONS); tests/test_model_manifest.py keeps both in lockstep with the code.
         training_seasons: [1999, 2019]
         gate_seasons: [2022, 2023, 2024, 2025]
-        gate_record: models/ep/ep_refit_r1.gate.json
+        gate_record: models/ep/ep_refit_r1.gate.json  # written by python -m model_training.play_level.ep_refit
       wp_spread:
         stage: python/nfl_model_02_wp_spread.py
         artifact: wp_spread.ubj

@@ -120,7 +120,8 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   alone and the pool must pass; a season inside the booster's card `training_seasons` is
   refused, so the gated seasons are always held out. The EP booster trains on 1999-2019
   (`constants.EP_TRAINING_SEASONS`), nflfastR's own `cal_data` window.
-- **Why 1999-2019** (2026-12-15, `models/ep/ep_refit_r1.gate.json`): the booster sdv-py
+- **Why 1999-2019** (2026-12-15, `models/ep/ep_refit_r1.gate.json`, written by
+  `python -m model_training.play_level.ep_refit`): the booster sdv-py
   bundled on 2026-10-27 (`ep_model.ubj`, sha256 `5fa5abcb…`, the one
   `tests/test_ep_oracle_pin.py` pins) trained on 1999-2025. nflfastR's pre-#618 EP trained
   on 1999-2019, so its `era4` (2018+) bucket saw 2018-2019 only. Against this pin the

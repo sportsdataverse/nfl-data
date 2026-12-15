@@ -151,6 +151,17 @@ ours = pl.read_parquet(pbp_path)
 # nflverse frame and Int64 in model_pbp -- cast BEFORE the join or it silently
 # raises rather than silently mismatching (polars refuses the mixed-dtype key).
 nv = load_nfl_pbp([2025]).with_columns(pl.col("play_id").cast(pl.Int64))
+# nflfastR #618 (2026-11-16) nets the next possession out of the live `ep`, so
+# `ep` comes from the gate's pre-#618 pin instead (models/oracles/README.md).
+# epa and vegas_wp stay live, and the nflverse republish after nflfastR #618/#644
+# moved both (epa on ~93% of 2025 rows): on a re-render those columns compare
+# against a different definition than this page's rendered numbers.
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.play_level.validate import _read_ep_oracle_pin
+pin = (_read_ep_oracle_pin().filter(pl.col("season") == 2025)
+       .select("game_id", pl.col("play_id").cast(pl.Int64), "ep"))
+nv = nv.drop("ep").join(pin, on=["game_id", "play_id"], how="left")
 assert nv.schema["play_id"] == ours.schema["play_id"]
 assert nv.schema["game_id"] == ours.schema["game_id"]
 

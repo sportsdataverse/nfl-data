@@ -8,6 +8,7 @@ republish a cache miss, so every card re-fetches exactly when the release change
 from __future__ import annotations
 
 import os
+import warnings
 from functools import lru_cache
 from pathlib import Path
 
@@ -45,12 +46,20 @@ def release_asset(tag: str, name: str, cache: Path, timeout: int = 600) -> tuple
         KeyError: The release has no asset called ``name``.
         requests.HTTPError: The release lookup or the download returned a non-2xx status.
     """
-    assets = _release_assets(tag)
+    stem, suffix = Path(name).stem, Path(name).suffix
+    try:
+        assets = _release_assets(tag)
+    except requests.RequestException as exc:
+        # offline, or the API refused (rate limit): the newest keyed copy, if any, with a warning
+        cached = sorted(Path(cache).glob(f"{stem}_*{suffix}"))
+        if not cached:
+            raise
+        warnings.warn(f"release lookup for {tag} failed ({exc}); using the cached {cached[-1].name}", stacklevel=2)
+        return cached[-1], cached[-1].stem[len(stem) + 1 :]
     if name not in assets:
         raise KeyError(f"release {tag!r} has no asset {name!r} ({len(assets)} assets)")
     asset = assets[name]
     stamp = asset["updated_at"]
-    stem, suffix = Path(name).stem, Path(name).suffix
     path = Path(cache) / f"{stem}_{stamp.replace(':', '')}{suffix}"
     if not path.exists():
         r = requests.get(asset["browser_download_url"], timeout=timeout)

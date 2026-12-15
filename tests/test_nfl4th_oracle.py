@@ -69,6 +69,7 @@ class _Resp:
 def test_oracle_dir_with_other_bytes_is_refused(monkeypatch, tmp_path):
     (tmp_path / "punt_data.parquet").write_bytes(b"a workstation copy that drifted")
     monkeypatch.setattr(V, "ORACLE_DIR", tmp_path)
+    monkeypatch.delenv("NFL4TH_ORACLE_DIR", raising=False)  # _oracle_dir reads it at call time
     with pytest.raises(ValueError, match="not the pinned nfl4th oracle"):
         V.oracle_path("punt_data.parquet")
 
@@ -77,6 +78,7 @@ def test_a_stale_cache_is_fetched_again_and_other_bytes_refused(monkeypatch, tmp
     import requests
 
     monkeypatch.setattr(V, "ORACLE_DIR", tmp_path / "none")
+    monkeypatch.delenv("NFL4TH_ORACLE_DIR", raising=False)  # _oracle_dir reads it at call time
     monkeypatch.setattr(V, "NFL4TH_ORACLE_CACHE", tmp_path / "cache")
     (tmp_path / "cache").mkdir()
     (tmp_path / "cache" / "two_pt_model.ubj").write_bytes(b"torn")
@@ -100,6 +102,7 @@ def test_a_fetch_with_the_pinned_bytes_lands_in_the_cache(monkeypatch, tmp_path)
         V.NFL4TH_ORACLE_SHA256, "punt_data.parquet", hashlib.sha256(payload).hexdigest()
     )
     monkeypatch.setattr(V, "ORACLE_DIR", tmp_path / "none")
+    monkeypatch.delenv("NFL4TH_ORACLE_DIR", raising=False)  # _oracle_dir reads it at call time
     monkeypatch.setattr(V, "NFL4TH_ORACLE_CACHE", tmp_path / "cache")
     monkeypatch.setattr(requests, "get", lambda url, timeout: _Resp(payload))
     assert V.oracle_path("punt_data.parquet") == tmp_path / "cache" / "punt_data.parquet"

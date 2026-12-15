@@ -84,3 +84,20 @@ def test_no_model_card_reads_a_fixed_name_release_cache():
         if bad.search(line)
     ]
     assert not hits, hits
+
+
+def test_an_offline_lookup_falls_back_to_the_newest_cached_copy(monkeypatch, tmp_path):
+    (tmp_path / "model_pbp_2025_2026-12-01T000000Z.parquet").write_bytes(b"old")
+    (tmp_path / "model_pbp_2025_2026-12-13T150120Z.parquet").write_bytes(b"new")
+
+    def offline(url, headers=None, timeout=None):
+        raise DR.requests.ConnectionError("offline")
+
+    monkeypatch.setattr(DR.requests, "get", offline)
+    DR._release_assets.cache_clear()
+    with pytest.warns(UserWarning, match="using the cached"):
+        path, stamp = DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
+    assert path.read_bytes() == b"new" and stamp == "2026-12-13T150120Z"
+    with pytest.raises(DR.requests.ConnectionError):  # nothing cached: the failure surfaces
+        DR.release_asset("nfl_model_pbp", "model_pbp_2024.parquet", tmp_path)
+    DR._release_assets.cache_clear()

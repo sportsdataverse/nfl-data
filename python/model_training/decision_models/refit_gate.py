@@ -35,6 +35,7 @@ import numpy as np
 import polars as pl
 import xgboost as xgb
 
+from ..xgb_device import xgb_device
 from .constants import FD_FEATURES, FD_HYPERPARAMS, FD_NUM_CLASSES, WP_FEATURES, WP_HYPERPARAMS
 from .features import make_model_mutations, prepare_fd_data, prepare_wp_data
 from .trainer import train_fd, train_wp
@@ -379,6 +380,8 @@ def _fit_and_save(model: str, train: pl.DataFrame, artifact_dir: Path) -> Tuple[
         hyperparams=dict(params),
         source="nflverse pbp (sha256-pinned), registration R1",
         extra={
+            # the WP always fits on CPU (train_wp refuses a GPU); fd follows NFL_XGB_DEVICE
+            "xgb_device": "cpu" if model == "wp" else xgb_device(),
             "training_seasons_list": list(TRAIN_SEASONS),
             "excluded_seasons": list(HOLDOUT_SEASONS),
             "prereg": f"models/fourth_down/{PREREG}",

@@ -528,5 +528,8 @@ def build_punt_data(
     ).sort(["yardline_100", "yardline_after", "muff"])
 
     if output_path is not None:
-        out.write_parquet(str(output_path))
+        # the training window rides in the file (punt_data ships without a card)
+        seasons = sorted(df["season"].unique().drop_nulls().to_list()) if "season" in df.columns else []
+        meta = {"training_seasons": f"{seasons[0]}-{seasons[-1]}" if seasons else "unknown", "n_punts": str(df.height)}
+        out.write_parquet(str(output_path), metadata=meta)
     return out

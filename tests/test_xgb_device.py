@@ -93,3 +93,44 @@ def test_no_oracle_dir_reads_the_release_cache(monkeypatch, tmp_path):
 def _write(p):
     p.write_bytes(b"pinned")
     return p
+
+
+def test_every_trainer_fit_routes_through_with_device():
+    """Each xgb_train / xgb_cv call in both trainers wraps its params in with_device, except train_wp (CPU only)."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "python" / "model_training"
+    seen = 0
+    for rel in ("decision_models/trainer.py", "play_level/trainer.py"):
+        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+            for call in (n for n in ast.walk(fn) if isinstance(n, ast.Call)):
+                if isinstance(call.func, ast.Name) and call.func.id in ("xgb_train", "xgb_cv"):
+                    seen += 1
+                    first = call.args[0]
+                    routed = isinstance(first, ast.Call) and getattr(first.func, "id", None) == "with_device"
+                    assert routed == (fn.name != "train_wp"), (rel, fn.name, call.func.id)
+    assert seen == 11  # 5 decision fits + fg's cv + 5 play-level fits
+
+
+def test_the_punt_surface_records_its_training_window(tmp_path):
+    import pyarrow.parquet as pq
+    from model_training.decision_models.trainer import build_punt_data
+
+    rng = np.random.default_rng(1)
+    n = 400
+    raw = pl.DataFrame(
+        {
+            "season": rng.integers(2010, 2026, n),
+            "play_type_nfl": ["PUNT"] * n,
+            "desc": ["punts"] * n,
+            "yardline_100": rng.integers(31, 80, n).astype(float),
+            "kick_distance": rng.integers(30, 55, n).astype(float),
+            "return_yards": rng.integers(0, 15, n).astype(float),
+            "fumble_lost": [0] * n,
+        }
+    )
+    build_punt_data(raw, output_path=tmp_path / "punt_data.parquet")
+    meta = pq.read_metadata(tmp_path / "punt_data.parquet").metadata
+    assert meta[b"training_seasons"] == b"2010-2025" and meta[b"n_punts"] == b"400"

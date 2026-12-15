@@ -449,7 +449,10 @@ def _add_jersey_numbers(df: pl.DataFrame, jerseys: pl.DataFrame | None) -> pl.Da
         )
     if out.height != df.height:
         raise ValueError(f"jersey join changed the row count: {df.height} -> {out.height}")
-    if "qb_scramble" in out.columns and "qb_kneel" in out.columns:
+    missing = [c for c in ("qb_scramble", "qb_kneel") if c not in out.columns]
+    if missing and out.height:
+        raise ValueError(f"jersey numbers need {missing} for nflverse's scramble and kneel rule")
+    if not missing:
         # nflverse's rusher number on two kinds of row (2025: 1,221 scrambles, 452 kneels): a scramble has no
         # rusher_id (the passer ran) yet carries the passer's number; a kneel carries none
         out = out.with_columns(

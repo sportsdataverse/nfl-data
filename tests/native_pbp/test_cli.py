@@ -271,6 +271,8 @@ def test_jersey_numbers_join_on_gsis_id_and_week_then_the_season_roster():
             "passer_id": ["qb", "qb", None],
             "rusher_id": [None, None, "rb"],
             "receiver_id": ["wr", None, None],
+            "qb_scramble": [0, 0, 0],
+            "qb_kneel": [0, 0, 0],
         }
     )
     jerseys = pl.DataFrame(
@@ -310,6 +312,8 @@ def test_rusher_jersey_follows_nflverse_on_scrambles_and_kneels():
     out = _add_jersey_numbers(df, jerseys)
     assert out["rusher_jersey_number"].to_list() == [8, None, 22]
     assert out["jersey_number"].to_list() == [8, 8, 22]  # the passer's, else the rusher's, as before
+    with pytest.raises(ValueError, match="scramble and kneel"):
+        _add_jersey_numbers(df.drop("qb_kneel"), jerseys)
 
 
 def test_an_ambiguous_weekly_jersey_stays_null_and_never_falls_back(monkeypatch):
@@ -328,6 +332,8 @@ def test_an_ambiguous_weekly_jersey_stays_null_and_never_falls_back(monkeypatch)
             "passer_id": ["qb", "qb"],
             "rusher_id": pl.Series([None, None], dtype=pl.String),
             "receiver_id": pl.Series([None, None], dtype=pl.String),
+            "qb_scramble": [0, 0],
+            "qb_kneel": [0, 0],
         }
     )
     out = _add_jersey_numbers(df, jerseys)

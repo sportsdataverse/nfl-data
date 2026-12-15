@@ -16,7 +16,7 @@ the docs should not depend on a machine-local path.
 | `dakota_gam_terms.csv` | ~59 K | nflfastR `dakota` GAM partial-effect curves |
 | `dakota_gam_intercept.txt` | 20 | that GAM's intercept |
 | `dakota_gam_check.csv` | ~1.4 K | 25 `predict.gam` values that pin the interpolation |
-| `nflverse_ep_pre618.parquet` | ~2.6 M | nflverse `ep` before nflfastR #618, the EP gate's oracle |
+| `nflverse_ep_pre618.parquet` | ~2.6 M | nflverse `ep` before nflfastR #618, the check on the EP gate's oracle |
 
 ## `fg_model_grid_nfl4th.csv`
 
@@ -93,6 +93,90 @@ grid$prob <- as.numeric(predict(fg_model, newdata = grid, type = "response"))
 write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
 ```
 
+## The EP oracle: nflfastR's pre-#618 EP model (not committed: 9.7 MB)
+
+`play_level.validate.run_ep_gate` scores an EP booster against nflfastR's pre-#618 EP model itself, run on the
+same plays: `ep = clip(sum_k p_k * points_k, -10, 10)` over the booster's seven classes (7, -7, 3, -3, 2, -2, 0),
+with `home` set the way nflfastR fed it, 0 at a neutral site and missing where `location` is
+(`get_preds_stacked`, `R/helper_add_ep_wp.R` line 148 at nflfastR `7ce05bed`, the last commit before #618).
+This repo's own features keep `home = posteam == home_team` there; that is the candidate's input, not the oracle's.
+
+- **Source**: release `model_archive` of `nflverse/fastrmodels`, asset `ep_model.ubj` (GitHub asset id 253928625,
+  9,737,452 bytes), sha256 `6ad9af10bd5335b4d379b9f5c034e4dfc812f03e9c02c608708e1e1cc3ae0c2e`
+  (`validate.EP_ORACLE_SHA256`). `validate.load_ep_oracle` fetches it once into
+  `python/.cache/fastrmodels/ep_model.ubj` and refuses any other bytes.
+- **Publish time (verifiable)**: the asset's `updated_at` is 2025-05-12T12:21:46Z
+  (`gh api repos/nflverse/fastrmodels/releases/assets/253928625`; `validate.EP_ORACLE_PUBLISHED`, stamped into the
+  card), the day fastrmodels re-saved its models as raw vectors (commit `4ddfd43`, "raw models"). nflfastR #618
+  merged 2026-11-16 and #644 replaced the EP model on 2026-11-23, both later. fastrmodels 2.1.0 (CRAN, 2026-02)
+  re-saved the same models for xgboost 3 (its NEWS.md); the check below shows this booster is the one behind the
+  `ep` nflverse published before #618.
+- **Why it replaces the pin as the gate's reference**: an oracle gates only with a verifiable publish time. The
+  pin's is lost (its cache dropped nflverse's `nflverse_timestamp`), so the pin now checks the oracle instead of
+  gating a model. nflverse's live `ep` cannot gate at all: it moved off the pin on 164,878 of the 165,790 held-out
+  gate plays (mean -0.38).
+- **The check, by partition** (`validate._check_oracle_against_pin`, before any model is scored). Pre-#618
+  nflfastR scored two kinds of play by rule, not with the booster: a field goal attempt (`play_type ==
+  "field_goal"`) mixes `fastrmodels::fg_model`'s make probability with the missed-kick state, and a kneel on the
+  kneeling team's side of midfield (`qb_kneel`, `yardline_100 > 50`) is forced to No_Score
+  (`helper_add_ep_wp.R` lines 310-418 at `7ce05bed`). Every other play is `model`. Per season, the oracle must
+  reproduce the pinned `ep` (|diff| <= 1e-4) on at least 99.9% of `model` plays (1999: 98%) and on at most 10% of
+  each rule part's plays. On the 2026-12-15 download (`models/ep/ep_oracle_r2.gate.json`):
+
+  | season | model plays | agree | fg_attempt plays | agree | own_side_kneel plays | agree |
+  |---|---:|---:|---:|---:|---:|---:|
+  | 1999 | 37,940 | 98.9510% | 994 | 0.00% | 165 | 0.00% |
+  | 2005 | 38,576 | 99.9819% | 998 | 0.10% | 206 | 4.85% |
+  | 2012 | 39,150 | 99.9872% | 1,052 | 0.29% | 224 | 7.14% |
+  | 2016 | 38,980 | 99.9923% | 1,050 | 0.10% | 211 | 0.00% |
+  | 2019 | 38,566 | 99.9741% | 1,017 | 0.10% | 249 | 0.40% |
+  | 2022 | 40,283 | 99.9926% | 1,105 | 0.00% | 216 | 0.00% |
+  | 2023 | 40,602 | 99.9901% | 1,107 | 0.09% | 216 | 0.00% |
+  | 2024 | 40,069 | 99.9800% | 1,166 | 0.17% | 248 | 0.00% |
+  | 2025 | 39,406 | 99.9924% | 1,140 | 0.00% | 232 | 0.43% |
+
+  The June download the pin came from gives the same `model` shares (2016: 100%, 2024: 99.9925%) and kneel shares
+  of at most 0.43%: the 2005 and 2012 kneel shares above are runs that the post-#618 republish relabelled as
+  `qb_kneel` after the pin was taken (15 in 2005), which nflfastR had scored with the model. 1999's 398
+  disagreeing `model` plays are penalty plays with no `play_type`; its asset is the oldest build (uploaded
+  2025-04-30), so their pinned values predate the features it ships now.
+- **The gate** (r2): the EP booster refit on 1999-2019 (`93d409a1…`, `models/ep/ep_refit_r1.gate.json`) against the
+  oracle, every play of each season's EP domain:
+
+  | season | plays | r | MAE | bias | gate |
+  |---|---:|---:|---:|---:|---|
+  | 2022 | 41,604 | 0.9994 | 0.0438 | -0.0135 | pass |
+  | 2023 | 41,925 | 0.9994 | 0.0435 | -0.0139 | pass |
+  | 2024 | 41,483 | 0.9994 | 0.0450 | -0.0146 | pass |
+  | 2025 | 40,778 | 0.9994 | 0.0444 | -0.0140 | pass |
+  | pool | 165,790 | 0.9994 | 0.0442 | -0.0140 | pass |
+  | 1999 (era) | 39,099 | 0.9994 | 0.0501 | -0.0206 | pass |
+  | 2005 (era) | 39,780 | 0.9994 | 0.0476 | -0.0188 | pass |
+  | 2012 (era) | 40,426 | 0.9995 | 0.0406 | -0.0137 | pass |
+  | 2016 (era) | 40,241 | 0.9994 | 0.0421 | -0.0098 | pass |
+  | 2019 (era) | 39,832 | 0.9994 | 0.0433 | -0.0139 | pass |
+
+  The June features give the same numbers to four decimals. The ceilings are re-derived the same way as before
+  (the worst season, rounded up to the next 0.01) and none is looser: held-out MAE 0.06 -> 0.05 (2024, 0.0450),
+  |bias| 0.02 (2024, -0.0146); era MAE 0.08 -> 0.06 (1999, 0.0501), |bias| 0.03 (1999, -0.0206); r >= 0.98 and
+  the play floors unchanged. By part, pooled over the held-out seasons (reported, not gated):
+
+  | part | plays | MAE vs oracle | bias vs oracle | MAE vs pin | bias vs pin |
+  |---|---:|---:|---:|---:|---:|
+  | model | 160,360 | 0.0445 | -0.0148 | 0.0445 | -0.0148 |
+  | fg_attempt | 4,518 | 0.0368 | +0.0083 | 0.2092 | -0.0315 |
+  | own_side_kneel | 912 | 0.0276 | +0.0120 | 0.3352 | +0.3201 |
+
+  Against the pin, the rule plays scored the booster against a value no booster produces; that is most of the gap
+  between the r1 numbers (vs the pin) and these.
+- **Each assertion can fail** (`tests/test_ep_oracle_pin.py`, on the real 2016 fixtures): dropping the
+  neutral-site rule (model agreement 96.3%), leaving field goals in the model part (97.3%), moving the kneel rule
+  to the other side of midfield (99.4%), a class-order slip in the oracle (0%), and classing every play as a rule
+  play (96.8% on the rule part) are each refused; the same booster shifted +0.04 after scoring fails |bias|.
+- **Reproduce**: `PYTHONPATH=python python -m model_training.play_level.ep_oracle_record --ep-model <ep_model.ubj>
+  --data-dir <dir of pbp_{season}.parquet> --data-source "<where they came from>" --out
+  models/ep/ep_oracle_r2.gate.json`.
+
 ## `nflverse_ep_pre618.parquet`
 
 - **Why it is pinned**: nflfastR #618 (merged 2026-11-16) values a score net of the
@@ -106,6 +190,8 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   pre-#618 one, and the gate floors were measured against it, so the gate scores
   against this pin (`validate.EP_ORACLE_PIN`). The shipped booster scored on the live
   column gets MAE 0.54 and bias +0.49 on 2025, a failure that says nothing about it.
+  Since r2 (2026-12-15) the pin no longer gates a model: it checks the published oracle
+  above, part by part.
 - **Source**: `nflverse/nflverse-data` release `pbp`, `play_by_play_<season>.parquet`,
   downloaded through `sportsdataverse.nfl.load_nfl_pbp` on 2026-06-17 (2025 on
   2026-06-24) into `python/.cache/nflverse_pbp/pbp_<season>.parquet`, before #618.
@@ -134,9 +220,10 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   sha256 is `validate.EP_ORACLE_PIN_SHA256` and the gate refuses any other file.
 - **How the gate uses it**: features come from the live download; the pinned `ep`
   joins on `(game_id, play_id)` (dtypes asserted, at least 99% of the live gate rows
-  must match; 100.00% on 2016/2024/2025). A season outside the pin fails the gate
-  instead of falling back to the live column. The live `ep` is kept and reported (rows
-  moved, MAE and bias against it), never gated.
+  must match; 100.00% on 2016/2024/2025) as `ep_pin`, and must agree with the oracle
+  part by part (above). A season outside the pin fails the gate, since the oracle cannot
+  be checked there. The live `ep` is kept and reported (rows moved, MAE and bias against
+  it), never gated.
 - **Which seasons**: the gate scores `constants.EP_GATE_SEASONS` (2022-2025, also in
   `models/manifest.yaml`) unless `--sample-seasons` says otherwise. Each season must pass
   alone (at least 35,000 plays) and the pool must pass; a season inside the `training_seasons`
@@ -144,7 +231,7 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   gated seasons are always held out. The EP booster trains on 1999-2019
   (`constants.EP_TRAINING_SEASONS`), nflfastR's own `cal_data` window. Every held-out season
   is `era4`, so the gate also scores `constants.EP_ERA_SEASONS` (1999, 2005, 2012, 2016,
-  2019: one per era, inside the training window) each alone, at MAE 0.08 and |bias| 0.03.
+  2019: one per era, inside the training window) each alone, at MAE 0.06 and |bias| 0.03.
   2020-2021 are neither trained on nor gated: the pin, exported once, has no rows for them
   (extending it to them is a separate decision). Stage 01 runs this EP gate itself when it
   trains the full window and stamps the verdict into the booster's card; the bundle ships an
@@ -174,7 +261,7 @@ write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
   | 2025 | 40,778 | 0.9986 | 0.0513 | -0.0137 | pass |
   | pool | 165,790 | 0.9987 | 0.0506 | -0.0134 | pass |
 
-  The ceilings are now MAE 0.06 and |bias| 0.02: the worst season above, rounded up to
+  r1's ceilings (superseded by r2 above) were MAE 0.06 and |bias| 0.02: the worst season above, rounded up to
   the next 0.01. The worst MAE (0.0517) sits 0.008 under its ceiling: a retrain on another
   xgboost version can land close to it. The era seasons, in-sample:
 

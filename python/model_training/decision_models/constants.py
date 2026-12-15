@@ -180,7 +180,7 @@ FG_VALIDATION_YARDLINE_RANGE: tuple[int, int] = (10, 63)
 # ---------------------------------------------------------------------------
 # wp_model — win probability (home-perspective), binary:logistic
 # ---------------------------------------------------------------------------
-# The converted oracle `wp_model.ubj` (sdv-py-stats nfl4th_artifacts/official) is
+# The oracle `wp_model.ubj` (nflverse/nfl4th release model_archive, validate.load_wp_oracle) is
 # the model `nfl4th::wp_model()` applies for 4th-down decisions — a HOME-team
 # win-probability XGBoost (11 features incl. `home_ep` + `spread_time`), NOT
 # nflfastR MODELS.R's possession-team `wp_model` (those are play_level's WP models).

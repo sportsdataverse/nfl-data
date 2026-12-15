@@ -1,7 +1,7 @@
 """Gated parity test for the decision_models NFL model suite.
 
-Marked ``integration`` (deselected by default — needs network PBP + the
-converted R oracles under sdv-py-stats). Trains every model on the full spans
+Marked ``integration`` (deselected by default — needs network PBP and the
+release ``nfl4th_oracle`` oracles, which ``validate.oracle_path`` fetches). Trains every model on the full spans
 and asserts each meets its parity gate vs the oracle.
 """
 from pathlib import Path
@@ -13,11 +13,6 @@ pytestmark = pytest.mark.integration
 
 def test_train_all_meets_parity(tmp_path: Path):
     from model_training.decision_models.pipeline import train_all
-    from model_training.decision_models.validate import ORACLE_DIR
-
-    if not (ORACLE_DIR / "xpass_model.ubj").exists():
-        pytest.skip(f"oracle artifacts not found under {ORACLE_DIR}")
-
     results = train_all(out_dir=tmp_path)
 
     assert results["xpass"]["correlation"] >= 0.99

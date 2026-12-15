@@ -12,7 +12,9 @@ oracle on a held-out PBP slice and assert they agree:
 
 Also asserts each booster's ``feature_names == *_FEATURES``.
 
-The oracles live under ``<sdv-py-stats>/dev/nfl4th_artifacts/``.
+The oracles for stages 06-09 and 11 are release ``nfl4th_oracle`` of sportsdataverse/nfl-data, each pinned by sha256
+and fetched once into ``python/.cache/nfl4th_oracle`` (:func:`oracle_path`; provenance:
+``models/oracles/nfl4th_oracle/README.md``). Stage 10's comes from nfl4th's own release (:func:`load_wp_oracle`).
 """
 
 from __future__ import annotations
@@ -42,6 +44,20 @@ ORACLE_DIR = Path(
         r"C:/Users/saiem/Documents/GitHub-Data/sdv-dev/sdv-py-stats/dev/nfl4th_artifacts",
     )
 )
+
+# The oracles of stages 06-09 and 11, published 2026-12-15 as release ``nfl4th_oracle`` (owner decision ACC-2026-0351)
+# so a runner or a droplet can gate them: converted upstream R objects (nflverse/fastrmodels and nflverse/nfl4th),
+# rebuilt from upstream and checked against docs/models/parity.md (models/oracles/nfl4th_oracle/README.md). A file
+# in ORACLE_DIR is used only when it has these bytes; otherwise the release asset is fetched and held to them.
+NFL4TH_ORACLE_URL = "https://github.com/sportsdataverse/nfl-data/releases/download/nfl4th_oracle/{name}"
+NFL4TH_ORACLE_SHA256 = {
+    "xpass_model.ubj": "5d0dfe0a10e88c85894684b90e7a75df80d335a4f6a093163fac159449de0f72",
+    "fd_model.ubj": "33f7c925a6d85fb6a24be57a834983472116128676383f21d7319222ddbc5d2b",
+    "two_pt_model.ubj": "66c274d69ee264f0e0b1de1f2bfd14004ce6c924e5a7d3377d9adbb18fa32253",
+    "fg_model_grid.parquet": "e54cd2ff98df12705fcfedc2e92810a78911b7fec29350a2d8f94228ea108707",
+    "punt_data.parquet": "4c642045e7f409bc24f36774acd047a76e2b0efcc5c07566d7c0d7fbb4289d5d",
+}
+NFL4TH_ORACLE_CACHE = Path(__file__).resolve().parents[2] / ".cache" / "nfl4th_oracle"
 
 # The official nfl4th decision WP: nflverse/nfl4th release ``model_archive/wp_model.rds`` holds the booster's
 # UBJSON bytes as an R raw vector, written as is to ``official/wp_model.ubj`` (models/oracles/README.md).
@@ -88,6 +104,48 @@ def load_oracle_booster(path: Path, n_features: int) -> Booster:
     return b
 
 
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def fetch_nfl4th_oracle(name: str, dest: Path | None = None) -> Path:
+    """Download ``name`` from release ``nfl4th_oracle`` to ``dest``; refuse bytes that are not its pinned sha256."""
+    import requests
+
+    want = NFL4TH_ORACLE_SHA256[name]
+    dest = NFL4TH_ORACLE_CACHE / name if dest is None else dest
+    url = NFL4TH_ORACLE_URL.format(name=name)
+    r = requests.get(url, timeout=600)
+    r.raise_for_status()
+    got = hashlib.sha256(r.content).hexdigest()
+    if got != want:
+        raise ValueError(f"{url} has sha256 {got[:12]}, not the pinned nfl4th oracle {want[:12]}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    tmp.write_bytes(r.content)
+    tmp.replace(dest)  # atomic: a torn download never sits at dest
+    return dest
+
+
+def oracle_path(name: str) -> Path:
+    """The pinned oracle file ``name``: from ``ORACLE_DIR`` if it holds it, else the cached release asset.
+
+    Raises:
+        KeyError: ``name`` is not one of :data:`NFL4TH_ORACLE_SHA256`.
+        ValueError: ``ORACLE_DIR`` holds other bytes under ``name``, or the release asset does.
+    """
+    want = NFL4TH_ORACLE_SHA256[name]
+    local = ORACLE_DIR / name
+    if local.exists():
+        if _sha256(local) != want:
+            raise ValueError(f"{local} has sha256 {_sha256(local)[:12]}, not the pinned nfl4th oracle {want[:12]}")
+        return local
+    cached = NFL4TH_ORACLE_CACHE / name
+    if cached.exists() and _sha256(cached) == want:
+        return cached
+    return fetch_nfl4th_oracle(name, cached)  # a miss, or a stale/torn copy: fetch once
+
+
 def _predict(model: Booster, X: np.ndarray, feature_names: list[str] | None) -> np.ndarray:
     return model.predict(DMatrix(X, feature_names=feature_names))
 
@@ -98,7 +156,7 @@ def _predict(model: Booster, X: np.ndarray, feature_names: list[str] | None) -> 
 def validate_xpass(model: Booster, df: pl.DataFrame, *, threshold: float = 0.99) -> Dict[str, Any]:
     X = df.select(XPASS_FEATURES).to_numpy()
     ours = _predict(model, X, XPASS_FEATURES)
-    oracle = load_oracle_booster(ORACLE_DIR / "xpass_model.ubj", len(_ORACLE_XPASS_FEATURES))
+    oracle = load_oracle_booster(oracle_path("xpass_model.ubj"), len(_ORACLE_XPASS_FEATURES))
     ref = _predict(oracle, df.select(_ORACLE_XPASS_FEATURES).to_numpy(), None)
     r = pearson_correlation(ours, ref)
     return {
@@ -122,7 +180,7 @@ def _mean_gain(probs: np.ndarray) -> np.ndarray:
 def validate_fd(model: Booster, df: pl.DataFrame, *, threshold: float = 0.99) -> Dict[str, Any]:
     X = df.select(FD_FEATURES).to_numpy()
     ours = _mean_gain(_predict(model, X, FD_FEATURES))
-    oracle = load_oracle_booster(ORACLE_DIR / "fd_model.ubj", len(_ORACLE_FD_FEATURES))
+    oracle = load_oracle_booster(oracle_path("fd_model.ubj"), len(_ORACLE_FD_FEATURES))
     ref = _mean_gain(_predict(oracle, df.select(_ORACLE_FD_FEATURES).to_numpy(), None))
     r = pearson_correlation(ours, ref)
     return {
@@ -139,7 +197,7 @@ def validate_fd(model: Booster, df: pl.DataFrame, *, threshold: float = 0.99) ->
 def validate_two_pt(model: Booster, df: pl.DataFrame, *, threshold: float = 0.99) -> Dict[str, Any]:
     X = df.select(TWO_PT_FEATURES).to_numpy()
     ours = _predict(model, X, TWO_PT_FEATURES)
-    oracle = load_oracle_booster(ORACLE_DIR / "two_pt_model.ubj", len(TWO_PT_FEATURES))
+    oracle = load_oracle_booster(oracle_path("two_pt_model.ubj"), len(TWO_PT_FEATURES))
     ref = _predict(oracle, X, None)
     r = pearson_correlation(ours, ref)
     return {
@@ -314,7 +372,7 @@ def validate_fg(
             identify attempted (yardline, roof, era) cells. When None, falls
             back to the realistic yardline-range scoping.
     """
-    grid = pl.read_parquet(ORACLE_DIR / "fg_model_grid.parquet")
+    grid = pl.read_parquet(oracle_path("fg_model_grid.parquet"))
     # fg_model_roof "RE": first digit = roof (1 outdoors), second = era (1 >=2020)
     grid = grid.with_columns(
         pl.col("fg_model_roof").str.slice(0, 1).cast(pl.Int32).alias("fg_roof"),
@@ -413,7 +471,7 @@ def validate_punt(
         punt_weights: Optional ``{yardline_100: punt_count}`` weights; when None,
             every yardline is weighted equally (raw mean == gate metric).
     """
-    oracle = pl.read_parquet(ORACLE_DIR / "punt_data.parquet")
+    oracle = pl.read_parquet(oracle_path("punt_data.parquet"))
 
     def _marginal(df: pl.DataFrame) -> dict[float, dict[float, float]]:
         agg = df.group_by(["yardline_100", "yardline_after"]).agg(pl.col("pct").sum().alias("pct"))

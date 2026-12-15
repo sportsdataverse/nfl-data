@@ -152,9 +152,10 @@ def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
     for key in _EP_ORACLE_KEYS:
         if df.schema[key] != pin.schema[key]:
             raise ValueError(f"EP oracle key {key!r}: live {df.schema[key]} vs pin {pin.schema[key]}")
+    # The domain is the EP features' alone: the live ep is diagnostic, so a null there must not drop a row (1 of
+    # 39,100 in 1999, none in 2012 or 2025); rows the pin lacks still count against the match rate.
     domain = df.filter(
-        pl.col("ep").is_not_null()
-        & pl.col("yardline_100").is_not_null()
+        pl.col("yardline_100").is_not_null()
         & pl.col("posteam_timeouts_remaining").is_not_null()
         & pl.col("defteam_timeouts_remaining").is_not_null()
         & ((pl.col("down1") + pl.col("down2") + pl.col("down3") + pl.col("down4")) == 1)
@@ -299,12 +300,15 @@ def validate_ep(
     if "ep_live" in df.columns and len(df):
         # Reported, never gated: the rows where the live nflverse ep left the pin (#618 and later), and how this
         # model would score against the live column.
-        live = np.array(df["ep_live"].to_list(), dtype=np.float64)
+        live = np.array(df["ep_live"].to_list(), dtype=np.float64)  # null -> nan
+        has = ~np.isnan(live)
+        live, pin_ep, ours = live[has], ref_ep[has], our_ep[has]
         result["live_ep"] = {
-            "n_moved": int((np.abs(live - ref_ep) > 1e-6).sum()),
-            "live_minus_pin_mean": float((live - ref_ep).mean()),
-            "mae": float(np.abs(our_ep - live).mean()),
-            "bias": float((our_ep - live).mean()),
+            "n_moved": int((np.abs(live - pin_ep) > 1e-6).sum()),
+            "n_null": int((~has).sum()),
+            "live_minus_pin_mean": float((live - pin_ep).mean()) if has.any() else float("nan"),
+            "mae": float(np.abs(ours - live).mean()) if has.any() else float("nan"),
+            "bias": float((ours - live).mean()) if has.any() else float("nan"),
         }
     return result
 

@@ -15,6 +15,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 import pytest
 from model_training.play_level import validate as val
@@ -142,3 +143,14 @@ def test_the_loader_builds_the_ep_frame_through_the_pin(monkeypatch):
         val._load_pbp_for_validation([2016], Path("unused"))
     assert loaded == [[2016]] and seen["seasons"] == [2016]
     assert seen["frame"].height == 2380 and {"ep_live", "season"} <= set(seen["frame"].columns)
+
+
+def test_a_null_live_ep_keeps_the_row_and_the_diagnostics_finite():
+    # The pinned ep is the reference; a null in the live column must not shrink the gate frame.
+    fx = pl.read_parquet(FIXTURE)
+    fx = fx.with_columns(pl.when(pl.int_range(pl.len()) % 10 == 0).then(None).otherwise(pl.col("ep")).alias("ep"))
+    frame = _frame(fx)
+    assert frame.height == 2380
+    live = val.validate_ep(_shipped_ep_booster(), frame, min_plays=frame.height)["live_ep"]
+    assert live["n_null"] == frame["ep_live"].null_count() > 0
+    assert np.isfinite([live["mae"], live["bias"], live["live_minus_pin_mean"]]).all()

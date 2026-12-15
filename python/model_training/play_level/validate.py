@@ -1,7 +1,8 @@
 ﻿"""Parity gate for NFL EP/WP models.
 
-Compares model predictions against nflfastR reference values embedded in the
-nflverse PBP parquet (the ``ep`` and ``wp`` columns).
+Compares EP predictions against nflfastR's pre-#618 ``ep``, pinned in
+``models/oracles/nflverse_ep_pre618.parquet`` and joined to the live nflverse PBP
+(see :data:`EP_ORACLE_PIN`), and WP predictions against game outcomes.
 
 Gate criteria (from HANDOFF.md):
     - EP: Pearson correlation ≥ 0.98 with nflfastR ``ep`` column
@@ -38,6 +39,21 @@ EP_MAE_THRESHOLD = 0.10
 EP_BIAS_THRESHOLD = 0.03
 EP_MIN_PLAYS = 50_000
 
+_ORACLE_DIR = Path(__file__).resolve().parents[3] / "models" / "oracles"
+
+#: The EP oracle is pinned, not read from the live download. nflfastR #618 (merged 2026-11-16) values a score net of
+#: the next possession's expected points, and #644 rebuilt its EP model; nflverse republished every season with both.
+#: On 2016/2024/2025 the live ``ep`` moved on 99.5% of rows (2025: MAE 0.45, mean -0.39) and the class probabilities
+#: on 90%, so no unaffected partition is left to assert, and E[points] over the new class probabilities still misses
+#: the MAE floor (0.115) because they come from a different model. This model's labels (7/3/2 points) and the floors
+#: above follow the pre-#618 definition, so the gate scores against ``(game_id, play_id, ep)`` from the 2026-06-17
+#: nflverse download (provenance: ``models/oracles/README.md``). Features still come from the live download.
+EP_ORACLE_PIN = _ORACLE_DIR / "nflverse_ep_pre618.parquet"
+EP_ORACLE_PIN_SHA256 = "ad6ba793242f9893ec9fd81496f2b3a728dea5d4e654b37722593851db3eb9dc"
+#: Least share of the live gate rows that must find a pinned ``ep``; measured 100.00% on 2016/2024/2025 (2026-12-14).
+EP_ORACLE_MIN_MATCH = 0.99
+_EP_ORACLE_KEYS = ["game_id", "play_id"]
+
 # Point values indexed by class order (TD=6, Opp_TD=-6, …, No_Score=0)
 _EP_POINT_VALUES: np.ndarray = np.array(
     [EP_LABEL_TO_SCORE[cls] for cls in EP_CLASS_ORDER], dtype=np.float64
@@ -68,19 +84,7 @@ def _load_pbp_for_validation(
     df = load_local_pbp(seasons, data_dir=data_dir)
     df = make_model_mutations(df, nflfastr_roof=True)  # the EP frame's mapping; WP has no roof feature
 
-    # EP frame: compare on the EP model's domain — scrimmage plays with a valid down and
-    # non-null yardline/timeouts. This matches nflfastR's cal_data filter (MODELS.R requires
-    # non-null yardline + timeouts) and excludes kickoffs/PATs (down == NA), which nflfastR
-    # does NOT score with the raw model — it substitutes features (yardline=75/80, down1=1)
-    # at inference (helper_add_ep_wp.R). Comparing raw-feature kickoffs would be
-    # apples-to-oranges; on the model's actual domain our EP matches nflfastR ~0.995.
-    ep_df = df.filter(
-        pl.col("ep").is_not_null()
-        & pl.col("yardline_100").is_not_null()
-        & pl.col("posteam_timeouts_remaining").is_not_null()
-        & pl.col("defteam_timeouts_remaining").is_not_null()
-        & ((pl.col("down1") + pl.col("down2") + pl.col("down3") + pl.col("down4")) == 1)
-    ).select([*EP_FEATURES, "ep"])
+    ep_df = _ep_oracle_frame(df, seasons)
 
     # WP frame: regulation plays with non-null wp reference and outcome label.
     # compute_winner adds the `wp_label` (posteam-won 0/1) column the gate scores
@@ -97,6 +101,90 @@ def _load_pbp_for_validation(
     ).select([*WP_SPREAD_FEATURES, "wp", pl.col("wp_label").alias("label")])
 
     return ep_df, wp_df
+
+
+def _read_ep_oracle_pin() -> pl.DataFrame:
+    """Read :data:`EP_ORACLE_PIN`, refusing a file whose sha256 is not :data:`EP_ORACLE_PIN_SHA256`."""
+    import hashlib
+    import io
+
+    raw = EP_ORACLE_PIN.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != EP_ORACLE_PIN_SHA256:
+        raise ValueError(f"{EP_ORACLE_PIN.name} sha256 {digest} != pinned {EP_ORACLE_PIN_SHA256}; the EP oracle moved")
+    return pl.read_parquet(io.BytesIO(raw))
+
+
+def _ep_oracle_frame(df: pl.DataFrame, seasons: List[int]) -> pl.DataFrame:
+    """The EP gate frame: live features joined to the pinned pre-#618 ``ep`` (see :data:`EP_ORACLE_PIN`).
+
+    Rows are the EP model's domain: scrimmage plays with a valid down and non-null yardline/timeouts. This matches
+    nflfastR's cal_data filter (MODELS.R requires non-null yardline + timeouts) and excludes kickoffs/PATs
+    (down == NA), which nflfastR does NOT score with the raw model: it substitutes features (yardline=75/80,
+    down1=1) at inference (helper_add_ep_wp.R). The live ``ep`` is kept as ``ep_live`` so the gate can report how
+    far the upstream column has drifted from the pin; it is never scored.
+
+    Args:
+        df: Live nflverse PBP after ``make_model_mutations``, with ``game_id`` and ``play_id``.
+        seasons: Seasons being validated; each must be in the pin.
+
+    Returns:
+        ``[*EP_FEATURES, "ep", "ep_live"]`` where ``ep`` is the pinned oracle value.
+
+    Raises:
+        ValueError: A season is not pinned, the key dtypes differ, or fewer than :data:`EP_ORACLE_MIN_MATCH` of the
+            live domain rows find a pinned ``ep``.
+    """
+    pin = _read_ep_oracle_pin()
+    missing = sorted(set(seasons) - set(pin["season"].unique().to_list()))
+    if missing:
+        raise ValueError(
+            f"no pre-#618 EP oracle pinned for {missing}: nflverse's ep for those seasons nets the next possession "
+            f"(nflfastR #618) and cannot gate this model; pinned seasons are {sorted(pin['season'].unique())}"
+        )
+    for key in _EP_ORACLE_KEYS:
+        if df.schema[key] != pin.schema[key]:
+            raise ValueError(f"EP oracle key {key!r}: live {df.schema[key]} vs pin {pin.schema[key]}")
+    domain = df.filter(
+        pl.col("ep").is_not_null()
+        & pl.col("yardline_100").is_not_null()
+        & pl.col("posteam_timeouts_remaining").is_not_null()
+        & pl.col("defteam_timeouts_remaining").is_not_null()
+        & ((pl.col("down1") + pl.col("down2") + pl.col("down3") + pl.col("down4")) == 1)
+    ).rename({"ep": "ep_live"})
+    joined = domain.join(pin.select(*_EP_ORACLE_KEYS, "ep"), on=_EP_ORACLE_KEYS, how="left")
+    matched = joined.filter(pl.col("ep").is_not_null())
+    rate = matched.height / domain.height if domain.height else 0.0
+    if rate < EP_ORACLE_MIN_MATCH:
+        raise ValueError(
+            f"only {rate:.2%} of {domain.height:,} live EP rows found a pinned ep (floor {EP_ORACLE_MIN_MATCH:.0%}); "
+            "the nflverse keys changed or the pin is incomplete"
+        )
+    return matched.select([*EP_FEATURES, "ep", "ep_live"])
+
+
+def build_ep_oracle_pin(seasons: List[int], source_dir: Path, out: Path = EP_ORACLE_PIN) -> str:
+    """Write the pinned EP oracle from pre-#618 nflverse PBP and return its sha256.
+
+    Run once, from a download made before nflfastR #618 (2026-11-16); a later download carries the new ``ep``.
+
+    Args:
+        seasons: Seasons to pin.
+        source_dir: Directory of ``pbp_{season}.parquet`` nflverse downloads.
+        out: Output parquet.
+
+    Returns:
+        sha256 of the written file, to store in :data:`EP_ORACLE_PIN_SHA256`.
+    """
+    import hashlib
+
+    frames = [
+        pl.read_parquet(Path(source_dir) / f"pbp_{s}.parquet", columns=["season", *_EP_ORACLE_KEYS, "ep"])
+        for s in seasons
+    ]
+    pin = pl.concat(frames).filter(pl.col("ep").is_not_null()).sort(_EP_ORACLE_KEYS)
+    pin.write_parquet(out, compression="zstd", compression_level=19, statistics=False)
+    return hashlib.sha256(Path(out).read_bytes()).hexdigest()
 
 
 # ---------------------------------------------------------------------------
@@ -190,7 +278,7 @@ def validate_ep(
     mae = float(np.abs(our_ep - ref_ep).mean()) if len(df) else float("nan")
     bias = float((our_ep - ref_ep).mean()) if len(df) else float("nan")
 
-    return {
+    result = {
         "correlation": r,
         "mae": mae,
         "bias": bias,
@@ -199,6 +287,17 @@ def validate_ep(
         ),
         "n_plays": len(df),
     }
+    if "ep_live" in df.columns and len(df):
+        # Reported, never gated: the rows where the live nflverse ep left the pin (#618 and later), and how this
+        # model would score against the live column.
+        live = np.array(df["ep_live"].to_list(), dtype=np.float64)
+        result["live_ep"] = {
+            "n_moved": int((np.abs(live - ref_ep) > 1e-6).sum()),
+            "live_minus_pin_mean": float((live - ref_ep).mean()),
+            "mae": float(np.abs(our_ep - live).mean()),
+            "bias": float((our_ep - live).mean()),
+        }
+    return result
 
 
 def check_ep_roof_mapping(ep_model_path: Path) -> None:
@@ -303,6 +402,11 @@ def run_parity_gate(
     print(f"[validate] EP correlation = {ep_result['correlation']:.4f} (≥ {ep_correlation_threshold}), "
           f"MAE = {ep_result['mae']:.4f} (≤ {EP_MAE_THRESHOLD}), bias = {ep_result['bias']:+.4f} "
           f"(|·| ≤ {EP_BIAS_THRESHOLD}) → {'PASS' if ep_result['gate_pass'] else 'FAIL'}")
+    if "live_ep" in ep_result:
+        live = ep_result["live_ep"]
+        print(f"[validate] EP oracle: pinned pre-#618 ep; the live nflverse ep differs on {live['n_moved']:,} of "
+              f"{ep_result['n_plays']:,} rows (mean {live['live_minus_pin_mean']:+.4f}); vs live: MAE "
+              f"{live['mae']:.4f}, bias {live['bias']:+.4f} (reported, not gated)")
 
     print(f"[validate] WP: {len(wp_df):,} reference plays from {sample_seasons}")
     wp_result = validate_wp(
@@ -345,9 +449,6 @@ DAKOTA_STABILITY_MARGIN_FLOOR: float = 0.15
 DAKOTA_GAM_FIDELITY_FLOOR: float = 0.80
 #: Minimum pairs before the correlations mean anything.
 DAKOTA_MIN_PAIRS: int = 100
-
-_ORACLE_DIR = Path(__file__).resolve().parents[3] / "models" / "oracles"
-
 
 def dakota_gam_predict(cpoe: np.ndarray, epa_per_play: np.ndarray) -> np.ndarray:
     """Evaluate the published nflfastR dakota GAM from its committed term curves.

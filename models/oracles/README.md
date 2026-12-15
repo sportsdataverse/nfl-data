@@ -7,7 +7,7 @@ from the upstream R object and is pinned to the source commit named below.
 
 The larger converted boosters (`fd_model.ubj`, `xpass_model.ubj`, …) are NOT here —
 they live outside the repo at `validate.ORACLE_DIR` because of their size. These
-four files are committed precisely because they are small enough that the gate and
+files are committed because they are small enough that the gate and
 the docs should not depend on a machine-local path.
 
 | file | bytes | what it is |
@@ -16,6 +16,7 @@ the docs should not depend on a machine-local path.
 | `dakota_gam_terms.csv` | ~59 K | nflfastR `dakota` GAM partial-effect curves |
 | `dakota_gam_intercept.txt` | 20 | that GAM's intercept |
 | `dakota_gam_check.csv` | ~1.4 K | 25 `predict.gam` values that pin the interpolation |
+| `nflverse_ep_pre618.parquet` | ~2.6 M | nflverse `ep` before nflfastR #618, the EP gate's oracle |
 
 ## `fg_model_grid_nfl4th.csv`
 
@@ -69,6 +70,51 @@ grid <- expand.grid(yardline_100 = 1:99,
 grid$prob <- as.numeric(predict(fg_model, newdata = grid, type = "response"))
 write.csv(grid, "fg_model_grid_nfl4th.csv", row.names = FALSE)
 ```
+
+## `nflverse_ep_pre618.parquet`
+
+- **Why it is pinned**: nflfastR #618 (merged 2026-11-16) values a score net of the
+  expected points of the possession that follows, and #644 rebuilt nflfastR's EP model;
+  nflverse republished every season with both. Against the 2026-12-01 downloads, the
+  live `ep` moved on 46,886 of 47,109 rows in 2016, 48,654 of 48,922 in 2024 and
+  47,960 of 48,201 in 2025 (mean -0.33 to -0.39), and the class probabilities
+  (`td_prob` …) on 90%. No unaffected partition is left to gate on, and E[points] over
+  the new class probabilities misses the MAE floor (0.115 on 2024-2025) because they
+  come from a different model. This repo's EP model is labelled 7/3/2 like the
+  pre-#618 one, and the gate floors were measured against it, so the gate scores
+  against this pin (`validate.EP_ORACLE_PIN`). The shipped booster scored on the live
+  column gets MAE 0.54 and bias +0.49 on 2025, a failure that says nothing about it.
+- **Source**: `nflverse/nflverse-data` release `pbp`, `play_by_play_<season>.parquet`,
+  downloaded through `sportsdataverse.nfl.load_nfl_pbp` on 2026-06-17 (2025 on
+  2026-06-24) into `python/.cache/nflverse_pbp/pbp_<season>.parquet`, before #618.
+  Source sha256:
+
+  | season | sha256 | bytes |
+  |---|---|---:|
+  | 1999 | `6263ca0dcafed4110f1da80be5126eedc2fba948b3de111dc2e8dd94165ce595` | 8,919,340 |
+  | 2005 | `f8292af789c9cbcd4ba80029866f37640316aaee8d5f8c9199dbc134aa19b6f5` | 9,734,197 |
+  | 2012 | `6f0d93d05188c3614ad39ce454a9b269d9509c0aa8ba931c7b4ba5f1a4390ebe` | 12,601,809 |
+  | 2016 | `b463991a756f6c36edefc91fd458e373f27e99dda0aed4560f73c53e5b681e79` | 12,638,347 |
+  | 2019 | `21e17daf6f4fa4654bebfc3bf97e0077731ab8ecc43f9b3125d879be3d4e37ff` | 12,483,736 |
+  | 2022 | `ea18c6b92fb2390327a0dcaef628d7b1a726b9b9399c668839244716e302048b` | 13,404,468 |
+  | 2023 | `dd42da597b12a47b00c4ced90888e7b7b16152f0019c8f5a059e9902a571f8a1` | 13,384,585 |
+  | 2024 | `418ceb1b794c61d6f9d23aecc76bb6c8cc2f3a63941a8b5aed0c5ee928591844` | 13,409,696 |
+  | 2025 | `1b72717cbad9219dd91e80bd339f18612a0f69d519dfb7e8f2366359d1206b6b` | 13,264,088 |
+
+- **What it is**: `season`, `game_id`, `play_id`, `ep` for every row with a non-null
+  `ep` in those nine seasons (428,100 rows): the eight seasons the EP floors were
+  measured on (2026-10-27) plus 2016. Written by `validate.build_ep_oracle_pin`; its
+  sha256 is `validate.EP_ORACLE_PIN_SHA256` and the gate refuses any other file.
+- **How the gate uses it**: features come from the live download; the pinned `ep`
+  joins on `(game_id, play_id)` (dtypes asserted, at least 99% of the live gate rows
+  must match; 100.00% on 2016/2024/2025). A season outside the pin fails the gate
+  instead of falling back to the live column. The live `ep` is kept and reported (rows
+  moved, MAE and bias against it), never gated.
+- **Check**: on the threshold seasons the pinned gate reproduces the 2026-10-27 numbers
+  exactly (r 0.9967, MAE 0.0904, bias +0.0288, 324,927 plays), and on the post-#618
+  2016/2024/2025 downloads it gives the same per-season numbers as the June cache.
+- **Never** rebuild it from a download made after 2026-11-16. Adopting #618's
+  definition is a model decision (relabel and refit), not a fixture refresh.
 
 Re-export only to pick up a genuine upstream model change, and update the commit
 SHAs above when you do — a fixture whose provenance line is stale is worse than no

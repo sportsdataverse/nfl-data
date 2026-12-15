@@ -253,6 +253,26 @@ jobs:
             --out out/nfl_defense_vs_position \
             --publish
 
+      # ── 14a. Team boards (stages 12-14) ──
+      # Adjusted breakdowns, special teams by phase and the team-week profile, from the same
+      # model_pbp parquets; each publishes its own tag + manifest row. All three run even when one
+      # fails (the step then exits 1). A season with no regular-season play or second game writes
+      # nothing and exits 0. Gated on the pbp PUBLISH: no board of pbp the release does not carry.
+      - name: Build + publish team boards (stages 12-14)
+        if: ${{ !cancelled() && steps.publish_model_pbp.outcome == 'success' }}
+        working-directory: nfl-data/python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          SEASONS: ${{ steps.seasons.outputs.seasons }}
+        run: |
+          rc=0
+          for stage in nfl_data_12_adjusted_breakdowns nfl_data_13_special_teams_phase \
+              nfl_data_14_team_week_profile; do
+            uv run --no-sync python -m "$stage" --seasons "$SEASONS" --pbp-dir out/model_pbp \
+              --publish || rc=1
+          done
+          exit $rc
+
       # ── 14b. Player WAR (nflWAR method, sdv-py nfl_player_war), weekly ──
       # About 20 min a season at 200 resamples, so the schedule runs it on Tuesdays only
       # (after Monday night's game is in); a dispatch always runs it. Seasons before 2006

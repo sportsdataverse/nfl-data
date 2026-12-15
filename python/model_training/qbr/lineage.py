@@ -20,11 +20,11 @@ A booster fit on a random 9,000 of the 10,172 rows with subsample 0.904 passes e
 points are still frame midpoints and its covers still average 0.8 x 10,172. colsample_bytree is pinned only to
 [2/3, 5/6): 0.7 passes. So the trees confirm the recipe, and qbr_xgb.R at 9ef6010 supplies subsample 0.8 and
 colsample_bytree 0.8 (tests/test_qbr_trainer.py pins those to the script as cited literals). Given subsample 0.8,
-the frame is all 10,172 rows. lambda (2 passes), gamma and min_child_weight are not identified either. The
-shipped booster's smallest leaf cover is 1.0, consistent with min_child_weight 1. The script sets none of the
-three, so they are xgboost defaults.
+the frame is all 10,172 rows. lambda, gamma and min_child_weight are not identified either (lambda 2, gamma 1 and
+min_child_weight 5 each pass). 9ef6010's script sets none of the three, and the uncommitted 45-round edit is
+assumed to have left them unchanged, so they are taken as xgboost defaults; the tests pin the parameter set.
 
-Positive control: cfb_qbr 9ef6010's own 25-round booster (git blob 39ba8b28), converted once with xgboost 2.1.4,
+Positive control (one-off, 2026-12-15): cfb_qbr 9ef6010's own 25-round booster (git blob 39ba8b28), converted with xgboost 2.1.4,
 predicts the csv's ``exp_qbr`` to 6e-14. It passes every check at 25 rounds: 364 of 364 midpoints, mean root
 cover 8,140.9. Mutations seen red: ``hist`` (frame and eta), eta 0.25, colsample 1.0, subsample 1.0 and 0.7,
 44 rounds, depth 5, and the shipped booster read against a season-level subset of the frame.
@@ -40,6 +40,8 @@ import hashlib
 import importlib.util
 import json
 import math
+import platform
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -65,6 +67,14 @@ NFL_SLICE_ROWS = 573
 #: 3.76-4.42 and Spearman gap within 0.01 (2026-12-14); ten exact seeds r 0.9928-0.9945, MAE 1.44-1.68, p95 3.74-4.64
 #: and Spearman gap 0.0017-0.0076 (2026-12-15, models/qbr/qbr_rebuild.json). Never widen these to make a rebuild pass.
 MIN_R, MAX_MAE, MAX_P95, MAX_SPEARMAN_GAP = 0.99, 2.0, 5.0, 0.01
+#: The seed-0 CPU rebuild's bytes, per xgboost version and platform. Each is stable across thread counts (1, 4 and
+#: all), but xgboost's row and column sampling draws a different stream from the same seed on Windows (MSVC) and Linux
+#: (libstdc++), so each platform has its own. Linux measured from the CI wheel (manylinux_2_28) under WSL Ubuntu
+#: 22.04 and in tests.yml (2026-12-15). Rerun stage 12 on each platform when the recipe or xgboost moves.
+REBUILD_SHA256 = {
+    "3.2.0/win32-AMD64": "8c3f0261d19df2785504abf49ee605d0c1c4978410eaf24824045a6c7e6620ca",
+    "3.2.0/linux-x86_64": "d8d057d6986605b115b82f0c460ce34122f3aaba0808465bdd2e0e7d91651d4c",
+}
 #: Standard errors the mean root cover may sit from ``subsample * n_rows``. The shipped booster sits 0.7 away.
 COVER_Z = 4.0
 #: Leaf value / base weight is eta up to float32 rounding.
@@ -260,11 +270,20 @@ def rebuild_gate(
     }
 
 
+def platform_key() -> str:
+    """``<xgboost version>/<sys.platform>-<machine>``: the key of :data:`REBUILD_SHA256`."""
+    import xgboost as xgb
+
+    return f"{xgb.__version__}/{sys.platform}-{platform.machine()}"
+
+
 def code_digest() -> str:
-    """sha256 over model_training/qbr's .py files (the stage fingerprint's code half): the record is stale when it moves."""
+    """sha256 over model_training/qbr's .py files and the stage-12 entry: the record is stale when either moves."""
     from model_training import fingerprint
 
-    return fingerprint.code_digest(Path(__file__).resolve().parent)
+    h = hashlib.sha256(fingerprint.code_digest(Path(__file__).resolve().parent).encode())
+    h.update((QBR_DIR.parents[1] / "python" / "nfl_model_12_qbr.py").read_bytes())
+    return h.hexdigest()
 
 
 def input_hashes() -> dict[str, str]:
@@ -346,7 +365,12 @@ def gate_record(rebuild_path: Path, gate: dict, *, seed: int, sweep: dict | None
             "polars": pl.__version__,
             "sportsdataverse": version("sportsdataverse"),
         },
-        "rebuild": {"sha256": rebuild_sha, "matches_shipped": rebuild_sha == SHIPPED_SHA256},
+        "rebuild": {
+            "sha256": rebuild_sha,
+            "platform": platform_key(),
+            "matches_pin": rebuild_sha == REBUILD_SHA256.get(platform_key()),
+            "matches_shipped": rebuild_sha == SHIPPED_SHA256,
+        },
         "byte_identity": BYTE_IDENTITY,
         **{k: gate[k] for k in ("fingerprints", "recipe_checks", "nfl_2023", "cfb_training_frame")},
         "seed_sweep": sweep,

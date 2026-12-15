@@ -209,7 +209,25 @@ def test_the_bundle_never_stages_a_frozen_model():
     assert bundle.stage_artifacts(["12", "fg"]) == ["fg_model.ubj"]
 
 
-def test_the_pipeline_matrix_runs_every_stage():
-    wf = (ROOT / ".github" / "workflows" / "nfl_model_pipeline.yml").read_text(encoding="utf-8")
-    matrix = set(re.findall(r"^\s+- (nfl_model_\d\d_\w+)\s*$", wf, flags=re.M))
-    assert matrix == {p.stem for p in _stage_files()}
+
+def test_publishing_only_a_frozen_stage_is_a_clear_no_op(capsys):
+    from types import SimpleNamespace
+
+    from nfl_model_publish import bundle
+
+    args = SimpleNamespace(stages="12", publish=True, dry_run=False)  # returns before it reads any other field
+    assert bundle.main(args) == 0
+    assert "nothing to publish" in capsys.readouterr().out
+
+
+def test_the_pipeline_runs_every_stage_and_publish_never_waits_on_a_frozen_one():
+    """The matrix runs every suite stage. Each frozen stage runs in its own job, which ``publish`` does not need, so a
+    frozen gate's failure turns the run red without blocking the publish of the rest."""
+    wf_text = (ROOT / ".github" / "workflows" / "nfl_model_pipeline.yml").read_text(encoding="utf-8")
+    jobs = yaml.safe_load(wf_text)["jobs"]
+    frozen = {Path(m["stage"]).stem for m in _frozen().values()}
+    assert set(jobs["stage"]["strategy"]["matrix"]["stage"]) == {p.stem for p in _stage_files()} - frozen
+    assert jobs["publish"]["needs"] == "stage"
+    for stem in frozen:
+        runs = [j for j in jobs.values() if any(f"python -m {stem}" in (st.get("run") or "") for st in j["steps"])]
+        assert len(runs) == 1 and "continue-on-error" not in runs[0], stem

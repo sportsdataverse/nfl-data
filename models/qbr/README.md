@@ -57,8 +57,9 @@
   these rows at subsample 0.904 passes every check. colsample_bytree is pinned only to [2/3, 5/6). The script
   supplies subsample and colsample_bytree 0.8; given those, the frame is all 10,172 rows.
   - **Frame.** Exact greedy splits fall at float32 midpoints of two values of the split column. All 620 of the
-    booster's split points are midpoints of two values in this frame, so no season-level subset was the frame. As a null, the same thresholds moved by a
-    relative 1e-4 hit 187. Without the 227 rows of 2021 the booster hits 597; on 2014–2019 alone, 545.
+    booster's split points are midpoints of two values in this frame, so no season-level subset was the frame.
+    Without the 227 rows of 2021 the booster hits 597; on 2014–2019 alone, 545; without any one season, 500–597.
+    As a null, the same thresholds moved by a relative 1e-4 hit 187 (a one-off measurement, 2026-12-15).
   - **Rows.** With squared error each sampled row adds 1 to a root's cover. The mean root cover over the 45 trees is
     8,133.2, against 0.8 × 10,172 = 8,137.6 (standard error 6.0). A frame with one more week of 2021 (about 110
     rows) would sit 15 standard errors away.
@@ -66,10 +67,12 @@
   - **colsample_bytree in [2/3, 5/6)**: no tree splits on more than 4 of the 6 features, and 33 trees use all 4.
   - **Leaf cover** is 0.795 of the frame rows that reach the leaf (tree 0), as subsample 0.8 on this frame gives.
   - **Read directly**: 45 trees, all depth 4, base_score 0.5. lambda, gamma and min_child_weight are not identified
-    (lambda 2 passes every check); the script never sets them, so they are xgboost's defaults, and the tests pin
-    them to the script.
-  - **Positive control.** cfb_qbr 9ef6010's own 25-round booster (blob `39ba8b28`, converted once with xgboost
-    2.1.4) predicts the csv's `exp_qbr` to 6e-14, so its frame is certain. It passes every check at 25 rounds: 364
+    (lambda 2, gamma 1 and min_child_weight 5 each pass the full gate). 9ef6010's script sets none of them, and the
+    uncommitted 45-round edit is assumed to have left them unchanged, which the trees cannot check. So they are
+    taken as xgboost's defaults, and the tests pin the parameter set to the script's.
+  - **Positive control** (a one-off measurement, 2026-12-15, on xgboost 2.1.4, the last line that reads the 2021
+    binary format; no converted booster is committed). cfb_qbr 9ef6010's own 25-round booster (blob `39ba8b28`)
+    predicts the csv's `exp_qbr` to 6e-14, so its frame is certain. It passes every check at 25 rounds: 364
     of 364 midpoints, mean root cover 8,140.9. Its trees differ from the 45-round booster's from tree 0 on (another
     random stream). The 2021 blob converted the same way predicts identically to today's `qbr_model.ubj`.
 - **What cannot be recovered: the random stream.** `qbr_xgb.R` calls no `set.seed`, and R xgboost draws subsample
@@ -77,7 +80,9 @@
   re-save. The gate holds a CPU rebuild to the recipe exactly (the same checks, all of which pass on the shipped
   booster) and to the shipped predictions within seed noise, on the NFL slice: r ≥ 0.99, MAE ≤ 2.0, p95 |diff| ≤ 5.0
   QBR points, and Spearman vs ESPN within 0.01. Ten exact-method seeds scored r 0.9928–0.9945, MAE 1.44–1.68 and p95
-  3.74–4.64. The committed record holds its own sweep.
+  3.74–4.64. The committed record holds its own sweep. The seed-0 CPU rebuild is byte-stable on a platform (1, 4
+  and all threads agree), but Windows and Linux draw different sampling streams from one seed:
+  `lineage.REBUILD_SHA256` pins each (xgboost 3.2.0: Windows `8c3f0261…`, Linux `d8d057d6…`).
 - **Device.** The 2021 fit ran on the CPU (exact greedy has no GPU implementation), so stage 12 trains on the CPU.
   `train_qbr(device="cuda")` exists for exploratory fits; it swaps in `hist`, so its boosters fail the frame check
   and are never a rebuild.

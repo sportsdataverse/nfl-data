@@ -36,8 +36,9 @@ blow-up plays (`EPA < −5 → −5`, fumble → −3.5).
 
 **Algorithm.** XGBoost regression (`objective=reg:squarederror`, 45
 rounds, depth 4, eta 0.2, subsample and colsample_bytree 0.8, base_score
-0.5, exact greedy splits) from `qbr_xgb.R`, confirmed by the shipped
-trees. The
+0.5, exact greedy splits) from `qbr_xgb.R`; the shipped trees confirm
+eta, depth, rounds and base_score, and the frame given the script’s
+subsample. The
 training target is ESPN’s opponent-adjusted *college* Total QBR
 (`adj_qbr`): the booster is Akshay Easwaran’s 2021 xQBR
 (akeaswaran/cfb_qbr), never refit on NFL data. It was fit on 2021-09-19

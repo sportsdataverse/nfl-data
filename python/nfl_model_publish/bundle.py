@@ -389,6 +389,9 @@ def publish_bundle(
 def main(args) -> int:
     """``nfl_model_publish bundle``: stage the bundle, then (``--publish`` / ``--dry-run``) upload it."""
     required = stage_artifacts(args.stages.split()) if args.stages is not None else ()
+    if args.stages and args.stages.split() and not required:
+        print(f"bundle: nothing to publish: the selected stages ({args.stages}) are frozen models")
+        return 0
     prior = fetch_manifest(args.tag, args.repo) if (args.publish or args.dry_run) else None
     files, missing = stage_bundle(args.models, args.decision_out, args.stage_dir, prior, required)
     for name in missing:

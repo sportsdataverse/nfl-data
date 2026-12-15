@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         sweep = lineage.seed_sweep(args.seed_sweep) if args.seed_sweep else None
         record = lineage.gate_record(booster_path, gate, seed=args.seed, sweep=sweep)
         record_path.parent.mkdir(parents=True, exist_ok=True)
-        record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n")
         nfl = gate["nfl_2023"]
         failed = {k: [c for c, ok in v.items() if not ok] for k, v in gate["recipe_checks"].items()}
         print(

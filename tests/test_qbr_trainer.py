@@ -148,9 +148,24 @@ SCRIPT_9EF6010 = {
 }
 
 
-def test_the_parameters_the_trees_cannot_pin_are_the_scripts():
+def test_the_parameters_the_trees_cannot_pin_are_the_scripts(monkeypatch):
+    # The script's values, plus only what the port has to say explicitly: eval_metric (logging), base_score (the 2021
+    # default xgboost >= 2 would otherwise estimate) and tree_method (what 2021's "auto" chose). Anything else, such as
+    # lambda, alpha or max_delta_step, would change the recipe without any tree check seeing it.
     assert {k: qbr.QBR_PARAMS[k] for k in SCRIPT_9EF6010} == SCRIPT_9EF6010
-    assert "lambda" not in qbr.QBR_PARAMS and "reg_lambda" not in qbr.QBR_PARAMS  # xgboost's default 1, as in 2021
+    assert set(qbr.QBR_PARAMS) == set(SCRIPT_9EF6010) | {"eval_metric", "base_score", "tree_method"}
+    import xgboost as xgb
+
+    seen = {}
+
+    def spy(params, dtrain, num_boost_round, **kw):
+        seen.update(params=params, rounds=num_boost_round, kw=kw)
+        raise RuntimeError("spied")
+
+    monkeypatch.setattr(xgb, "train", spy)
+    with pytest.raises(RuntimeError, match="spied"):
+        qbr.train_qbr(seed=3)
+    assert seen == {"params": {**qbr.QBR_PARAMS, "seed": 3, "device": "cpu"}, "rounds": qbr.QBR_ROUNDS, "kw": {}}
 
 
 def test_the_committed_gate_record_is_todays_recipe_and_passes():
@@ -179,17 +194,29 @@ def test_the_committed_gate_record_is_todays_recipe_and_passes():
     assert rec["verdict"] == "PASS"
 
 
-def test_a_cpu_rebuild_is_the_recorded_rebuild_byte_for_byte():
-    """The stage-12 rebuild is deterministic on the CPU (1, 4 and all threads give the same bytes, 2026-12-15): a
-    rebuild on the record's xgboost reproduces the recorded sha256, as stage 10's rebuild does for the decision WP."""
+def test_a_cpu_rebuild_is_the_pinned_rebuild_byte_for_byte():
+    """A seed-0 CPU rebuild is deterministic per platform (1, 4 and all threads give the same bytes), but Windows and
+    Linux draw different sampling streams from one seed, so lineage.REBUILD_SHA256 pins one sha256 per xgboost version
+    and platform. A platform or xgboost without a pin fails: rerun stage 12 there and add it."""
     import hashlib
 
-    import xgboost as xgb
-
+    raw = bytes(qbr.train_qbr(seed=0).save_raw("ubj"))
+    live = hashlib.sha256(raw).hexdigest()
+    key = lineage.platform_key()
+    assert key in lineage.REBUILD_SHA256, f"no pinned rebuild for {key}: this rebuild is {live}; rerun stage 12 and pin it"
+    assert live == lineage.REBUILD_SHA256[key], f"{key}: rebuild {live}, pinned {lineage.REBUILD_SHA256[key]}"
     rec = json.loads(RECORD.read_text(encoding="utf-8"))
-    assert xgb.__version__ == rec["recipe"]["xgboost"], (
-        f"record written on xgboost {rec['recipe']['xgboost']}, this is {xgb.__version__}: rerun stage 12 "
-        "(python -m nfl_model_12_qbr --force --seed-sweep 10 --record ../models/qbr/qbr_rebuild.json)"
-    )
-    raw = bytes(qbr.train_qbr(seed=rec["recipe"]["seed"]).save_raw("ubj"))
-    assert hashlib.sha256(raw).hexdigest() == rec["rebuild"]["sha256"]
+    assert rec["recipe"]["seed"] == 0 and rec["rebuild"]["matches_pin"]
+    assert rec["rebuild"]["sha256"] == lineage.REBUILD_SHA256[rec["rebuild"]["platform"]]
+
+
+def test_the_record_numbers_are_this_rebuilds_on_the_records_platform():
+    """Where the record was written, a live rebuild gives the record's fingerprint and NFL numbers. Elsewhere the
+    byte pin above ties the rebuild to its platform's pinned bytes, and test_a_cpu_rebuild_passes_the_gate gates it."""
+    rec = json.loads(RECORD.read_text(encoding="utf-8"))
+    if rec["rebuild"]["platform"] != lineage.platform_key():
+        pytest.skip(f"record written on {rec['rebuild']['platform']}, this is {lineage.platform_key()}")
+    gate = lineage.rebuild_gate(_rebuild(0), shipped=_shipped())
+    assert gate["fingerprints"] == rec["fingerprints"]
+    for k in ("r", "mae", "p95_abs_diff", "spearman_gap"):
+        assert gate["nfl_2023"][k] == pytest.approx(rec["nfl_2023"][k], rel=1e-9, abs=1e-12)

@@ -59,9 +59,6 @@ jobs:
     name: ${{ matrix.stage }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
-    # Stage 12 (frozen QBR) gates a booster sdv-py ships, not one this workflow publishes: its failure (sdv-py
-    # replaced the booster, or the lineage broke) stays red on its own job but does not block publishing the rest.
-    continue-on-error: ${{ matrix.stage == 'nfl_model_12_qbr' }}
     strategy:
       fail-fast: false
       matrix:
@@ -77,7 +74,6 @@ jobs:
           - nfl_model_09_fg
           - nfl_model_10_wp
           - nfl_model_11_punt
-          - nfl_model_12_qbr
 
     steps:
       # Selector match in bash (accepts stage numbers, model names, or full
@@ -101,13 +97,12 @@ jobs:
               fi
             done
           fi
-          # Stage 12 (frozen QBR) needs only committed inputs and runs in a dry run too.
           # The decision stages (06-11) validate against nfl4th oracle artifacts that exist only
           # on a workstation (decision_models/validate.py ORACLE_DIR): on a runner they fail at
           # the gate. Stage 10 is the exception: it fetches its oracle from the nfl4th release
           # (validate.load_wp_oracle, sha256-pinned). A dry run skips them all, loudly. The cron
           # and a plain dispatch still run them.
-          if [ "${DRY_RUN}" = "true" ] && [ "${NUM}" -ge 6 ] && [ "${NUM}" -le 11 ]; then
+          if [ "${DRY_RUN}" = "true" ] && [ "${NUM}" -ge 6 ]; then
             SELECTED=false
             echo "::warning ::${STAGE} skipped in dry run: its oracle inputs (sdv-py-stats/dev/nfl4th_artifacts) are not on the runner"
           fi
@@ -156,7 +151,7 @@ jobs:
         if: steps.sel.outputs.selected == 'true'
         working-directory: nfl-data/python
         run: |
-          uv run --no-sync --project .. python -c "import model_training.play_level, model_training.decision_models, model_training.qbr.lineage; print('trainer surface OK')"
+          uv run --no-sync --project .. python -c "import model_training.play_level, model_training.decision_models; print('trainer surface OK')"
 
       - name: Run stage
         if: steps.sel.outputs.selected == 'true'
@@ -171,10 +166,6 @@ jobs:
             nfl_model_0[6-9]_*|nfl_model_1[01]_*)
               if [ -n "${NROUNDS}" ]; then EXTRA="--nrounds ${NROUNDS}"; fi
               if [ "${DRY_RUN}" = "true" ]; then EXTRA="--nrounds 20 --force --allow-skip"; fi
-              ;;
-            nfl_model_12_*)
-              # frozen QBR: CPU rebuild of the shipped booster from the committed frame; no download, never published
-              if [ "${DRY_RUN}" = "true" ]; then EXTRA="--force"; fi
               ;;
             nfl_model_01_*)
               # EP trains on 1999-2019 only and gates itself on the full window; a dry run's two seasons are
@@ -203,6 +194,71 @@ jobs:
             nfl-data/python/models/*.json
             nfl-data/python/out/**
             nfl-data/models/ledger.jsonl
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Stage 12 (frozen QBR) in its own job: it gates a booster sdv-py ships, not one this workflow publishes, so
+  # `publish` does not need it, and its failure (sdv-py replaced the booster, or the lineage broke) turns the run
+  # red. CPU only (exact greedy, as the 2021 fit). Needs only committed inputs, so a dry run runs it too.
+  qbr:
+    name: nfl_model_12_qbr (frozen)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check stage selection
+        id: sel
+        env:
+          STAGES: ${{ inputs.stages }}
+        run: |
+          SELECTED=true
+          if [ -n "${STAGES//[[:space:]]/}" ]; then
+            SELECTED=false
+            for want in ${STAGES}; do
+              case "${want}" in 12|qbr|nfl_model_12_qbr) SELECTED=true ;; esac
+            done
+          fi
+          echo "selected=${SELECTED}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout nfl-data
+        if: steps.sel.outputs.selected == 'true'
+        uses: actions/checkout@v5
+        with:
+          path: nfl-data
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        if: steps.sel.outputs.selected == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        if: steps.sel.outputs.selected == 'true'
+        uses: astral-sh/setup-uv@v8.1.0
+
+      - name: Sync nfl-data Python deps
+        if: steps.sel.outputs.selected == 'true'
+        working-directory: nfl-data
+        run: uv sync --frozen
+
+      - name: Install sportsdataverse from git (main)
+        if: steps.sel.outputs.selected == 'true'
+        working-directory: nfl-data
+        run: |
+          uv pip install --reinstall --refresh \
+            "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py.git@main"
+
+      - name: Rebuild and gate the shipped QBR booster
+        if: steps.sel.outputs.selected == 'true'
+        working-directory: nfl-data/python
+        run: uv run --no-sync --project .. python -m nfl_model_12_qbr --force
+
+      - name: Upload the rebuild and its gate record
+        if: always() && steps.sel.outputs.selected == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nfl-qbr-rebuild
+          path: nfl-data/python/out/qbr/**
           if-no-files-found: warn
           retention-days: 30
 

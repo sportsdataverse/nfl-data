@@ -29,8 +29,9 @@ nfl-raw's crosswalk; a played game with none raises from 2002, ESPN's first play
 ``opponent_id`` the opponent's ESPN team id.
 
 **Gate.** A season is built only when its ``nfl_model_pbp`` holds every game the nflverse schedule
-scores as played for its season types (a game the schedule does not score, such as 2022's suspended
-BUF-CIN, is logged): the one count not taken from the input itself.
+scores as played for its season types, except the ``KNOWN_ABSENT`` games no source has plays for
+(a game the schedule does not score, such as 2022's suspended BUF-CIN, is logged): the one count
+not taken from the input itself.
 It is written only when its frame has one row per key, team ids on every row and one
 row per team it rates: 12 one per team with two or more regular-season games (the opponent fit rates
 no one before that), 13 one per team that ran a regular-season scrimmage play, 14 four per game,
@@ -57,6 +58,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
+from nfl_model_publish.freshness import KNOWN_ABSENT
 
 from nfl_team_summaries.build import (
     _SEA_AFC_THROUGH,
@@ -182,7 +184,9 @@ def profile_board(rows: pl.DataFrame, season: int, espn_game_ids: pl.DataFrame) 
 def check_against_schedule(
     pbp: pl.DataFrame, sched: pl.DataFrame, season_types: tuple[str, ...], season: int
 ) -> None:
-    """Raise unless ``pbp`` holds every game ``sched`` scores as played.
+    """Raise unless ``pbp`` holds every game ``sched`` scores as played, except ``KNOWN_ABSENT``.
+
+    Games in ``KNOWN_ABSENT`` have no play data anywhere, nflverse included.
 
     The other gate counts come from the same ``pbp`` sdv-py reads, so a truncated asset would pass them.
     A game in ``pbp`` that the schedule does not score is logged, not refused: 2022's suspended
@@ -192,7 +196,7 @@ def check_against_schedule(
     sched = sched.filter(kind.is_in(list(season_types)))
     played = set(sched.filter(pl.col("home_score").is_not_null())["game_id"].to_list())
     have = set(pbp["game_id"].cast(pl.String).unique().to_list())
-    missing = sorted(played - have)
+    missing = sorted(played - have - KNOWN_ABSENT)
     if missing:
         raise ValueError(
             f"model_pbp_{season} is missing {len(missing)} game(s) the nflverse schedule scores as "

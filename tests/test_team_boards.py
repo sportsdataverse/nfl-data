@@ -188,6 +188,26 @@ def test_a_played_game_missing_from_model_pbp_raises(monkeypatch) -> None:
         build_season(BOARDS["special_teams_phase"], 2024, PBP_DIR)
 
 
+def test_a_game_with_no_play_data_anywhere_is_not_refused() -> None:
+    """The KNOWN_ABSENT games are scored on the schedule but have no plays in nflverse either."""
+    pbp = pl.DataFrame({"game_id": ["2000_01_A_B"]})
+    sched = pl.DataFrame(
+        {
+            "game_id": ["2000_01_A_B", "2000_03_SD_KC", "2000_06_BUF_MIA"],
+            "game_type": ["REG"] * 3,
+            "home_score": [10, 42, 13],
+        }
+    )
+    stage.check_against_schedule(pbp, sched, ("REG",), 2000)
+    with pytest.raises(ValueError, match="missing 1 game"):
+        stage.check_against_schedule(
+            pbp,
+            sched.with_columns(game_id=pl.Series(["2000_01_A_B", "2000_03_SD_KC", "2000_07_X_Y"])),
+            ("REG",),
+            2000,
+        )
+
+
 def test_a_game_the_schedule_does_not_score_is_logged_not_refused(monkeypatch, caplog) -> None:
     """2022's suspended BUF-CIN has plays but is not on nflverse's schedule."""
     monkeypatch.setattr(stage, "load_schedule", lambda season: SCHED.head(1))

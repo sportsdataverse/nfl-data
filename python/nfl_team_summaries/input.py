@@ -155,6 +155,29 @@ def prepare_plays(
         .otherwise(0)
         .sum()
         .over("drive_id"),
+        # what each offense scored on the drive, from its own plays (owner rule 2026-12-16): 7 for a touchdown it
+        # scored, 3 for a field goal, else 0. The extra point and a defensive or return touchdown are not the
+        # drive's doing, nor is a kickoff its coverage team recovers for a score: that row still carries the drive
+        # before it (2025_02_SEA_PIT drive 18, a field goal drive). fixed_drive_result is one label for the whole
+        # drive, so a drive two offenses share gave both its last result (2025_01_CAR_JAX drive 5, a touchdown
+        # read as "Punt"). A drive ends on its score, so the last one is paid: 2011_13_DET_NO repeats part of its
+        # second quarter inside drive 13, a field goal drive, with a touchdown drive 8 already has. An asset
+        # without the scoring columns has UNKNOWN points (null), never 0, and the builder publishes no points per
+        # trip or per drive for it
+        drive_points=pl.when(
+            (_flag("touchdown") == 1)
+            & (pl.col("td_team") == pl.col("posteam"))
+            & pl.col("play_type").ne_missing("kickoff")
+        )
+        .then(7.0)
+        .when(pl.col("field_goal_result") == "made")
+        .then(3.0)
+        .drop_nulls()
+        .last()
+        .over("drive_id", "posteam")
+        .fill_null(0.0)
+        if {"touchdown", "td_team", "field_goal_result"} <= set(df.columns)
+        else pl.lit(None, dtype=pl.Float64),
     )
 
     df = df.filter(is_scrim & pl.col("posteam").is_not_null() & pl.col("epa").is_not_null())
@@ -190,17 +213,6 @@ def prepare_plays(
         sack_vec=_flag("sack").cast(pl.Float64),
         int=_flag("interception").cast(pl.Float64),
         fumble_vec=_flag("fumble").cast(pl.Float64),
-        # sdv-py tendencies' drive points: 7 for a touchdown drive, 3 for a
-        # field goal, else 0 (the extra point is not the drive's doing). An asset
-        # without a fixed_drive_result column has UNKNOWN points (null), never 0,
-        # and the builder publishes no points per trip or per drive for it
-        drive_points=pl.when(pl.col("fixed_drive_result") == "Touchdown")
-        .then(7.0)
-        .when(pl.col("fixed_drive_result") == "Field goal")
-        .then(3.0)
-        .otherwise(0.0)
-        if "fixed_drive_result" in df.columns
-        else pl.lit(None, dtype=pl.Float64),
         pass_breakup=pl.col("pass_defense_1_player_id").is_not_null(),
         # nflfastR's pass_attempt is 1 on sacks too; an ATTEMPT here is a ball
         # actually thrown (complete, incomplete or intercepted)

@@ -309,6 +309,8 @@ def _play(
         else None,
         "pass_touchdown": 1 if kind == "pass" and complete and gain >= 15 else 0,
         "rush_touchdown": 1 if kind == "run" and gain >= 15 else 0,
+        "touchdown": 1 if gain >= 15 and (is_run or complete) else 0,
+        "td_team": posteam if gain >= 15 and (is_run or complete) else None,
         "passing_yards": gain if complete else None,
         "receiving_yards": gain if complete else None,
         "rushing_yards": gain if is_run else None,
@@ -1139,14 +1141,25 @@ def _five_factor_pbp() -> pl.DataFrame:
     rng = random.Random(0)
     # (game, fixed_drive, offense, fixed_drive_result, [(yardline_100, kind, overrides)])
     drives = [
-        (_FF_G1, 1, "KC", "Touchdown", [(75, "pass", {}), (50, "run", {}), (35, "pass", {})]),
+        (
+            _FF_G1,
+            1,
+            "KC",
+            "Touchdown",
+            [(75, "pass", {}), (50, "run", {}), (35, "pass", {"touchdown": 1, "td_team": "KC"})],
+        ),
         (_FF_G1, 2, "BUF", "Turnover", [(75, "run", {}), (65, "pass", {"interception": 1})]),
         (
             _FF_G1,
             3,
             "KC",
             "Field goal",
-            [(60, "run", {}), (45, "pass", {}), (40, "run", {}), (40, "field_goal", {})],
+            [
+                (60, "run", {}),
+                (45, "pass", {}),
+                (40, "run", {}),
+                (40, "field_goal", {"field_goal_result": "made"}),
+            ],
         ),
         (
             _FF_G1,
@@ -1303,15 +1316,15 @@ DRIVE_EFFICIENCY = {
 STRENGTH_FACED = {"off_strength_faced": True, "def_strength_faced": False}
 
 
-def test_no_drive_results_means_no_points_per_trip():
-    """An asset without a ``fixed_drive_result`` column (the committed 1999-2001 ones
-    carry it; this guards a feed that does not).
+def test_no_scoring_columns_means_no_points_per_trip():
+    """An asset without the scoring columns (every published one carries them; this guards
+    a feed that does not).
 
     The season must still build. Its points per trip are UNKNOWN -- null and
     unranked, never 0.0 (which ``sum()`` over null points would produce) -- while
     the trip counts and the other Five Factors columns stand.
     """
-    pbp = _fake_pbp().drop("fixed_drive_result")
+    pbp = _fake_pbp().drop("td_team")
     plays = prepare_plays(pbp, 2025, schedule_fn=_schedule)
     ts = build_team_summaries(plays, filter_season_types(pbp, ("REG",)), 2025)["team_summaries"]
     for c in (*("pts_per_opp_off", "pts_per_opp_def", "pts_per_opp_margin"), *DRIVE_EFFICIENCY):
@@ -1399,6 +1412,30 @@ def test_points_per_drive_on_the_real_2024_season(drives_2024):
     assert bal["pts_per_drive_off"] * bal["pts_per_drive_n_off"] == pytest.approx(7 * tds + 3 * fgs)
     ranks = d["pts_per_drive_margin_rank"]
     assert ranks.null_count() == 0 and ranks.sum() == pytest.approx(32 * 33 / 2)
+
+
+@pytest.mark.parametrize(
+    "season, game, drive, points",
+    [
+        (2025, "2025_01_CAR_JAX", 5, {"JAX": 7.0, "CAR": 0.0}),  # labeled "Punt"
+        (2023, "2023_13_ARI_PIT", 14, {"ARI": 7.0, "PIT": 0.0}),  # labeled "Missed field goal"
+        # the kickoff after the field goal, recovered in the end zone by SEA, is not the drive's touchdown
+        (2025, "2025_02_SEA_PIT", 18, {"SEA": 3.0}),  # labeled "Touchdown"
+        # a field goal drive that repeats second-quarter plays, one of them drive 8's touchdown
+        (2011, "2011_13_DET_NO", 13, {"DET": 3.0}),
+        (2025, "2025_01_MIN_CHI", 14, {"MIN": 0.0}),  # a pick-six: the defense's points
+    ],
+)
+def test_a_drive_pays_each_offense_for_its_own_plays(season, game, drive, points):
+    """Real data: ``fixed_drive`` runs on through a weather delay and into the next kickoff, and has one label."""
+    pbp = pl.read_parquet(ROOT / "tests" / "fixtures" / "drive_points" / "drives.parquet").filter(
+        pl.col("game_id") == game
+    )
+    sched = pbp.select("game_id", "location").unique()
+    plays = prepare_plays(pbp, season, schedule_fn=lambda seasons: sched)
+    shared = plays.filter(pl.col("drive_id") == f"{game}_{drive}")
+    got = shared.group_by("pos_team").agg(pl.col("drive_points").unique())
+    assert {t: p for t, (p,) in got.iter_rows()} == points
 
 
 def test_strength_faced_ranks_on_the_published_2024_summaries():

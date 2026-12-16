@@ -1,6 +1,6 @@
 {
   "prereg": "PREREG_xpass_fd_refit_r3.md",
-  "status": "fitting",
+  "status": "complete",
   "started_utc": "2026-12-16T05:39:06.364605+00:00",
   "inputs_sha256": {
     "pbp_2026": "4db752372354ecec936b32361c8850706dcaea69cfc552058ea731b6a7696798",
@@ -85,6 +85,173 @@
     2022,
     2023
   ],
-  "models": {},
-  "look_tag": "nfl-xpass-fd-refit-r3-look"
+  "models": {
+    "xpass": {
+      "candidate_sha256": "0d898625745ab62ce2a32c6e4acd374dbc72d7ad60c3bd3195435757d5caf5b2",
+      "n_training_rows": 891590,
+      "training_rows_by_season": {
+        "1999": 32343,
+        "2000": 32115,
+        "2001": 31767,
+        "2002": 33363,
+        "2003": 32850,
+        "2004": 32769,
+        "2005": 32957,
+        "2006": 32438,
+        "2007": 32483,
+        "2008": 32145,
+        "2009": 32796,
+        "2010": 32973,
+        "2011": 33277,
+        "2012": 33703,
+        "2013": 34000,
+        "2014": 33685,
+        "2015": 34009,
+        "2016": 33748,
+        "2017": 33363,
+        "2018": 33176,
+        "2019": 33560,
+        "2020": 33666,
+        "2021": 33303,
+        "2022": 32910,
+        "2023": 33156,
+        "2024": 32774,
+        "2025": 32261
+      },
+      "training_frame_sha256": "c81a0f5e660aca4b525df0fb612db9db0158dc5e3ecebd9aa9cd77a43323af60",
+      "stage_gate": {
+        "correlation": 0.9889231132447168,
+        "gate_pass": false,
+        "n": 66066,
+        "feature_names_ok": true
+      },
+      "n_plays": 26555,
+      "n_games": 208,
+      "missing_games": [],
+      "plays_by_week": {
+        "1": 2001,
+        "2": 2014,
+        "3": 2094,
+        "4": 2075,
+        "5": 1963,
+        "6": 1867,
+        "7": 1758,
+        "8": 1783,
+        "9": 1910,
+        "10": 1771,
+        "11": 1651,
+        "12": 2010,
+        "13": 1732,
+        "14": 1926
+      },
+      "event_rate": 0.6088872152137074,
+      "arms": {
+        "A": {
+          "sha256": "3f593454c8f7a63f0b0ddb0e896b59e83528b7f4a3cc90f1c3e7d54a2b7f1047",
+          "brier": 0.17584289649749169,
+          "cal_err": 0.013882508002259463,
+          "logloss": 0.5176235188098671,
+          "mean_p": 0.6184186466866615
+        },
+        "R3": {
+          "sha256": "0d898625745ab62ce2a32c6e4acd374dbc72d7ad60c3bd3195435757d5caf5b2",
+          "brier": 0.1756463542455583,
+          "cal_err": 0.013460741856524214,
+          "logloss": 0.5170896391732595,
+          "mean_p": 0.6186179232259122
+        }
+      },
+      "paired": {
+        "R3-A": {
+          "brier_diff": -0.00019654225193336736,
+          "brier_diff_lo": -0.000330031125967992,
+          "brier_diff_hi": -6.659325386244191e-05,
+          "cal_err_diff": -0.000421766145735249,
+          "cal_err_diff_lo": -0.0026658732778007716,
+          "cal_err_diff_hi": 0.0017685663284858573
+        }
+      },
+      "non_inferior": true,
+      "passed": false
+    },
+    "fd": {
+      "candidate_sha256": "59310675e0fa5455d132e4a996692d77207be411967bdd17ca3caa70b9e14600",
+      "n_training_rows": 87061,
+      "training_rows_by_season": {
+        "2014": 7273,
+        "2015": 7333,
+        "2016": 7239,
+        "2017": 7352,
+        "2018": 7003,
+        "2019": 7166,
+        "2020": 7128,
+        "2021": 7243,
+        "2022": 7247,
+        "2023": 7569,
+        "2024": 7203,
+        "2025": 7305
+      },
+      "training_frame_sha256": "60f1b113b9d02cac26a2b3fe1e827c3f3a919ba44c420b47a4a277e046475bce",
+      "stage_gate": {
+        "correlation": 0.9893562882481634,
+        "gate_pass": false,
+        "n": 14816,
+        "feature_names_ok": true
+      },
+      "n_plays": 5942,
+      "n_games": 208,
+      "missing_games": [],
+      "plays_by_week": {
+        "1": 416,
+        "2": 450,
+        "3": 458,
+        "4": 455,
+        "5": 452,
+        "6": 432,
+        "7": 406,
+        "8": 412,
+        "9": 434,
+        "10": 390,
+        "11": 371,
+        "12": 450,
+        "13": 377,
+        "14": 439
+      },
+      "event_rate": 0.44732413328845505,
+      "arms": {
+        "A": {
+          "sha256": "a14f3e1e71fbed464efa2eb49c3ba1cddaa4591266f14ba956ac903a2c9f0052",
+          "brier": 0.21944916744812845,
+          "cal_err": 0.019378996970716936,
+          "logloss": 2.864271879196167,
+          "mean_p": 0.4463939666748047
+        },
+        "R3": {
+          "sha256": "59310675e0fa5455d132e4a996692d77207be411967bdd17ca3caa70b9e14600",
+          "brier": 0.21943213189547175,
+          "cal_err": 0.017704476607202962,
+          "logloss": 2.866122245788574,
+          "mean_p": 0.44517213106155396
+        }
+      },
+      "paired": {
+        "R3-A": {
+          "brier_diff": -1.7035552656690782e-05,
+          "brier_diff_lo": -0.00025026101305200375,
+          "brier_diff_hi": 0.0002201739348919309,
+          "cal_err_diff": -0.0016745203635139747,
+          "cal_err_diff_lo": -0.006659480835605314,
+          "cal_err_diff_hi": 0.007160589519297508
+        }
+      },
+      "non_inferior": false,
+      "passed": false
+    }
+  },
+  "look_tag": "nfl-xpass-fd-refit-r3-look",
+  "n_games_frozen": 208,
+  "complete": true,
+  "rule": "per model: stage gate corr >= 0.99 on [2022, 2023], every frozen game present, and upper 97.5 pct of mean(Brier_R3 - Brier_A) < 0.0005 and of (cal_err_R3 - cal_err_A) < 0.005; game-clustered bootstrap B=2000, seed 0",
+  "run_utc": "2026-12-16T05:45:31.754200+00:00",
+  "passed": false
 }

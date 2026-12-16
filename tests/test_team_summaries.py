@@ -1428,7 +1428,7 @@ def test_points_per_drive_on_the_real_2024_season(drives_2024):
 )
 def test_a_drive_pays_each_offense_for_its_own_plays(season, game, drive, points):
     """Real data: ``fixed_drive`` runs on through a weather delay and into the next kickoff, and has one label."""
-    pbp = pl.read_parquet(ROOT / "nfl" / "model_pbp" / f"model_pbp_{season}.parquet").filter(
+    pbp = pl.read_parquet(ROOT / "tests" / "fixtures" / "drive_points" / "drives.parquet").filter(
         pl.col("game_id") == game
     )
     sched = pbp.select("game_id", "location").unique()

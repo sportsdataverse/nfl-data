@@ -107,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = 0
     gate_failed: list[int] = []
+    held: list[str] = []
     # coach seasons this run wrote: careers read these from --out, every other one from the tag
     coach_written: set[int] = set()
     for season in seasons:
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
         try:
             written = build_season(
-                datasets, season, cache_dir=args.cache_dir, out=args.out, store=store
+                datasets, season, cache_dir=args.cache_dir, out=args.out, store=store, held=held
             )
         except QAGateError as exc:
             # not published; the next season still runs. Drop the held pbp so a later
@@ -188,4 +189,6 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%d game(s) failed to process; see the log", failed)
     if gate_failed:
         log.error("season(s) %s failed the QA gate and were not published", gate_failed)
-    return 1 if failed or gate_failed else 0
+    if held:
+        log.error("not built or published: %s (see the log)", held)
+    return 1 if failed or gate_failed or held else 0

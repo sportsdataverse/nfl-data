@@ -8,6 +8,8 @@ republish a cache miss, so every card re-fetches exactly when the release change
 from __future__ import annotations
 
 import os
+import re
+import tempfile
 import warnings
 from functools import lru_cache
 from pathlib import Path
@@ -15,6 +17,9 @@ from pathlib import Path
 import requests
 
 REPO = "sportsdataverse/sportsdataverse-data"
+#: tags whose lookup failed in this process: later assets go straight to the cache instead of waiting out
+#: another timeout (fg.qmd reads ~40 assets of one tag)
+_FAILED: dict[str, requests.RequestException] = {}
 
 
 # ponytail: one lookup per tag per process; fg.qmd reads 27 seasons of one tag, and unauthenticated
@@ -47,25 +52,32 @@ def release_asset(tag: str, name: str, cache: Path, timeout: int = 600) -> tuple
         requests.HTTPError: The release lookup or the download returned a non-2xx status.
     """
     stem, suffix = Path(name).stem, Path(name).suffix
+    cache = Path(cache)
+    cache.mkdir(parents=True, exist_ok=True)
     try:
+        if tag in _FAILED:
+            raise _FAILED[tag]
         assets = _release_assets(tag)
     except requests.RequestException as exc:
+        _FAILED[tag] = exc
         # offline, or the API refused (rate limit): the newest keyed copy, if any, with a warning
-        cached = sorted(Path(cache).glob(f"{stem}_*{suffix}"))
+        cached = sorted(cache.glob(f"{stem}_*{suffix}"))
         if not cached:
             raise
         warnings.warn(f"release lookup for {tag} failed ({exc}); using the cached {cached[-1].name}", stacklevel=2)
-        return cached[-1], cached[-1].stem[len(stem) + 1 :]
+        key = cached[-1].stem[len(stem) + 1 :]  # 2026-12-13T150120Z, the stamp with its colons dropped
+        return cached[-1], re.sub(r"T(\d{2})(\d{2})(\d{2})Z$", r"T\1:\2:\3Z", key)
     if name not in assets:
         raise KeyError(f"release {tag!r} has no asset {name!r} ({len(assets)} assets)")
     asset = assets[name]
     stamp = asset["updated_at"]
-    path = Path(cache) / f"{stem}_{stamp.replace(':', '')}{suffix}"
+    path = cache / f"{stem}_{stamp.replace(':', '')}{suffix}"
     if not path.exists():
         r = requests.get(asset["browser_download_url"], timeout=timeout)
         r.raise_for_status()
-        # a torn write must never sit at the final path: a later run trusts any file that exists there
-        part = path.with_name(path.name + ".part")
-        part.write_bytes(r.content)
-        part.replace(path)
+        # a torn write must never sit at the final path: a later run trusts any file that exists there. The
+        # temporary file is this writer's own, so two renders missing the same asset never share one.
+        with tempfile.NamedTemporaryFile(dir=cache, prefix=path.name, suffix=".part", delete=False) as fh:
+            fh.write(r.content)
+        Path(fh.name).replace(path)
     return path, stamp

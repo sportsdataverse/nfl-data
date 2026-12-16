@@ -43,7 +43,7 @@ __all__ = ["run_r3", "xpass_rows"]
 # --- the registration, frozen (PREREG_xpass_fd_refit_r3.md sections 2-4); not read from pipeline.py on purpose
 PREREG = "PREREG_xpass_fd_refit_r3.md"
 #: sha256 of the pre-registration as amended before any fit, LF line endings.
-PREREG_SHA256 = "70e90a7f8bb71def1907c108d40395b0dd1da91b754022d614d01037435bd54d"
+PREREG_SHA256 = "40e69c78bd49e051869e71bc2807d6852ec86e8d735cd33402fdb3c70f016c03"
 GATE = "xpass_fd_refit_r3.gate.json"
 GAMES = "xpass_fd_refit_r3_games.json"
 GAMES_SHA256 = "bc0ec24ed58263af78a17710731d3b79fc5439296c03d75df78dc900a579c238"
@@ -59,6 +59,11 @@ TRAIN_SEASONS: Dict[str, Tuple[int, ...]] = {
 STAGE_SEASONS: Tuple[int, ...] = (2022, 2023)
 STAGE_FLOOR = 0.99
 MODEL_FILES = {"xpass": "xpass_model.ubj", "fd": "fd_model.ubj"}
+#: The one look's reservation: a tag pushed to origin. A tag that exists is never overwritten by a plain
+#: push, so of two checkouts racing to look, exactly one push succeeds.
+LOOK_TAG = "nfl-xpass-fd-refit-r3-look"
+#: Code the fits read besides decision_models (features, device, loaders) and the locked environment.
+CODE_PATHS = ("python/model_training", "pyproject.toml", "uv.lock")
 
 
 def xpass_rows(
@@ -99,17 +104,50 @@ def _read_2026(path: Path) -> pl.DataFrame:
     return RG.read_season(path)
 
 
-def _prior_looks() -> list:
-    """Commits on any fetched ref that touch the R3 gate record: a look taken from another checkout."""
-    root = Path(__file__).resolve().parents[3]
-    subprocess.run(["git", "-C", str(root), "fetch", "-q", "--all"], check=True, timeout=300)
-    out = subprocess.run(
-        ["git", "-C", str(root), "log", "--all", "--format=%H", "--", f"models/fourth_down/{GATE}"],
-        capture_output=True,
-        text=True,
-        check=True,
+_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(_ROOT), *args], capture_output=True, text=True, check=check, timeout=300
     )
-    return out.stdout.split()
+
+
+def _prior_looks() -> list:
+    """Evidence of a look taken from another checkout: the reservation tag on origin, or any fetched commit
+    touching the gate record."""
+    _git("fetch", "-q", "--all")
+    tag = _git("ls-remote", "--tags", "origin", f"refs/tags/{LOOK_TAG}").stdout.split()
+    log = _git("log", "--all", "--format=%H", "--", f"models/fourth_down/{GATE}").stdout.split()
+    return tag[:1] + log
+
+
+def _claim_remote(head: str) -> bool:
+    """Reserve the one look on origin by pushing :data:`LOOK_TAG`; ``False`` when another checkout holds it.
+
+    Two checkouts can both pass :func:`_prior_looks` before either claims; only one can create the tag.
+    """
+    out = _git("push", "origin", f"{head}:refs/tags/{LOOK_TAG}", check=False)
+    if out.returncode:
+        print(f"could not reserve the look ({LOOK_TAG}): {out.stderr.strip()}")
+    return out.returncode == 0
+
+
+def _code_state() -> dict:
+    """HEAD, whether any code the fits read is uncommitted, and the sportsdataverse that loads the pbp."""
+    from importlib.metadata import version
+
+    try:
+        head = _git("rev-parse", "HEAD").stdout.strip()
+        dirty = _git("status", "--porcelain", "--", *CODE_PATHS).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return {"head": None, "dirty": None, "paths": list(CODE_PATHS)}
+    return {
+        "head": head,
+        "dirty": bool(dirty),
+        "paths": list(CODE_PATHS),
+        "sportsdataverse": version("sportsdataverse"),
+    }
 
 
 def _score(
@@ -120,7 +158,9 @@ def _score(
         return RG._score("fd", booster, frame)
     p = booster.predict(
         xgb.DMatrix(frame.select(XPASS_FEATURES).to_numpy(), feature_names=XPASS_FEATURES)
-    )
+    ).astype(
+        np.float64
+    )  # float32 rounds 1 - 1e-15 to 1, and log(0) would make the log loss infinite
     event = frame["label"].to_numpy().astype(float)
     pc = np.clip(p, 1e-15, 1 - 1e-15)
     return (
@@ -171,9 +211,9 @@ def run_r3(
     if xgb_device() != "cpu":
         print(f"NFL_XGB_DEVICE resolves to {xgb_device()!r}: R3 registers CPU fits; unset it")
         return 2
-    code = RG._code_commit()
-    if code["head"] is None or code["decision_models_dirty"] is not False:
-        print(f"the gate must run from a clean, committed checkout: {code}")
+    code = _code_state()
+    if code["head"] is None or code["dirty"] is not False:
+        print(f"the gate must run from a clean, committed checkout of {list(CODE_PATHS)}: {code}")
         return 2
     shipped = {"xpass": Path(shipped_xpass), "fd": Path(shipped_fd)}
     got, exp = _inputs(Path(pbp_2026), shipped, out_dir), _expected()
@@ -207,11 +247,14 @@ def run_r3(
         "stage_seasons": list(STAGE_SEASONS),
         "models": {},
     }
-    # claim the one look before the fit: an interrupted run leaves this record and the guard refuses a retry.
-    # PREREG section 4: commit and push this record as soon as it appears, so no other checkout can look.
+    # claim the one look before the fit, first on origin (atomic across checkouts), then here: an interrupted
+    # run leaves both and the guards refuse a retry. PREREG section 4: commit and push the record too.
+    if not _claim_remote(code["head"]):
+        return 2
+    record["look_tag"] = LOOK_TAG
     if not RG._claim(gate, record):
         return 2
-    RG._log(f"look claimed: commit and push {gate} now")
+    RG._log(f"look reserved ({LOOK_TAG}) and claimed: commit and push {gate} now")
 
     artifact_dir.mkdir(parents=True, exist_ok=True)
     candidates: Dict[str, xgb.Booster] = {}
@@ -245,19 +288,26 @@ def run_r3(
     RG._log("reading the frozen 2026 games")
     pbp = _read_2026(Path(pbp_2026)).filter(pl.col("game_id").is_in(games))
     record["n_games_frozen"] = len(games)
+    frames = {m: _frame(m, pbp, ("game_id", "season", "week")) for m in ("xpass", "fd")}
+    absent = {
+        m: sorted(set(games) - set(f["game_id"].unique().to_list())) for m, f in frames.items()
+    }
+    complete = not any(
+        absent.values()
+    )  # section 4: every frozen game in BOTH frames, or nothing passes
+    record["complete"] = complete
     passed_all = True
-    for m in ("xpass", "fd"):
-        frame = _frame(m, pbp, ("game_id", "season", "week"))
+    for m, frame in frames.items():
         if frame["label"].null_count():
             raise ValueError(f"{m} 2026 frame has {frame['label'].null_count()} null labels")
-        missing = sorted(set(games) - set(frame["game_id"].unique().to_list()))
+        missing = absent[m]
         a = xgb.Booster()
         a.load_model(str(shipped[m]))
         p_a, event, stats_a = _score(m, a, frame)
         p_r, _, stats_r = _score(m, candidates[m], frame)
         pair = RG.paired(event, p_r, p_a, frame["game_id"].to_numpy())
         stage_ok = bool(record["models"][m]["stage_gate"]["gate_pass"])
-        passed = stage_ok and not missing and RG.decide(pair)
+        passed = stage_ok and complete and RG.decide(pair)
         passed_all &= passed
         record["models"][m] |= {
             "n_plays": frame.height,

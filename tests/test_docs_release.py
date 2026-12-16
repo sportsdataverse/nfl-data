@@ -45,8 +45,15 @@ def github(monkeypatch):
 
     monkeypatch.setattr(DR.requests, "get", get)
     DR._release_assets.cache_clear()
+    DR._FAILED.clear()
     yield state
     DR._release_assets.cache_clear()
+    DR._FAILED.clear()
+
+
+def test_a_fresh_cache_directory_is_created(github, tmp_path):
+    p, _ = DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path / "new" / "cache")
+    assert p.read_bytes() == b"bytes@2026-12-01T00:00:00Z"
 
 
 def test_keyed_file_is_reused_and_a_republish_refetches(github, tmp_path):
@@ -90,14 +97,21 @@ def test_an_offline_lookup_falls_back_to_the_newest_cached_copy(monkeypatch, tmp
     (tmp_path / "model_pbp_2025_2026-12-01T000000Z.parquet").write_bytes(b"old")
     (tmp_path / "model_pbp_2025_2026-12-13T150120Z.parquet").write_bytes(b"new")
 
+    calls = []
+
     def offline(url, headers=None, timeout=None):
+        calls.append(url)
         raise DR.requests.ConnectionError("offline")
 
     monkeypatch.setattr(DR.requests, "get", offline)
     DR._release_assets.cache_clear()
+    DR._FAILED.clear()
     with pytest.warns(UserWarning, match="using the cached"):
         path, stamp = DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
-    assert path.read_bytes() == b"new" and stamp == "2026-12-13T150120Z"
+    assert path.read_bytes() == b"new"
+    assert stamp == "2026-12-13T15:01:20Z"  # the online path's format, not the file key
     with pytest.raises(DR.requests.ConnectionError):  # nothing cached: the failure surfaces
         DR.release_asset("nfl_model_pbp", "model_pbp_2024.parquet", tmp_path)
+    assert len(calls) == 1  # the failed lookup is not retried for the next asset in this process
     DR._release_assets.cache_clear()
+    DR._FAILED.clear()

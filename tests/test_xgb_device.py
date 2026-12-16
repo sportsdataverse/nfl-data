@@ -32,11 +32,53 @@ def test_cuda_adds_the_device_or_refuses_a_cpu_build(monkeypatch):
     import xgboost as xgb
 
     monkeypatch.setenv(XD.ENV_VAR, "cuda:0")
-    if xgb.build_info().get("USE_CUDA"):
-        assert XD.with_device({"eta": 0.1}) == {"eta": 0.1, "device": "cuda:0"}
-    else:
+    if not xgb.build_info().get("USE_CUDA"):
         with pytest.raises(RuntimeError, match="has no CUDA"):
             XD.with_device({"eta": 0.1})
+    elif XD._device_runs("cuda:0"):
+        assert XD.with_device({"eta": 0.1}) == {"eta": 0.1, "device": "cuda:0"}
+    else:  # a CUDA wheel on a runner with no GPU
+        with pytest.raises(RuntimeError, match="finds no GPU"):
+            XD.with_device({"eta": 0.1})
+
+
+def test_a_cuda_build_with_no_visible_gpu_is_refused(monkeypatch):
+    """xgboost would move the fit to CPU with a warning, and the card would claim a GPU fit."""
+    import xgboost as xgb
+
+    monkeypatch.setenv(XD.ENV_VAR, "cuda")
+    monkeypatch.setattr(xgb, "build_info", lambda: {"USE_CUDA": True})
+    monkeypatch.setattr(XD, "_device_runs", lambda dev: False)
+    with pytest.raises(RuntimeError, match="finds no GPU"):
+        XD.with_device({"eta": 0.1})
+
+
+def test_the_probe_sees_xgboost_fall_back_to_cpu():
+    """With every GPU hidden, a cuda fit runs on CPU and the probe says so (a real xgboost, not a mock)."""
+    import os
+    import subprocess
+    import sys
+
+    import xgboost as xgb
+
+    if not xgb.build_info().get("USE_CUDA"):
+        pytest.skip("xgboost built without CUDA: with_device refuses before probing")
+    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "-1", "PYTHONPATH": os.pathsep.join(sys.path)}
+    code = "from model_training import xgb_device as XD; print(XD._device_runs('cuda'))"
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
+
+
+def test_an_explicit_card_device_does_not_read_the_environment(monkeypatch, tmp_path):
+    """train_wp's card says cpu even when NFL_XGB_DEVICE holds a value xgb_device() would refuse."""
+    from model_training.play_level.model_card import write_model_card
+
+    monkeypatch.setenv(XD.ENV_VAR, "gpu")
+    card = write_model_card(
+        tmp_path / "wp_model.ubj", model_type="wp", features=["a"], label="label", seasons=[2020],
+        n_rows=1, hyperparams={}, source="test", extra={"xgb_device": "cpu"},
+    )
+    assert json.loads(card.read_text(encoding="utf-8"))["xgb_device"] == "cpu"
 
 
 def _xpass_frame(n: int = 400) -> pl.DataFrame:

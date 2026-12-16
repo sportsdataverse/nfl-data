@@ -36,7 +36,7 @@ from model_training.xgb_device import xgb_device
 
 HOLDOUT = [2022, 2023]
 CACHE = Path(__file__).resolve().parents[2] / ".cache" / "xpass_fd_windows"
-CACHE.mkdir(exist_ok=True)
+CACHE.mkdir(parents=True, exist_ok=True)
 
 
 def frames(seasons, prep, keep_extra):

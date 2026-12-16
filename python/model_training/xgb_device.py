@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+from functools import lru_cache
 
 ENV_VAR = "NFL_XGB_DEVICE"
 _VALID = re.compile(r"^(cpu|cuda(:\d+)?)$")
@@ -31,7 +32,8 @@ def with_device(params: dict) -> dict:
     """``params`` with the ``NFL_XGB_DEVICE`` device; the same dict, unchanged, on ``cpu``.
 
     Raises:
-        RuntimeError: a ``cuda`` device on an xgboost built without CUDA.
+        RuntimeError: a ``cuda`` device on an xgboost built without CUDA, or with no GPU visible (xgboost
+            would fall back to CPU with only a warning, and the card would record a GPU fit that never ran).
     """
     dev = xgb_device()
     if dev == "cpu":
@@ -42,4 +44,22 @@ def with_device(params: dict) -> dict:
         raise RuntimeError(
             f"{ENV_VAR}={dev} but this xgboost {xgb.__version__} has no CUDA; unset it to train on CPU"
         )
+    if not _device_runs(dev):
+        raise RuntimeError(f"{ENV_VAR}={dev} but xgboost finds no GPU there (it would train on CPU); unset it")
     return {**params, "device": dev}
+
+
+@lru_cache(maxsize=None)
+def _device_runs(dev: str) -> bool:
+    """Whether a one-round fit asked for ``dev`` stays there (xgboost moves it to CPU when no GPU is visible)."""
+    import json
+    import warnings
+
+    import numpy as np
+    import xgboost as xgb
+
+    dmat = xgb.DMatrix(np.array([[0.0], [1.0]]), label=np.array([0.0, 1.0]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the fallback warning; the config below is what answers
+        booster = xgb.train({"device": dev, "tree_method": "hist"}, dmat, num_boost_round=1)
+    return json.loads(booster.save_config())["learner"]["generic_param"]["device"] != "cpu"

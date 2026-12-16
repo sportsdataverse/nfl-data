@@ -103,9 +103,8 @@ def synthetic(tmp_path, monkeypatch):
         shipped[m] = tmp_path / f"shipped_{m}.ubj"
         b.save_model(str(shipped[m]))
     monkeypatch.setattr(G, "_prior_looks", lambda: [])
-    monkeypatch.setattr(
-        RG, "_code_commit", lambda: {"head": "c0ffee", "decision_models_dirty": False}
-    )
+    monkeypatch.setattr(G, "_code_state", lambda: {"head": "c0ffee", "dirty": False})
+    monkeypatch.setattr(G, "_claim_remote", lambda head: True)
     monkeypatch.setattr(G, "_inputs", lambda *a, **k: G._expected())
     monkeypatch.setattr(G, "_training_frame", _train)
 
@@ -174,9 +173,8 @@ def test_a_candidate_equal_to_the_shipped_booster_passes(synthetic, monkeypatch)
 def test_run_refuses_any_one_input_other_than_the_registered(tmp_path, monkeypatch, key):
     monkeypatch.delenv("NFL_XGB_DEVICE", raising=False)
     monkeypatch.setattr(G, "_prior_looks", lambda: [])
-    monkeypatch.setattr(
-        RG, "_code_commit", lambda: {"head": "c0ffee", "decision_models_dirty": False}
-    )
+    monkeypatch.setattr(G, "_code_state", lambda: {"head": "c0ffee", "dirty": False})
+    monkeypatch.setattr(G, "_claim_remote", lambda head: True)
     out = tmp_path / "models"
     out.mkdir()
     paths = {
@@ -213,13 +211,21 @@ def test_run_refuses_a_look_already_taken_on_another_ref(synthetic, monkeypatch)
 @pytest.mark.parametrize(
     "code",
     [
-        {"head": None, "decision_models_dirty": None},
-        {"head": "c0ffee", "decision_models_dirty": True},
+        {"head": None, "dirty": None},
+        {"head": "c0ffee", "dirty": True},
     ],
 )
 def test_run_refuses_an_uncommitted_or_dirty_checkout(synthetic, monkeypatch, code):
     kwargs, out_dir, _ = synthetic
-    monkeypatch.setattr(RG, "_code_commit", lambda: code)
+    monkeypatch.setattr(G, "_code_state", lambda: code)
+    assert G.run_r3(**kwargs) == 2
+    assert not (out_dir / G.GATE).exists()
+
+
+def test_a_look_reserved_by_another_checkout_is_refused(synthetic, monkeypatch):
+    """Both checkouts passed _prior_looks; the tag push decides, and the loser claims nothing here."""
+    kwargs, out_dir, _ = synthetic
+    monkeypatch.setattr(G, "_claim_remote", lambda head: False)
     assert G.run_r3(**kwargs) == 2
     assert not (out_dir / G.GATE).exists()
 
@@ -284,3 +290,40 @@ def test_a_failed_stage_gate_or_a_missing_game_does_not_pass(synthetic, monkeypa
     assert rec["models"]["fd"]["missing_games"] == [games[-1]]
     assert rec["models"]["fd"]["passed"] is False  # completeness
     assert rec["passed"] is False
+
+
+def test_a_game_missing_from_one_frame_fails_both_models(synthetic, monkeypatch):
+    """Section 4: every frozen game in both frames, or nothing passes; xpass included."""
+    kwargs, out_dir, games = synthetic
+    shipped = {"xpass": kwargs["shipped_xpass"], "fd": kwargs["shipped_fd"]}
+
+    def same(
+        model, train, artifact_dir
+    ):  # identical arms: non-inferiority holds, so only completeness fails
+        b = xgb.Booster()
+        b.load_model(str(shipped[model]))
+        b.save_model(str(artifact_dir / G.MODEL_FILES[model]))
+        return b
+
+    monkeypatch.setattr(G, "_fit", same)
+    monkeypatch.setattr(
+        G, "_frame", lambda m, pbp, keep: _frame(m, games[:-1] if m == "fd" else games, 3)
+    )
+    assert G.run_r3(**kwargs) == 3
+    rec = _rec(out_dir)
+    assert rec["complete"] is False
+    assert rec["models"]["xpass"]["non_inferior"] is True
+    assert rec["models"]["xpass"]["passed"] is False
+    assert rec["models"]["fd"]["passed"] is False
+
+
+def test_saturated_predictions_give_a_finite_log_loss():
+    class Sure:
+        def predict(self, dmat):
+            return np.array([1.0, 0.0, 1.0], dtype=np.float32)
+
+    frame = (
+        _frame("xpass", ["g"], 5).head(3).with_columns(pl.Series("label", [1, 0, 0]).cast(pl.Int32))
+    )
+    _, _, stats = G._score("xpass", Sure(), frame)
+    assert np.isfinite(stats["logloss"])

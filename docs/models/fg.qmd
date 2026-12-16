@@ -85,8 +85,9 @@ extrapolation into never-attempted cells; **max abs FG% diff 0.34**. See
 
 These are **not** the same numbers as the `~0.97` in the oracle audit below, and
 the difference is definitional rather than a regression: this gated figure is
-`validate_fg` over the full history (1999–2025), frequency-weighted, against
-`fg_model_grid.parquet`; the audit below is unweighted, scoped to **2014–2025**
+`validate_fg` over the full history (1999–2025), the unweighted correlation over the
+attempted cells (the frequency-weighted one is reported beside it, not gated), against
+`fg_model_grid.parquet`; the audit below is also unweighted, but scoped to **2014–2025**
 (the only seasons this oracle covers), and joins on different attempted-cell
 keys against `fg_model_grid_nfl4th.csv`. Both are reported; only the first is
 gated.
@@ -402,12 +403,16 @@ gt_show(
     .cols_label(variable="Variable", bucket="Bucket", n="Attempts",
                 empirical="Empirical", model="Model", mean_residual="Mean residual")
 )
+# the prose below reads the end buckets of these tables, in points of make probability
+w_lo, w_hi = (100 * wind["mean_residual"][i] for i in (0, -1))
+t_lo, t_hi = (100 * temp["mean_residual"][i] for i in (0, -1))
 ```
 
-Both gradients are monotone and material: kicks in under 5 mph beat the model by
-**+2.5 points of make probability** and kicks in 20+ mph fall short by **−3.1**,
-a 5.6-point spread the model currently attributes to nothing. Temperature runs
-the same way (**−4.2** below freezing to **+1.2** above 70°F), though wind and
+Both gradients are material: kicks in under 5 mph beat the model by
+**`{python} f"{w_lo:+.1f}"` points of make probability** and kicks in 20+ mph by
+**`{python} f"{w_hi:+.1f}"`**, a `{python} f"{w_lo - w_hi:.1f}"`-point spread the model
+currently attributes to nothing. Temperature runs the same way
+(**`{python} f"{t_lo:+.1f}"`** below freezing to **`{python} f"{t_hi:+.1f}"`** above 70°F), though wind and
 cold co-occur, so these are not independent effects — a joint fit would split
 less signal between them than the two tables suggest separately.
 
@@ -415,10 +420,13 @@ less signal between them than the two tables suggest separately.
 den = hist.filter(pl.col("roof_sched") == "outdoors").with_columns(
     pl.col("stadium_id").is_in(["DEN00", "DEN97"]).alias("mile_high"),
     (pl.col("made") - pl.col("p")).alias("residual"))
+den_tab = den.group_by("mile_high").agg(
+    pl.len().alias("n"), pl.col("residual").mean().alias("mean_residual"),
+    (pl.col("yardline_100") + 17).mean().alias("mean_distance")).sort("mile_high")
+den_res = 100 * den_tab.filter(pl.col("mile_high"))["mean_residual"][0]
+den_longer = den_tab["mean_distance"][1] - den_tab["mean_distance"][0]  # sorted: False, then True
 gt_show(
-    GT(den.group_by("mile_high").agg(
-        pl.len().alias("n"), pl.col("residual").mean().alias("mean_residual"),
-        (pl.col("yardline_100") + 17).mean().alias("mean_distance")).sort("mile_high").to_pandas())
+    GT(den_tab.to_pandas())
     .tab_header(title="Altitude, by the crudest possible proxy: is the game in Denver?",
                 subtitle="Denver kicks beat the model despite being LONGER on average")
     .fmt_number(columns=["mean_residual", "mean_distance"], decimals=4)
@@ -427,8 +435,8 @@ gt_show(
 )
 ```
 
-Denver attempts beat the model by **+3.1 points** while being **1.2 yards
-longer** on average — the sign and magnitude thin air predicts. This is a proxy,
+Denver attempts beat the model by **`{python} f"{den_res:+.1f}"` points** while being
+**`{python} f"{den_longer:.1f}"` yards longer** on average — the sign and magnitude thin air predicts. This is a proxy,
 not an altitude feature: a real one needs a stadium-elevation table, which does
 not exist in the nflverse schedule. **The source to use is the USGS Elevation
 Point Query Service** (`https://epqs.nationalmap.gov/v1/json?x=<lon>&y=<lat>`;
@@ -476,9 +484,10 @@ for the 2025 attempts it scores, which is exact for 2018+.
   functional-form disagreement in a region neither model has data for -- an
   honest residual, not a defect to chase.
 - **Resolved (2026-09-01, PR #29):** *weather measured.* Wind and temperature
-  carry monotone, unmodelled residual gradients (+2.5 to -3.1 points of make
-  probability across wind buckets; -4.2 to +1.2 across temperature), and Denver
-  kicks beat the model by 3.1 points while being 1.2 yards longer.
+  carry unmodelled residual gradients (on 2026-09-01: +2.5 to -3.1 points of make
+  probability across wind buckets; -4.2 to +1.2 across temperature; Denver kicks
+  beat the model by 3.1 points while being 1.2 yards longer). The current values
+  are in the weather section above.
 - **Altitude still needs a source**, named in the card: a stadium-elevation
   lookup from the USGS Elevation Point Query Service keyed by venue coordinates.
   Until that ~40-row table is committed, "altitude" is a Denver dummy.

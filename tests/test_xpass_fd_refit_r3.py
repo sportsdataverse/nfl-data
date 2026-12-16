@@ -375,7 +375,7 @@ def _clones(tmp_path, n=2):
         ).stdout.strip()
 
     bare = tmp_path / "nfl-data.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
     seed = tmp_path / "seed"
     subprocess.run(["git", "clone", "-q", str(bare), str(seed)], check=True, capture_output=True)
     for k, v in (

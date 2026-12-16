@@ -155,14 +155,19 @@ def prepare_plays(
         .otherwise(0)
         .sum()
         .over("drive_id"),
-        # what each offense scored on the drive, from its own plays (owner rule 2026-12-16, the one sdv-py's
-        # tendencies use): 7 for a touchdown it scored, else 3 for a field goal, else 0. The extra point and a
-        # defensive or return touchdown are not the drive's doing. fixed_drive_result is one label for the whole
+        # what each offense scored on the drive, from its own plays (owner rule 2026-12-16): 7 for a touchdown it
+        # scored, else 3 for a field goal, else 0. The extra point and a defensive or return touchdown are not the
+        # drive's doing, nor is a kickoff its coverage team recovers for a score: that row still carries the drive
+        # before it (2025_02_SEA_PIT drive 18, a field goal drive). fixed_drive_result is one label for the whole
         # drive, so a drive two offenses share gave both its last result (2025_01_CAR_JAX drive 5, a touchdown
         # read as "Punt"). An asset without the scoring columns has UNKNOWN points (null), never 0, and the
         # builder publishes no points per trip or per drive for it
         drive_points=pl.when(
-            ((_flag("touchdown") == 1) & (pl.col("td_team") == pl.col("posteam")))
+            (
+                (_flag("touchdown") == 1)
+                & (pl.col("td_team") == pl.col("posteam"))
+                & pl.col("play_type").ne_missing("kickoff")
+            )
             .any()
             .over("drive_id", "posteam")
         )

@@ -1419,10 +1419,12 @@ def test_points_per_drive_on_the_real_2024_season(drives_2024):
     [
         (2025, "2025_01_CAR_JAX", 5, {"JAX": 7.0, "CAR": 0.0}),  # labeled "Punt"
         (2023, "2023_13_ARI_PIT", 14, {"ARI": 7.0, "PIT": 0.0}),  # labeled "Missed field goal"
+        # the kickoff after the field goal, recovered in the end zone by SEA, is not the drive's touchdown
+        (2025, "2025_02_SEA_PIT", 18, {"SEA": 3.0}),  # labeled "Touchdown"
     ],
 )
-def test_a_drive_two_offenses_share_pays_each_for_its_own_plays(season, game, drive, points):
-    """Real data: ``fixed_drive`` runs on through a weather delay, and its one label is the second team's."""
+def test_a_drive_pays_each_offense_for_its_own_plays(season, game, drive, points):
+    """Real data: ``fixed_drive`` runs on through a weather delay and into the next kickoff, and has one label."""
     pbp = pl.read_parquet(ROOT / "nfl" / "model_pbp" / f"model_pbp_{season}.parquet").filter(
         pl.col("game_id") == game
     )

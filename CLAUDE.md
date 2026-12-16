@@ -196,9 +196,10 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
   Fixture: `tests/fixtures/espn_nfl` (one real game, laid out like the raw library).
 - `espn_nfl_adv_passing`'s `xComp` / `xCompPct` / `CPOE` / `CPOE_att` come from `nfl_espn_build/native_cpoe.py`: at
   build time each ESPN attempt takes its `cp` from the `nfl_model_pbp` row of the same play (2006 on). CPOE averages
-  over the `CPOE_att` scored attempts, so it is not `CompPct - xCompPct`, and is null under 70% coverage. A native
-  season that is behind ESPN's newest week, or under a match or scored floor, holds back `adv_passing` alone: the other
-  datasets and stage 09 still run, the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
+  over the `CPOE_att` scored attempts, so it is not `CompPct - xCompPct`, and is null under 70% coverage. Where the feeds
+  disagree on a completion, the native one counts. A game may wait four days for its native plays; after that a missing
+  or damaged game, or a season under a floor, holds back `adv_passing` alone: the other datasets and stage 09 still run,
+  the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing

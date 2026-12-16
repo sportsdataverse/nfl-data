@@ -24,20 +24,20 @@ log = logging.getLogger("nfl_espn_build")
 FIRST_SEASON = 2006
 
 #: a passer's CPOE needs this share of the box's attempts scored. Of the 11,620 passer-games of ten
-#: or more attempts in 2006-2026, 10 fall between 0.5 and 0.7. Above, the gaps are passes nflfastR
-#: does not score (throwaways); below, 46 of the 56 have no scored attempt at all: games with other
-#: event ids, and games the 2006 feed gives no air yards for.
+#: or more attempts in 2006-2026, 9 fall between 0.5 and 0.7. Above, the gaps are passes nflfastR
+#: does not score (throwaways); below, 52 of the 60 have no scored attempt at all.
 MIN_COVERAGE = 0.7
 
-#: a game lines up when this share of its attempts find a play with the same completion. Games split: of
-#: 5,598 in 2006-2026, 20 fall below (18 of them in 2008-2013, with event ids that are not GSIS play ids) and
+#: a game lines up when this share of its attempts find a play with the same completion. Of 5,608 games
+#: in 2006-2026, 19 fall below, all in 2008-2014 and most with event ids that are not GSIS play ids, and
 #: none between 0.85 and 0.9. In a game that lines up, every found play is the same play.
 MIN_GAME_MATCH = 0.9
 
 #: a game's native feed has its ``cp`` when this share of the found plays carries one
 MIN_GAME_SCORED = 0.5
 
-#: games under either line above, by season; they stay null. Any more is a damaged native season.
+#: games under either line above, by season; they stay null. The 2006-2007 ones have no air yards (Kansas
+#: City's home games of 2006 among them). Any more is a damaged native season.
 KNOWN_BAD_GAMES = {2006: 8, 2007: 1, 2008: 1, 2009: 1, 2010: 1, 2011: 3, 2012: 9, 2013: 3, 2014: 1}
 
 #: days after kickoff by which a game's native plays must be there: the native build runs daily
@@ -174,7 +174,7 @@ def match_attempts(attempts: pl.DataFrame, native: pl.DataFrame) -> pl.DataFrame
 
     ``agrees``: the play was found and both feeds call the completion the same. ``lines_up``: the game's
     attempts mostly agree, so its ids are GSIS play ids and every found play is the right one. There the
-    native completion replaces ESPN's: the two differ on about 25 plays a season, mostly interceptions and
+    native completion replaces ESPN's: the two differ on about 23 plays a season, mostly interceptions and
     incompletions with a fumble that ESPN flags complete.
     """
     keys = ["game_id", "play_id"]

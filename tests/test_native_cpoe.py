@@ -9,7 +9,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from nfl_espn_build import build, native_cpoe
+from nfl_espn_build import build, cli, native_cpoe
 from nfl_espn_build.native_cpoe import NativeMatchError, attach_native_cpoe
 
 FIX = Path(__file__).parent / "fixtures" / "native_cpoe"
@@ -166,3 +166,13 @@ def test_a_failed_match_holds_the_passing_box_and_builds_the_rest(cle_bal, monke
     assert written["adv_rushing"].exists()
     with pytest.raises(NativeMatchError):
         build.build_season(["adv_passing"], 2025, cache_dir=tmp_path, out=tmp_path)
+
+
+def test_the_run_fails_when_a_dataset_is_held(monkeypatch, tmp_path):
+    def one_held(datasets, season, *, held, **kwargs):
+        held.append("adv_passing")
+        return dict.fromkeys(datasets)
+
+    monkeypatch.setattr(cli, "build_season", one_held)
+    args = ["--dataset", "adv_passing", "-s", "2025", "--no-process", "--cache-dir", str(tmp_path)]
+    assert cli.main([*args, "--out", str(tmp_path)]) == 1

@@ -23,18 +23,18 @@ log = logging.getLogger("nfl_espn_build")
 #: the first season with air yards, so with a native ``cp``
 FIRST_SEASON = 2006
 
-#: a passer's CPOE needs this share of the box's attempts scored. Over the 11,826 passer-games of
-#: ten or more attempts in 2006-2026, 11 fall between 0.5 and 0.7. Above, every attempt finds its
-#: play and the gaps are passes nflfastR does not score (throwaways); below are failed joins,
-#: whose error against nflverse averages 28 points under 0.2 coverage.
+#: a passer's CPOE needs this share of the box's attempts scored. Of the 11,620 passer-games of ten
+#: or more attempts in 2006-2026, 10 fall between 0.5 and 0.7. Above, the gaps are passes nflfastR
+#: does not score (throwaways); below, 46 of the 56 have no scored attempt at all: games with other
+#: event ids, and games the 2006 feed gives no air yards for.
 MIN_COVERAGE = 0.7
 
 #: a game whose attempts mostly miss has event ids that are not GSIS play ids (2011_09_BAL_PIT),
 #: and its few hits are coincidences
 MIN_GAME_MATCH = 0.5
 
-#: share of a season's attempts that must find their play. Measured 2006-2016: 96.7 in 2012
-#: (eight games with other ids), at least 98.8 in the others.
+#: share of a season's attempts that must find their play. Measured 2006-2026: 96.7 in 2012
+#: (eight games with other ids), at least 98.8 in every other season, 99.8 or more from 2015.
 MIN_SEASON_MATCH = 0.985
 MIN_SEASON_MATCH_BY_SEASON = {2012: 0.965}
 

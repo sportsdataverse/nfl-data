@@ -156,25 +156,26 @@ def prepare_plays(
         .sum()
         .over("drive_id"),
         # what each offense scored on the drive, from its own plays (owner rule 2026-12-16): 7 for a touchdown it
-        # scored, else 3 for a field goal, else 0. The extra point and a defensive or return touchdown are not the
+        # scored, 3 for a field goal, else 0. The extra point and a defensive or return touchdown are not the
         # drive's doing, nor is a kickoff its coverage team recovers for a score: that row still carries the drive
         # before it (2025_02_SEA_PIT drive 18, a field goal drive). fixed_drive_result is one label for the whole
         # drive, so a drive two offenses share gave both its last result (2025_01_CAR_JAX drive 5, a touchdown
-        # read as "Punt"). An asset without the scoring columns has UNKNOWN points (null), never 0, and the
-        # builder publishes no points per trip or per drive for it
+        # read as "Punt"). A drive ends on its score, so the last one is paid: 2011_13_DET_NO repeats part of its
+        # second quarter inside drive 13, a field goal drive, with a touchdown drive 8 already has. An asset
+        # without the scoring columns has UNKNOWN points (null), never 0, and the builder publishes no points per
+        # trip or per drive for it
         drive_points=pl.when(
-            (
-                (_flag("touchdown") == 1)
-                & (pl.col("td_team") == pl.col("posteam"))
-                & pl.col("play_type").ne_missing("kickoff")
-            )
-            .any()
-            .over("drive_id", "posteam")
+            (_flag("touchdown") == 1)
+            & (pl.col("td_team") == pl.col("posteam"))
+            & pl.col("play_type").ne_missing("kickoff")
         )
         .then(7.0)
-        .when((pl.col("field_goal_result") == "made").any().over("drive_id", "posteam"))
+        .when(pl.col("field_goal_result") == "made")
         .then(3.0)
-        .otherwise(0.0)
+        .drop_nulls()
+        .last()
+        .over("drive_id", "posteam")
+        .fill_null(0.0)
         if {"touchdown", "td_team", "field_goal_result"} <= set(df.columns)
         else pl.lit(None, dtype=pl.Float64),
     )

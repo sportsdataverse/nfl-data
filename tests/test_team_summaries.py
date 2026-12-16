@@ -1421,6 +1421,9 @@ def test_points_per_drive_on_the_real_2024_season(drives_2024):
         (2023, "2023_13_ARI_PIT", 14, {"ARI": 7.0, "PIT": 0.0}),  # labeled "Missed field goal"
         # the kickoff after the field goal, recovered in the end zone by SEA, is not the drive's touchdown
         (2025, "2025_02_SEA_PIT", 18, {"SEA": 3.0}),  # labeled "Touchdown"
+        # a field goal drive that repeats second-quarter plays, one of them drive 8's touchdown
+        (2011, "2011_13_DET_NO", 13, {"DET": 3.0}),
+        (2025, "2025_01_MIN_CHI", 14, {"MIN": 0.0}),  # a pick-six: the defense's points
     ],
 )
 def test_a_drive_pays_each_offense_for_its_own_plays(season, game, drive, points):

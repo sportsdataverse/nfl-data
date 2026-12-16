@@ -1,0 +1,90 @@
+{
+  "prereg": "PREREG_xpass_fd_refit_r3.md",
+  "status": "fitting",
+  "started_utc": "2026-12-16T05:39:06.364605+00:00",
+  "inputs_sha256": {
+    "pbp_2026": "4db752372354ecec936b32361c8850706dcaea69cfc552058ea731b6a7696798",
+    "games": "bc0ec24ed58263af78a17710731d3b79fc5439296c03d75df78dc900a579c238",
+    "shipped_xpass": "3f593454c8f7a63f0b0ddb0e896b59e83528b7f4a3cc90f1c3e7d54a2b7f1047",
+    "shipped_fd": "a14f3e1e71fbed464efa2eb49c3ba1cddaa4591266f14ba956ac903a2c9f0052",
+    "prereg": "0dee39463a0086b754bc54ecf0f0be21c02c4b569bc46cd2e53c62df6436cef7"
+  },
+  "oracle_sha256": {
+    "xpass": "5d0dfe0a10e88c85894684b90e7a75df80d335a4f6a093163fac159449de0f72",
+    "fd": "33f7c925a6d85fb6a24be57a834983472116128676383f21d7319222ddbc5d2b"
+  },
+  "code": {
+    "head": "54bec18e894e448defa6414215f5f697d5d2fc65",
+    "dirty": false,
+    "paths": [
+      "python/model_training",
+      "pyproject.toml",
+      "uv.lock"
+    ],
+    "environment": {
+      "xgboost": "3.2.0",
+      "polars": "2.0.0",
+      "numpy": "2.4.6",
+      "sportsdataverse": "ebb9d9fd88c9dd4f93f5ff4570c0e21f513c0299"
+    },
+    "environment_off_lock": []
+  },
+  "xgboost": "3.2.0",
+  "polars": "2.0.0",
+  "device": "cpu",
+  "seed": {
+    "xpass": 2013,
+    "fd": 2013
+  },
+  "train_seasons": {
+    "xpass": [
+      1999,
+      2000,
+      2001,
+      2002,
+      2003,
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025
+    ],
+    "fd": [
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025
+    ]
+  },
+  "stage_seasons": [
+    2022,
+    2023
+  ],
+  "models": {},
+  "look_tag": "nfl-xpass-fd-refit-r3-look"
+}

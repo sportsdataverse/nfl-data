@@ -115,3 +115,46 @@ def test_an_offline_lookup_falls_back_to_the_newest_cached_copy(monkeypatch, tmp
     assert len(calls) == 1  # the failed lookup is not retried for the next asset in this process
     DR._release_assets.cache_clear()
     DR._FAILED.clear()
+
+
+@pytest.mark.parametrize("status", [401, 404])
+def test_a_wrong_tag_or_token_is_never_answered_from_the_cache(monkeypatch, tmp_path, status):
+    (tmp_path / "model_pbp_2025_2026-12-01T000000Z.parquet").write_bytes(b"old")
+    resp = DR.requests.Response()
+    resp.status_code = status
+    monkeypatch.setattr(DR.requests, "get", lambda *a, **k: resp)
+    DR._release_assets.cache_clear()
+    DR._FAILED.clear()
+    with pytest.raises(DR.requests.HTTPError):
+        DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
+    assert not DR._FAILED
+
+
+def test_the_offline_fallback_ignores_a_longer_asset_name(monkeypatch, tmp_path):
+    (tmp_path / "model_pbp_2025_extra_2026-12-01T000000Z.parquet").write_bytes(b"another asset")
+
+    def offline(*a, **k):
+        raise DR.requests.ConnectionError("offline")
+
+    monkeypatch.setattr(DR.requests, "get", offline)
+    DR._release_assets.cache_clear()
+    DR._FAILED.clear()
+    with pytest.raises(DR.requests.ConnectionError):
+        DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
+    DR._FAILED.clear()
+
+
+def test_a_short_download_or_a_failed_replace_leaves_no_file(github, monkeypatch, tmp_path):
+    listed = DR._release_assets("nfl_model_pbp")["model_pbp_2025.parquet"]
+    monkeypatch.setitem(listed, "size", 10**6)
+    with pytest.raises(OSError, match="the release lists 1000000"):
+        DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
+    monkeypatch.delitem(listed, "size")
+
+    def locked(self, target):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(DR.Path, "replace", locked)
+    with pytest.raises(PermissionError):
+        DR.release_asset("nfl_model_pbp", "model_pbp_2025.parquet", tmp_path)
+    assert not list(tmp_path.iterdir())

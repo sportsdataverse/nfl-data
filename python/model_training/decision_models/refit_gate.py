@@ -345,9 +345,11 @@ def _score(
         logloss = float(-np.mean(np.log(np.clip(probs[np.arange(len(labels)), labels], 1e-15, 1))))
     else:
         X = frame.select(WP_FEATURES).to_numpy()
-        p = booster.predict(xgb.DMatrix(X, feature_names=WP_FEATURES))
+        p = booster.predict(xgb.DMatrix(X, feature_names=WP_FEATURES)).astype(np.float64)
         event = frame["label"].to_numpy().astype(float)
-        pc = np.clip(p, 1e-15, 1 - 1e-15)
+        pc = np.clip(
+            p, 1e-15, 1 - 1e-15
+        )  # in float64: float32 rounds 1 - 1e-15 to 1 and log(0) is infinite
         logloss = float(-np.mean(event * np.log(pc) + (1 - event) * np.log(1 - pc)))
     stats = {
         "brier": float(np.mean((p - event) ** 2)),

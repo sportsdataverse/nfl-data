@@ -86,9 +86,12 @@ A candidate **ships only if both hold:**
   tag or any fetched ref holds a gate record (a look from another checkout), when the checkout is uncommitted or any
   code the fits read is dirty (`python/model_training`, `pyproject.toml`, `uv.lock`), and when a training frame holds
   a season outside section 2 or a frozen 2026 game. It writes the record only to the repo's own `models/fourth_down`.
-  Before the fit it reserves the look by pushing the tag `nfl-xpass-fd-refit-r3-look` to origin (a plain push never
-  overwrites a tag, so of two racing checkouts exactly one gets it), then claims the gate record; an interrupted run
-  still counts as the look. The claim (`status: fitting`) is also committed and pushed. It records `status: started`,
+  It also refuses when origin is not `sportsdataverse/nfl-data` and when the environment differs from `uv.lock`
+  (xgboost, polars, numpy, and the sportsdataverse commit). Before the fit it reserves the look: it pushes its own
+  annotated tag `nfl-xpass-fd-refit-r3-look` (a fresh token in the message) and proceeds only if origin then holds
+  that object, so of two racing checkouts, even at the same commit, exactly one proceeds. Then it claims the gate
+  record; an interrupted run still counts as the look. The operator commits and pushes the claim
+  (`status: fitting`) as soon as it appears. It records `status: started`,
   with both candidates, their training rows per season and both stage gates, before it reads a 2026 row.
 
 ## 5. Power (stated before the look; from the 2022-2023 runs in disclosure 1, not from 2026)

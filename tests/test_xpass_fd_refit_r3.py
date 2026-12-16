@@ -103,8 +103,8 @@ def synthetic(tmp_path, monkeypatch):
         shipped[m] = tmp_path / f"shipped_{m}.ubj"
         b.save_model(str(shipped[m]))
     monkeypatch.setattr(G, "_prior_looks", lambda: [])
-    monkeypatch.setattr(G, "_code_state", lambda: {"head": "c0ffee", "dirty": False})
-    monkeypatch.setattr(G, "_claim_remote", lambda head: True)
+    monkeypatch.setattr(G, "_code_state", lambda: dict(CLEAN))
+    monkeypatch.setattr(G, "_claim_remote", _reserve())
     monkeypatch.setattr(G, "_inputs", lambda *a, **k: G._expected())
     monkeypatch.setattr(G, "_training_frame", _train)
 
@@ -124,6 +124,20 @@ def synthetic(tmp_path, monkeypatch):
         artifact_dir=tmp_path / "art",
     )
     return kwargs, out_dir, games
+
+
+CLEAN = {"head": "c0ffee", "dirty": False, "environment_off_lock": []}
+
+
+def _reserve(won=True):
+    """A stand-in for the origin reservation that records each call (a refusal must make none)."""
+
+    def claim(head):
+        claim.calls.append(head)
+        return won
+
+    claim.calls = []
+    return claim
 
 
 def _rec(out_dir):
@@ -173,8 +187,8 @@ def test_a_candidate_equal_to_the_shipped_booster_passes(synthetic, monkeypatch)
 def test_run_refuses_any_one_input_other_than_the_registered(tmp_path, monkeypatch, key):
     monkeypatch.delenv("NFL_XGB_DEVICE", raising=False)
     monkeypatch.setattr(G, "_prior_looks", lambda: [])
-    monkeypatch.setattr(G, "_code_state", lambda: {"head": "c0ffee", "dirty": False})
-    monkeypatch.setattr(G, "_claim_remote", lambda head: True)
+    monkeypatch.setattr(G, "_code_state", lambda: dict(CLEAN))
+    monkeypatch.setattr(G, "_claim_remote", _reserve())
     out = tmp_path / "models"
     out.mkdir()
     paths = {
@@ -198,14 +212,34 @@ def test_run_refuses_a_gpu_device_before_claiming(synthetic, monkeypatch):
     kwargs, out_dir, _ = synthetic
     monkeypatch.setenv("NFL_XGB_DEVICE", "cuda")
     assert G.run_r3(**kwargs) == 2
-    assert not (out_dir / G.GATE).exists()
+    assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == []
 
 
 def test_run_refuses_a_look_already_taken_on_another_ref(synthetic, monkeypatch):
     kwargs, out_dir, _ = synthetic
     monkeypatch.setattr(G, "_prior_looks", lambda: ["a" * 40])
     assert G.run_r3(**kwargs) == 2
-    assert not (out_dir / G.GATE).exists()
+    assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == []
+
+
+def test_an_unreadable_origin_refuses_without_consuming(synthetic, monkeypatch):
+    import subprocess
+
+    kwargs, out_dir, _ = synthetic
+
+    def offline():
+        raise subprocess.CalledProcessError(128, "git fetch")
+
+    monkeypatch.setattr(G, "_prior_looks", offline)
+    assert G.run_r3(**kwargs) == 2
+    assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == []
+
+
+def test_an_environment_off_the_lock_is_refused(synthetic, monkeypatch):
+    kwargs, out_dir, _ = synthetic
+    monkeypatch.setattr(G, "_code_state", lambda: {**CLEAN, "environment_off_lock": ["polars"]})
+    assert G.run_r3(**kwargs) == 2
+    assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == []
 
 
 @pytest.mark.parametrize(
@@ -217,17 +251,17 @@ def test_run_refuses_a_look_already_taken_on_another_ref(synthetic, monkeypatch)
 )
 def test_run_refuses_an_uncommitted_or_dirty_checkout(synthetic, monkeypatch, code):
     kwargs, out_dir, _ = synthetic
-    monkeypatch.setattr(G, "_code_state", lambda: code)
+    monkeypatch.setattr(G, "_code_state", lambda: {**CLEAN, **code})
     assert G.run_r3(**kwargs) == 2
-    assert not (out_dir / G.GATE).exists()
+    assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == []
 
 
 def test_a_look_reserved_by_another_checkout_is_refused(synthetic, monkeypatch):
     """Both checkouts passed _prior_looks; the tag push decides, and the loser claims nothing here."""
     kwargs, out_dir, _ = synthetic
-    monkeypatch.setattr(G, "_claim_remote", lambda head: False)
+    monkeypatch.setattr(G, "_claim_remote", _reserve(won=False))
     assert G.run_r3(**kwargs) == 2
-    assert not (out_dir / G.GATE).exists()
+    assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == ["c0ffee"]
 
 
 def test_the_look_is_claimed_before_the_fit(synthetic, monkeypatch):
@@ -327,3 +361,88 @@ def test_saturated_predictions_give_a_finite_log_loss():
     )
     _, _, stats = G._score("xpass", Sure(), frame)
     assert np.isfinite(stats["logloss"])
+
+
+# --- the reservation itself, against a real bare repo -----------------------------------------------
+
+
+def _clones(tmp_path, n=2):
+    import subprocess
+
+    def git(cwd, *a):
+        return subprocess.run(
+            ["git", "-C", str(cwd), *a], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    bare = tmp_path / "nfl-data.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(bare), str(seed)], check=True, capture_output=True)
+    for k, v in (
+        ("user.email", "t@example.invalid"),
+        ("user.name", "t"),
+        ("commit.gpgsign", "false"),
+        ("core.hooksPath", "/dev/null"),
+    ):
+        git(seed, "config", k, v)
+    (seed / "f").write_text("x", encoding="utf-8")
+    git(seed, "add", "f")
+    git(seed, "commit", "-q", "-m", "seed")
+    git(seed, "push", "-q", "origin", "HEAD:main")
+    clones = []
+    for i in range(n):
+        c = tmp_path / f"c{i}"
+        subprocess.run(["git", "clone", "-q", str(bare), str(c)], check=True, capture_output=True)
+        for k, v in (
+            ("user.email", "t@example.invalid"),
+            ("user.name", "t"),
+            ("tag.gpgsign", "false"),
+            ("core.hooksPath", "/dev/null"),
+        ):
+            git(c, "config", k, v)
+        clones.append(c)
+    return bare, clones, git(clones[0], "rev-parse", "HEAD"), git
+
+
+def test_two_checkouts_at_the_same_head_cannot_both_reserve_the_look(tmp_path, monkeypatch):
+    """The race the plain tag push lost: same HEAD, both past _prior_looks. Exactly one wins."""
+    bare, (a, b), head, git = _clones(tmp_path)
+    monkeypatch.setattr(G, "REGISTRY_REPO", "nfl-data")
+    monkeypatch.setattr(G, "_ROOT", a)
+    assert G._claim_remote(head) is True
+    won_obj = G._remote_tag()
+    monkeypatch.setattr(G, "_ROOT", b)
+    assert G._claim_remote(head) is False
+    assert G._remote_tag() == won_obj  # the winner's object stands
+    assert git(b, "tag", "-l", G.LOOK_TAG) == ""  # the loser keeps no local tag
+
+
+def test_a_fork_origin_cannot_reserve(tmp_path, monkeypatch):
+    bare, (a,), head, git = _clones(tmp_path, n=1)
+    monkeypatch.setattr(
+        G, "_ROOT", a
+    )  # REGISTRY_REPO stays sportsdataverse/nfl-data; origin is a local path
+    assert G._claim_remote(head) is False
+    assert git(a, "ls-remote", "origin", f"refs/tags/{G.LOOK_TAG}") == ""
+
+
+def test_a_push_origin_cannot_confirm_keeps_the_local_tag(tmp_path, monkeypatch):
+    """Origin took the tag but could not be read back: refuse, and keep the proof of whose look it is."""
+    bare, (a,), head, git = _clones(tmp_path, n=1)
+    monkeypatch.setattr(G, "REGISTRY_REPO", "nfl-data")
+    monkeypatch.setattr(G, "_ROOT", a)
+    monkeypatch.setattr(G, "_remote_tag", lambda: "")
+    assert G._claim_remote(head) is False
+    ref = f"refs/tags/{G.LOOK_TAG}"
+    assert git(a, "ls-remote", "origin", ref).split()[0] == git(a, "rev-parse", ref)
+
+
+@pytest.mark.parametrize("written", ["xpass_model.ubj", "fd_model.ubj", "fd_train_frame.parquet"])
+def test_an_input_this_run_would_overwrite_is_refused(synthetic, written):
+    """The hash check passes (the bytes are still registered), but a fit would replace them before scoring."""
+    kwargs, out_dir, _ = synthetic
+    art = kwargs["artifact_dir"]
+    art.mkdir()
+    (art / written).write_bytes(kwargs["shipped_xpass"].read_bytes())
+    assert G.run_r3(**{**kwargs, "shipped_xpass": art / written}) == 2
+    assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == []

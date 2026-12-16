@@ -44,14 +44,16 @@ def with_device(params: dict) -> dict:
         raise RuntimeError(
             f"{ENV_VAR}={dev} but this xgboost {xgb.__version__} has no CUDA; unset it to train on CPU"
         )
-    if not _device_runs(dev):
-        raise RuntimeError(f"{ENV_VAR}={dev} but xgboost finds no GPU there (it would train on CPU); unset it")
+    used = _device_used(dev)
+    if used != dev and not (dev == "cuda" and used.startswith("cuda:")):
+        # no visible GPU: xgboost trains on cpu; an absent ordinal (cuda:7 on one GPU): it trains on cuda:0
+        raise RuntimeError(f"{ENV_VAR}={dev} but xgboost trains on {used} there; unset it or name a visible GPU")
     return {**params, "device": dev}
 
 
 @lru_cache(maxsize=None)
-def _device_runs(dev: str) -> bool:
-    """Whether a one-round fit asked for ``dev`` stays there (xgboost moves it to CPU when no GPU is visible)."""
+def _device_used(dev: str) -> str:
+    """The device a one-round fit asked for ``dev`` actually ran on, from the trained booster's config."""
     import json
     import warnings
 
@@ -62,4 +64,4 @@ def _device_runs(dev: str) -> bool:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # the fallback warning; the config below is what answers
         booster = xgb.train({"device": dev, "tree_method": "hist"}, dmat, num_boost_round=1)
-    return json.loads(booster.save_config())["learner"]["generic_param"]["device"] != "cpu"
+    return json.loads(booster.save_config())["learner"]["generic_param"]["device"]

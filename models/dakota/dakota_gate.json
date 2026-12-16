@@ -1,0 +1,113 @@
+{
+ "what": "dakota gate floors (play_level.validate.validate_dakota), re-derived on the republished model_pbp 2006-2025 (owner 2026-12-15 19:31Z)",
+ "why": "The 2026-09-01 floors were measured on a stale model_pbp cache whose cpoe came from an earlier CP model (2024 cpoe mean -2.03; +0.83 in the release, +0.98 in nflverse). The 2026-10-29 re-run (CPOE YoY 0.7459) scored nflverse plays with the CP refit candidate (#88), not nflverse's own cpoe. On nflverse's own cpoe the gate reads like the republished release (cross_check_nflverse_cpoe).",
+ "generated": "2026-12-15T23:03:06+00:00",
+ "code_commit": "09666fdfbe3607935bd3cb44a8adea8947851f74",
+ "data": {
+  "source": "sportsdataverse-data release nfl_model_pbp",
+  "asset_updated_at": {
+   "2006": "2026-12-13T11:31:02Z",
+   "2007": "2026-12-13T11:39:42Z",
+   "2008": "2026-12-13T11:49:25Z",
+   "2009": "2026-12-13T12:08:43Z",
+   "2010": "2026-12-13T12:17:06Z",
+   "2011": "2026-12-13T12:25:12Z",
+   "2012": "2026-12-13T12:35:26Z",
+   "2013": "2026-12-13T12:56:19Z",
+   "2014": "2026-12-13T13:14:10Z",
+   "2015": "2026-12-13T13:23:31Z",
+   "2016": "2026-12-13T13:32:41Z",
+   "2017": "2026-12-13T13:42:18Z",
+   "2018": "2026-12-13T13:51:19Z",
+   "2019": "2026-12-13T14:00:43Z",
+   "2020": "2026-12-13T14:10:07Z",
+   "2021": "2026-12-13T14:19:29Z",
+   "2022": "2026-12-13T14:28:07Z",
+   "2023": "2026-12-13T14:37:11Z",
+   "2024": "2026-12-13T14:52:00Z",
+   "2025": "2026-12-13T15:01:20Z"
+  },
+  "n_pairs": 488,
+  "n_passer_seasons": 722
+ },
+ "floors": {
+  "cpoe_yoy": {
+   "rule_consistent_with_2026_09_01": "observed - 0.10, down to 0.01",
+   "constant": "DAKOTA_CPOE_STABILITY_FLOOR",
+   "old_observed": 0.7031,
+   "old_floor": 0.6,
+   "new_observed": 0.4869,
+   "new_floor": 0.38,
+   "passes": true
+  },
+  "premise_margin": {
+   "rule_consistent_with_2026_09_01": "0.65 x observed, down to 0.01",
+   "constant": "DAKOTA_PREMISE_MARGIN_FLOOR",
+   "old_observed": null,
+   "old_floor": null,
+   "new_observed": 0.0333,
+   "new_floor": 0.02,
+   "passes": true
+  },
+  "dakota_yoy": {
+   "rule_consistent_with_2026_09_01": "observed - 0.10, down to 0.01",
+   "constant": "DAKOTA_STABILITY_FLOOR",
+   "old_observed": 0.682,
+   "old_floor": 0.58,
+   "new_observed": 0.4929,
+   "new_floor": 0.39,
+   "passes": true
+  },
+  "stability_margin": {
+   "rule_consistent_with_2026_09_01": "0.65 x observed, down to 0.01",
+   "constant": "DAKOTA_STABILITY_MARGIN_FLOOR",
+   "old_observed": 0.2313,
+   "old_floor": 0.15,
+   "new_observed": 0.0393,
+   "new_floor": 0.02,
+   "passes": true
+  },
+  "gam_fidelity": {
+   "rule_consistent_with_2026_09_01": "observed - 0.05, down to 0.05",
+   "constant": "DAKOTA_GAM_FIDELITY_FLOOR",
+   "old_observed": 0.8542,
+   "old_floor": 0.8,
+   "new_observed": 0.9023,
+   "new_floor": 0.85,
+   "passes": true
+  }
+ },
+ "gate_pass": true,
+ "margin_ci95_passer_bootstrap": {
+  "premise_margin": [
+   -0.0522,
+   0.1188
+  ],
+  "stability_margin": [
+   -0.0337,
+   0.1137
+  ]
+ },
+ "bootstrap": {
+  "n_boot": 500,
+  "seed": 0,
+  "unit": "passer (all of a passer's pairs together)",
+  "interval": "percentile, 2.5 to 97.5"
+ },
+ "reported_not_gated": {
+  "epa_yoy": 0.4536,
+  "gam_mean_abs_diff": 0.5303,
+  "forecast_r": 0.4177,
+  "forecast_r_gam": 0.4561,
+  "epa_forecast_r": 0.4536
+ },
+ "cross_check_nflverse_cpoe": {
+  "n_pairs": 488,
+  "epa_yoy": 0.4532,
+  "cpoe_yoy": 0.4848,
+  "dakota_yoy": 0.4902,
+  "stability_margin": 0.037,
+  "premise_margin": 0.0316,
+  "gam_fidelity": 0.911
+ }
+}

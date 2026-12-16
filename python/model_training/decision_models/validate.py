@@ -38,12 +38,9 @@ from .constants import (
     XPASS_FEATURES,
 )
 
-ORACLE_DIR = Path(
-    os.environ.get(
-        "NFL4TH_ORACLE_DIR",
-        r"C:/Users/saiem/Documents/GitHub-Data/sdv-dev/sdv-py-stats/dev/nfl4th_artifacts",
-    )
-)
+# An optional local copy of the oracles (``NFL4TH_ORACLE_DIR``). Unset (None), every oracle comes from the release cache,
+# so a droplet or CI runner needs no workstation path; set to a directory that does not exist, it fails loudly.
+ORACLE_DIR: Path | None = Path(os.environ["NFL4TH_ORACLE_DIR"]) if os.environ.get("NFL4TH_ORACLE_DIR") else None
 
 # The oracles of stages 06-09 and 11, published 2026-12-15 as release ``nfl4th_oracle`` (owner decision ACC-2026-0351)
 # so a runner or a droplet can gate them: converted upstream R objects (nflverse/fastrmodels and nflverse/nfl4th),
@@ -128,6 +125,17 @@ def fetch_nfl4th_oracle(name: str, dest: Path | None = None) -> Path:
     return dest
 
 
+def _oracle_dir() -> Path | None:
+    """``ORACLE_DIR``, refused when ``NFL4TH_ORACLE_DIR`` names a directory that does not exist (a workstation path on a
+    droplet, a typo): the oracles would otherwise come silently from the release cache instead of the copy asked for."""
+    if ORACLE_DIR is not None and os.environ.get("NFL4TH_ORACLE_DIR") and not ORACLE_DIR.is_dir():
+        raise FileNotFoundError(
+            f"NFL4TH_ORACLE_DIR={ORACLE_DIR} is not a directory; unset it to read the pinned release asset "
+            "(sportsdataverse/nfl-data release nfl4th_oracle)"
+        )
+    return ORACLE_DIR
+
+
 def oracle_path(name: str) -> Path:
     """The pinned oracle file ``name``: from ``ORACLE_DIR`` if it holds it, else the cached release asset.
 
@@ -136,8 +144,9 @@ def oracle_path(name: str) -> Path:
         ValueError: ``ORACLE_DIR`` holds other bytes under ``name``, or the release asset does.
     """
     want = NFL4TH_ORACLE_SHA256[name]
-    local = ORACLE_DIR / name
-    if local.exists():
+    d = _oracle_dir()
+    local = d / name if d is not None else None
+    if local is not None and local.exists():
         if _sha256(local) != want:
             raise ValueError(f"{local} has sha256 {_sha256(local)[:12]}, not the pinned nfl4th oracle {want[:12]}")
         return local
@@ -213,11 +222,14 @@ def validate_two_pt(model: Booster, df: pl.DataFrame, *, threshold: float = 0.99
 # wp — compare per-play P(posteam win) vs the naive wp_model oracle
 # ---------------------------------------------------------------------------
 def _wp_oracle_path() -> Path:
-    """Locate nfl4th's WP booster in ORACLE_DIR (``official/`` first, then the root)."""
-    for cand in (ORACLE_DIR / "official" / "wp_model.ubj", ORACLE_DIR / "wp_model.ubj"):
+    """Locate nfl4th's WP booster in ORACLE_DIR (``official/`` first, then the root); the cache path when it is unset."""
+    d = _oracle_dir()
+    if d is None:
+        return WP_ORACLE_CACHE
+    for cand in (d / "official" / "wp_model.ubj", d / "wp_model.ubj"):
         if cand.exists():
             return cand
-    return ORACLE_DIR / "wp_model.ubj"
+    return d / "wp_model.ubj"
 
 
 WP_ORACLE_URL = "https://github.com/nflverse/nfl4th/releases/download/model_archive/wp_model.rds"

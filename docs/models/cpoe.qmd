@@ -14,7 +14,6 @@ jupyter: python3
 import json
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import (
@@ -26,26 +25,25 @@ from IPython.display import HTML, display
 from sportsdataverse.nfl import ep_wp
 
 ROOT = Path.cwd()
-while not (ROOT / "models" / "cp_model.ubj").is_file():
+while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 FIG = ROOT / "docs" / "models" / "figures"
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0]
 pbp = pl.read_parquet(pbp_path)
 metrics = json.loads((FIG / "metrics.json").read_text())
+# models/*.ubj is gitignored: a fresh clone (or a worktree) scores the released copy
+bst_path = ROOT / "models" / "cp_model.ubj"
+if not bst_path.is_file():
+    bst_path = release_asset("nfl_model_artifacts", "cp_model.ubj", CACHE)[0]
 bst = xgb.Booster()
-bst.load_model(str(ROOT / "models" / "cp_model.ubj"))
+bst.load_model(str(bst_path))
 
-ros_path = CACHE / "roster_2025.parquet"
-if not ros_path.exists():
-    ros_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_rosters/roster_2025.parquet",
-        timeout=300).content)
+ros_path = release_asset("nfl_rosters", "roster_2025.parquet", CACHE, timeout=300)[0]
 ros = pl.read_parquet(ros_path).select("gsis_id", "headshot_url").unique(subset="gsis_id")
 
 def gt_show(g):
@@ -231,7 +229,7 @@ passer skill.
 | `hyperparameters` | eta=0.025, max_depth=4 |
 | `lineage` | nflfastR CP/CPOE model · nflverse `fastrmodels` (Ben Baldwin) |
 | `parity` | `cpoe` scale-correct (percentage points) |
-| `artifact` | `models/cp_model.ubj` (committed; also on `nfl_model_artifacts`) |
+| `artifact` | `models/cp_model.ubj` (local, gitignored; the card falls back to the `nfl_model_artifacts` copy) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues

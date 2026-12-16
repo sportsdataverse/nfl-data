@@ -35,6 +35,7 @@ import numpy as np
 import polars as pl
 import xgboost as xgb
 
+from ..xgb_device import xgb_device
 from .constants import FD_FEATURES, FD_HYPERPARAMS, FD_NUM_CLASSES, WP_FEATURES, WP_HYPERPARAMS
 from .features import make_model_mutations, prepare_fd_data, prepare_wp_data
 from .trainer import train_fd, train_wp
@@ -344,9 +345,11 @@ def _score(
         logloss = float(-np.mean(np.log(np.clip(probs[np.arange(len(labels)), labels], 1e-15, 1))))
     else:
         X = frame.select(WP_FEATURES).to_numpy()
-        p = booster.predict(xgb.DMatrix(X, feature_names=WP_FEATURES))
+        p = booster.predict(xgb.DMatrix(X, feature_names=WP_FEATURES)).astype(np.float64)
         event = frame["label"].to_numpy().astype(float)
-        pc = np.clip(p, 1e-15, 1 - 1e-15)
+        pc = np.clip(
+            p, 1e-15, 1 - 1e-15
+        )  # in float64: float32 rounds 1 - 1e-15 to 1 and log(0) is infinite
         logloss = float(-np.mean(event * np.log(pc) + (1 - event) * np.log(1 - pc)))
     stats = {
         "brier": float(np.mean((p - event) ** 2)),
@@ -379,6 +382,8 @@ def _fit_and_save(model: str, train: pl.DataFrame, artifact_dir: Path) -> Tuple[
         hyperparams=dict(params),
         source="nflverse pbp (sha256-pinned), registration R1",
         extra={
+            # the WP always fits on CPU (train_wp refuses a GPU); fd follows NFL_XGB_DEVICE
+            "xgb_device": "cpu" if model == "wp" else xgb_device(),
             "training_seasons_list": list(TRAIN_SEASONS),
             "excluded_seasons": list(HOLDOUT_SEASONS),
             "prereg": f"models/fourth_down/{PREREG}",

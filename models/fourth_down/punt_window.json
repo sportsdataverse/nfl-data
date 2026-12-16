@@ -1,0 +1,244 @@
+{
+ "generated": "2026-12-15T20:08:36+00:00",
+ "code_commit": "4c165f243779b7b0027ad32cec8f70702417be7a",
+ "input": {
+  "source": "nflverse pbp via sdv-py load_nfl_pbp (decision_models.ingest.load_training_pbp)",
+  "punt_rows_sha256": "94f3b14ffbddd15daffc80702a143b98c8b8d8082a8c2bddb586a91b122cefb2",
+  "punts_by_season": {
+   "2001": 2590,
+   "2002": 2542,
+   "2004": 1,
+   "2005": 2610,
+   "2006": 2588,
+   "2007": 2442,
+   "2008": 2413,
+   "2009": 2549,
+   "2010": 2561,
+   "2011": 2595,
+   "2012": 2561,
+   "2013": 2595,
+   "2014": 2484,
+   "2015": 2549,
+   "2016": 2429,
+   "2017": 2538,
+   "2018": 2319,
+   "2019": 2243,
+   "2020": 1992,
+   "2021": 2184,
+   "2022": 2294,
+   "2023": 2351,
+   "2024": 2119,
+   "2025": 2042
+  }
+ },
+ "gate": "validate.validate_punt freq-weighted TV <= 0.10 (unchanged)",
+ "fixed_weights": "punt counts by yardline, 2010-2025",
+ "selection_holdout_seasons": [
+  2023,
+  2024,
+  2025
+ ],
+ "selection_holdout_punts": 6512,
+ "windows": {
+  "1999_2025": {
+   "n_punts": 55591,
+   "oracle_own_weights": {
+    "weighted_mean_total_variation": 0.10542933799305008,
+    "mean_total_variation": 0.14898696231300051,
+    "median_total_variation": 0.12038719617564025,
+    "max_total_variation": 0.7680700905640296,
+    "gate_pass": false,
+    "n_yardlines": 69
+   },
+   "oracle_fixed_weights": {
+    "weighted_mean_total_variation": 0.10275143908751987,
+    "mean_total_variation": 0.14898696231300051,
+    "median_total_variation": 0.12038719617564025,
+    "max_total_variation": 0.7680700905640296,
+    "gate_pass": false,
+    "n_yardlines": 69
+   },
+   "selection_holdout": {
+    "trained_through": 2022,
+    "n_train_punts": 49079,
+    "oracle_own_weights": {
+     "weighted_mean_total_variation": 0.11319635793805495,
+     "mean_total_variation": 0.15333495599791738,
+     "median_total_variation": 0.12951319560658478,
+     "max_total_variation": 0.7696194858774792,
+     "gate_pass": false,
+     "n_yardlines": 69
+    },
+    "oracle_fixed_weights": {
+     "weighted_mean_total_variation": 0.11028411978039392,
+     "mean_total_variation": 0.15333495599791738,
+     "median_total_variation": 0.12951319560658478,
+     "max_total_variation": 0.7696194858774792,
+     "gate_pass": false,
+     "n_yardlines": 69
+    },
+    "holdout": {
+     "weighted_ks": 0.15813608541534496,
+     "max_ks": 0.2808581250697233,
+     "weighted_total_variation": 0.2891688097153719,
+     "mean_landing_surface": 25.152235628483922,
+     "mean_landing_realized": 22.387137254901962,
+     "mean_landing_diff": 2.76509837358196,
+     "n_punts": 6511,
+     "n_yardlines": 55,
+     "gate_pass": true
+    }
+   }
+  },
+  "2006_2025": {
+   "n_punts": 47848,
+   "oracle_own_weights": {
+    "weighted_mean_total_variation": 0.0875903927755568,
+    "mean_total_variation": 0.12603903985450224,
+    "median_total_variation": 0.098732879158725,
+    "max_total_variation": 0.6923202982072578,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "oracle_fixed_weights": {
+    "weighted_mean_total_variation": 0.08632574240555331,
+    "mean_total_variation": 0.12603903985450224,
+    "median_total_variation": 0.098732879158725,
+    "max_total_variation": 0.6923202982072578,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "selection_holdout": {
+    "trained_through": 2022,
+    "n_train_punts": 41336,
+    "oracle_own_weights": {
+     "weighted_mean_total_variation": 0.09236326886159926,
+     "mean_total_variation": 0.12693154905373702,
+     "median_total_variation": 0.10348520727441651,
+     "max_total_variation": 0.6920086467287604,
+     "gate_pass": true,
+     "n_yardlines": 69
+    },
+    "oracle_fixed_weights": {
+     "weighted_mean_total_variation": 0.09090278750569578,
+     "mean_total_variation": 0.12693154905373702,
+     "median_total_variation": 0.10348520727441651,
+     "max_total_variation": 0.6920086467287604,
+     "gate_pass": true,
+     "n_yardlines": 69
+    },
+    "holdout": {
+     "weighted_ks": 0.1394220590929188,
+     "max_ks": 0.2772598124330754,
+     "weighted_total_variation": 0.2793460619375872,
+     "mean_landing_surface": 24.61724169512786,
+     "mean_landing_realized": 22.387137254901962,
+     "mean_landing_diff": 2.2301044402258974,
+     "n_punts": 6511,
+     "n_yardlines": 55,
+     "gate_pass": true
+    }
+   }
+  },
+  "2010_2025": {
+   "n_punts": 37856,
+   "oracle_own_weights": {
+    "weighted_mean_total_variation": 0.0761910070195207,
+    "mean_total_variation": 0.11293339514057792,
+    "median_total_variation": 0.08279561708604341,
+    "max_total_variation": 0.6292663001719124,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "oracle_fixed_weights": {
+    "weighted_mean_total_variation": 0.0761910070195207,
+    "mean_total_variation": 0.11293339514057792,
+    "median_total_variation": 0.08279561708604341,
+    "max_total_variation": 0.6292663001719124,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "selection_holdout": {
+    "trained_through": 2022,
+    "n_train_punts": 31344,
+    "oracle_own_weights": {
+     "weighted_mean_total_variation": 0.07042442043826888,
+     "mean_total_variation": 0.10451080030263267,
+     "median_total_variation": 0.07812266984247955,
+     "max_total_variation": 0.628127743960927,
+     "gate_pass": true,
+     "n_yardlines": 69
+    },
+    "oracle_fixed_weights": {
+     "weighted_mean_total_variation": 0.07026856374401867,
+     "mean_total_variation": 0.10451080030263267,
+     "median_total_variation": 0.07812266984247955,
+     "max_total_variation": 0.628127743960927,
+     "gate_pass": true,
+     "n_yardlines": 69
+    },
+    "holdout": {
+     "weighted_ks": 0.11857615620086834,
+     "max_ks": 0.2605316932501083,
+     "weighted_total_variation": 0.2632867451446783,
+     "mean_landing_surface": 23.999863629024578,
+     "mean_landing_realized": 22.387137254901962,
+     "mean_landing_diff": 1.6127263741226159,
+     "n_punts": 6511,
+     "n_yardlines": 55,
+     "gate_pass": true
+    }
+   }
+  },
+  "nfl4th_2010_2019": {
+   "n_punts": 24874,
+   "oracle_own_weights": {
+    "weighted_mean_total_variation": 0.06519579941111832,
+    "mean_total_variation": 0.09436290096747309,
+    "median_total_variation": 0.059935353945884846,
+    "max_total_variation": 0.6364852455798417,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "oracle_fixed_weights": {
+    "weighted_mean_total_variation": 0.06476130738188418,
+    "mean_total_variation": 0.09436290096747309,
+    "median_total_variation": 0.059935353945884846,
+    "max_total_variation": 0.6364852455798417,
+    "gate_pass": true,
+    "n_yardlines": 69
+   },
+   "selection_holdout": {
+    "trained_through": 2019,
+    "n_train_punts": 24874,
+    "oracle_own_weights": {
+     "weighted_mean_total_variation": 0.06519579941111832,
+     "mean_total_variation": 0.09436290096747309,
+     "median_total_variation": 0.059935353945884846,
+     "max_total_variation": 0.6364852455798417,
+     "gate_pass": true,
+     "n_yardlines": 69
+    },
+    "oracle_fixed_weights": {
+     "weighted_mean_total_variation": 0.06476130738188418,
+     "mean_total_variation": 0.09436290096747309,
+     "median_total_variation": 0.059935353945884846,
+     "max_total_variation": 0.6364852455798417,
+     "gate_pass": true,
+     "n_yardlines": 69
+    },
+    "holdout": {
+     "weighted_ks": 0.12362969449005322,
+     "max_ks": 0.26362226706318864,
+     "weighted_total_variation": 0.26552461936086014,
+     "mean_landing_surface": 24.162076454229858,
+     "mean_landing_realized": 22.387137254901962,
+     "mean_landing_diff": 1.7749391993278962,
+     "n_punts": 6511,
+     "n_yardlines": 55,
+     "gate_pass": true
+    }
+   }
+  }
+ }
+}

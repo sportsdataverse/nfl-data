@@ -13,7 +13,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import ggplot, aes, geom_line, geom_point, labs, theme_minimal
@@ -26,16 +25,27 @@ while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0]
 pbp = pl.read_parquet(pbp_path)
 bst = _load_model("two_pt_model.ubj")
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))
+
+# the stage 08 parity check, scored on the release model_pbp for the training seasons
+from model_training.decision_models.features import make_model_mutations, prepare_two_pt_data
+from model_training.decision_models.validate import validate_two_pt
+
+tp_raw = pl.concat([
+    pl.read_parquet(release_asset("nfl_model_pbp", f"model_pbp_{s}.parquet", CACHE)[0])
+    .filter(pl.col("two_point_attempt") == 1)
+    for s in range(2010, 2026)
+], how="diagonal_relaxed")
+tp_train = prepare_two_pt_data(make_model_mutations(tp_raw))
+par = validate_two_pt(bst, tp_train)
 ```
 
 The two-point-conversion model estimates the probability a two-point attempt
@@ -69,11 +79,15 @@ and `posteam_total`.
 `max_depth=8`, with the monotone constraint above — verbatim from the nfl4th R
 recipe. A deliberately shallow fit for a small target.
 
-**Evaluation.** Parity P(success) corr **0.8718** — **below** the 0.99 gate, and
+**Evaluation.** Parity P(success) corr against the nfl4th oracle booster
+(release `nfl4th_oracle`) is **`{python} f"{par['correlation']:.4f}"`** on the
+`{python} f"{par['n']:,}"` 2010–2025 attempts in the release `model_pbp`
+(the `nfl4th_oracle` release check on nflverse pbp, 2026-12-15, reads 0.806) —
+**`{python} "below" if not par['gate_pass'] else "above"`** the 0.99 gate, and
 honestly so: the residual is **training-data vintage drift**, not a recipe error.
 
 ::: {.callout-note}
-## Why parity is capped at ~0.87 (not a bug)
+## Why parity is capped near `{python} f"{par['correlation']:.2f}"` (not a bug)
 The oracle was trained on the **2020-era nflfastR-data RDS** (726 rows, 21 rounds);
 current nflverse PBP has since revised those same plays (spread/total backfills,
 a few changed 2-pt results). The recipe — features, params, monotone constraints,
@@ -114,7 +128,7 @@ gt_show(
         "value": [float(tp.height), emp, float(p.min()), float(p.max())],
     }).to_pandas())
     .tab_header(title="Render-time two-point evaluation — 2025",
-                subtitle="the model's whole dynamic range is a few points around the base rate — by design for a 1,363-attempt target")
+                subtitle=f"the model's whole dynamic range is a few points around the base rate — by design for a {par['n']:,}-attempt target")
     .fmt_number(columns="value", decimals=4)
 )
 ```
@@ -124,7 +138,7 @@ gt_show(
 The sample is tiny, so the model is near-constant — treat it as a
 slightly-context-adjusted base rate, not a sharp per-play estimate. No
 play-call, personnel, or defensive context. The decision it feeds is driven
-mostly by the ~48% success level against the empirical XP make rate.
+mostly by the ~`{python} f"{tp_train['label'].mean():.0%}"` success level (2010–2025) against the empirical XP make rate.
 
 ## Provenance
 
@@ -134,16 +148,16 @@ mostly by the ~48% success level against the empirical XP make rate.
 | `objective` | binary:logistic (monotone spread/total ↑) |
 | `features` | 9 (see above) |
 | `label` | two_point_conv_result == success |
-| `training_seasons` | 2010–2025 (1,363 attempts) |
+| `training_seasons` | 2010–2025 (`{python} f"{par['n']:,}"` attempts in the release `model_pbp`) |
 | `hyperparameters` | eta=0.0576, max_depth=8, nrounds=21 |
 | `lineage` | nfl4th two-point model |
-| `parity` | P(success) corr 0.806 (informational; 2010–2025, vintage-drift) |
+| `parity` | P(success) corr `{python} f"{par['correlation']:.4f}"` on the release `model_pbp` (0.806 in the `nfl4th_oracle` release check on nflverse pbp; soft gate, 2010–2025, vintage-drift) |
 | `distribution` | bundled in sportsdataverse |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues
 
-- **Sparse-sample ceiling** — a documented soft gate (~0.87 parity) because
+- **Sparse-sample ceiling** — a documented soft gate (~`{python} f"{par['correlation']:.2f}"` parity) because
   the data vintage is thin; pooling college two-point data is a plausible
   transfer-learning experiment.
 - **Resolved (2026-09-01, PR #28):** `_stage.gate_status()` labels the soft

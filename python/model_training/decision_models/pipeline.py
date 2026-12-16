@@ -44,7 +44,13 @@ FULL_HISTORY = list(range(1999, 2026))
 XPASS_SEASONS = FULL_HISTORY
 FD_SEASONS = FULL_HISTORY
 FG_SEASONS = FULL_HISTORY
-PUNT_SEASONS = FULL_HISTORY
+# punt keeps the nfl4th 2010 start and extends through 2025, like two_pt. The pre-2010 punts describe another
+# punting era: with them the surface lands 2.8 yards long on held-out 2023-2025 punts (weighted KS 0.158) and
+# misses the oracle gate (freq-weighted TV 0.105 > 0.10); from 2010 it lands 1.6 yards long (KS 0.119) and the
+# gate holds (TV 0.070 trained through 2022, 0.076 through 2025). models/fourth_down/punt_window.json has the runs.
+# The '1999' window has no punts from 1999, 2000 or 2003 and one from 2004: nflverse has no play_type_nfl == PUNT
+# rows there (all null in 1999), and this filter drops them, as stage 11 always has.
+PUNT_SEASONS = list(range(2010, 2026))
 # two_pt keeps the nfl4th 2010 start (pre-2010 2-pt attempts are sparse + a
 # different strategic era) but EXTENDS through 2025 so the modern analytics-driven
 # go-for-2 era is included. Not full-history (no era0/era1): 2010-2025 spans

@@ -13,7 +13,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import (
@@ -25,18 +24,21 @@ from IPython.display import HTML, display
 from sportsdataverse.nfl import ep_wp
 
 ROOT = Path.cwd()
-while not (ROOT / "models" / "wp_naive.ubj").is_file():
+while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet",
-        timeout=600).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path, pbp_stamp = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)
 pbp = pl.read_parquet(pbp_path)
+# models/*.ubj is gitignored: a fresh clone (or a worktree) scores the released copy
+bst_path = ROOT / "models" / "wp_naive.ubj"
+if not bst_path.is_file():
+    bst_path = release_asset("nfl_model_artifacts", "wp_naive.ubj", CACHE)[0]
 bst = xgb.Booster()
-bst.load_model(str(ROOT / "models" / "wp_naive.ubj"))
+bst.load_model(str(bst_path))
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))
@@ -49,7 +51,7 @@ nflfastR `wp` surface: the right choice when a pregame spread is unavailable or
 when you explicitly want a market-free WP.
 
 This document is compiled: the naive-vs-spread divergence analysis below is
-recomputed at render time from the latest published `nfl_model_pbp` season,
+recomputed at render time from the latest published `nfl_model_pbp` season (`model_pbp_2025.parquet` as uploaded `{python} pbp_stamp`),
 which carries both surfaces on every play.
 
 ## Model features
@@ -151,7 +153,7 @@ carries the same per-play noise caveat.
 | `hyperparameters` | eta=0.2, max_depth=4 |
 | `lineage` | nflfastR naive-WP model · nflverse `fastrmodels` (Ben Baldwin) |
 | `parity` | `wp` r 0.997 |
-| `artifact` | `models/wp_naive.ubj` (committed; also on `nfl_model_artifacts`) |
+| `artifact` | `models/wp_naive.ubj` (local, gitignored; the card falls back to the `nfl_model_artifacts` copy) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues

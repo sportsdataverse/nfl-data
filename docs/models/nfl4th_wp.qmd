@@ -13,7 +13,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import ggplot, aes, geom_col, geom_histogram, labs, theme_minimal, coord_flip
@@ -27,41 +26,19 @@ CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
 import hashlib
 import json
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
 rec = json.loads((ROOT / "models" / "fourth_down" / "wp_stage10_rebuild.json").read_text(encoding="utf-8"))
 SHIPPED = rec["inputs_sha256"]["shipped_wp"]
-wpm_path = CACHE / f"nfl4th_wp_model_{SHIPPED[:8]}.ubj"
-if not wpm_path.exists():
-    wpm_path.write_bytes(requests.get(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_artifacts/wp_model.ubj",
-        timeout=600).content)
+wpm_path = release_asset("nfl_model_artifacts", "wp_model.ubj", CACHE)[0]
 assert hashlib.sha256(wpm_path.read_bytes()).hexdigest() == SHIPPED, "the released booster is not the recorded one"
 oc = rec["oracle_corr"]["shipped"]
 gpu = rec["gpu_check"]
 bst = xgb.Booster()
 bst.load_model(str(wpm_path))
-def _release_asset(tag, name, cache, timeout=600):
-    """A sportsdataverse-data release asset, cached under its upload time.
 
-    The cache key is the asset's ``updated_at``, so a republished asset is fetched again instead of
-    a stale copy being read forever (#119's parity page read one). Returns ``(path, updated_at)``.
-    """
-    import os
-
-    headers = {"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.environ.get("GITHUB_TOKEN") else {}
-    r = requests.get(f"https://api.github.com/repos/sportsdataverse/sportsdataverse-data/releases/tags/{tag}",
-                     headers=headers, timeout=60)
-    r.raise_for_status()
-    asset = next(a for a in r.json()["assets"] if a["name"] == name)
-    stamp = asset["updated_at"]
-    path = cache / f"{Path(name).stem}_{stamp.replace(':', '')}{Path(name).suffix}"
-    if not path.exists():
-        r = requests.get(asset["browser_download_url"], timeout=timeout)
-        r.raise_for_status()
-        path.write_bytes(r.content)
-    return path, stamp
-
-
-pbp = pl.read_parquet(_release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0])
+pbp = pl.read_parquet(release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)[0])
 
 def gt_show(g):
     display(HTML(g.as_raw_html()))

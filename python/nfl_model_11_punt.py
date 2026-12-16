@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         # Second, independent gate: does the surface still describe how punts
         # actually land? The oracle gate above cannot see this -- a surface can
         # reproduce the frozen R distribution perfectly and still have drifted
-        # away from the modern game. NOTE: with PUNT_SEASONS = full history these
+        # away from the modern game. NOTE: PUNT_SEASONS runs through the latest season, so these
         # seasons are INSIDE the training span, so this reads as "the surface
         # describes recent punting", not as out-of-sample generalization; pass a
         # genuinely held-out frame to validate_punt_holdout for that.

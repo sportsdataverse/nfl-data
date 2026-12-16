@@ -14,6 +14,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 
+from model_training.xgb_device import xgb_device
+
 
 def write_model_card(
     model_path: Path | str,
@@ -67,6 +69,8 @@ def write_model_card(
         "n_training_rows": int(n_rows),
         "hyperparameters": dict(hyperparams),
         "source": source,
+        # an explicit device (train_wp's "cpu") wins: it must not depend on, or fail on, NFL_XGB_DEVICE
+        "xgb_device": (extra or {}).get("xgb_device") or xgb_device(),
         "trained_date": date.today().isoformat(),
         "booster_sha256": (
             hashlib.sha256(Path(model_path).read_bytes()).hexdigest()

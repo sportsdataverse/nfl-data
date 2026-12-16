@@ -14,7 +14,6 @@ jupyter: python3
 import json
 import numpy as np
 import polars as pl
-import requests
 import xgboost as xgb
 from pathlib import Path
 from plotnine import (
@@ -26,20 +25,24 @@ from IPython.display import HTML, display
 from sportsdataverse.nfl import ep_wp
 
 ROOT = Path.cwd()
-while not (ROOT / "models" / "ep_model.ubj").is_file():
+while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 FIG = ROOT / "docs" / "models" / "figures"
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-PBP_URL = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp/model_pbp_2025.parquet"
-pbp_path = CACHE / "model_pbp_2025.parquet"
-if not pbp_path.exists():
-    pbp_path.write_bytes(requests.get(PBP_URL, timeout=600).content)
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
+pbp_path, pbp_stamp = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", CACHE)
 pbp = pl.read_parquet(pbp_path)
 metrics = json.loads((FIG / "metrics.json").read_text())
 
+# models/*.ubj is gitignored: a fresh clone (or a worktree) scores the released copy
+bst_path = ROOT / "models" / "ep_model.ubj"
+if not bst_path.is_file():
+    bst_path = release_asset("nfl_model_artifacts", "ep_model.ubj", CACHE)[0]
 bst = xgb.Booster()
-bst.load_model(str(ROOT / "models" / "ep_model.ubj"))
+bst.load_model(str(bst_path))
 feats = ep_wp.EP_FEATURES
 
 def gt_show(g):
@@ -56,8 +59,8 @@ re-implementation of the nflfastR EP model (nflverse `fastrmodels`, Ben Baldwin)
 This document is compiled: the calibration sections re-plot from the committed
 LOSO report artifacts (`figures/*.parquet`, produced by the training pipeline's
 reporting stage over the full 1999–2025 corpus), and the importance/SHAP and
-results sections score the committed booster (`models/ep_model.ubj`) over the
-latest published `nfl_model_pbp` season at render time.
+results sections score the booster (`models/ep_model.ubj`, or its `nfl_model_artifacts` copy) over the
+latest published `nfl_model_pbp` season at render time (`model_pbp_2025.parquet` as uploaded `{python} pbp_stamp`).
 
 ## Model features
 
@@ -252,7 +255,7 @@ design.
 | `hyperparameters` | eta=0.025, max_depth=5 |
 | `lineage` | nflfastR EP model · nflverse `fastrmodels` (Ben Baldwin) |
 | `parity` | `ep` r 0.996 · `epa` r 0.994 |
-| `artifact` | `models/ep_model.ubj` (committed; also on `nfl_model_artifacts`) |
+| `artifact` | `models/ep_model.ubj` (local, gitignored; the card falls back to the `nfl_model_artifacts` copy) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 
 ## Avenues for improvement & open issues

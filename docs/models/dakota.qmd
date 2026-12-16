@@ -14,7 +14,6 @@ jupyter: python3
 #| output: false
 import numpy as np
 import polars as pl
-import requests
 from pathlib import Path
 from plotnine import (
     ggplot, aes, geom_point, geom_abline, labs, theme_minimal,
@@ -22,34 +21,19 @@ from plotnine import (
 from great_tables import GT
 from IPython.display import HTML, display
 
-def _fetch(url, timeout=600):
-    """Fetch bytes, refusing to return a non-200 body.
-
-    Without raise_for_status a 404/500 HTML error page is written under a
-    .parquet/.ubj filename, and every later run treats it as valid because only
-    file EXISTENCE is checked -- a poisoned cache and a silently wrong document.
-    """
-    r = requests.get(url, timeout=timeout)
-    r.raise_for_status()
-    return r.content
-
 ROOT = Path.cwd()
 while not (ROOT / "docs" / "models").is_dir() or not (ROOT / "models").is_dir():
     ROOT = ROOT.parent
 CACHE = ROOT / "docs" / "models" / ".cache"
 CACHE.mkdir(exist_ok=True)
-DL = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_model_pbp"
+import sys
+sys.path.insert(0, str(ROOT / "python"))
+from model_training.docs_release import release_asset
 frames = {}
 for season in (2024, 2025):
-    p = CACHE / f"model_pbp_{season}.parquet"
-    if not p.exists():
-        p.write_bytes(_fetch(f"{DL}/model_pbp_{season}.parquet", timeout=600))
+    p = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)[0]
     frames[season] = pl.read_parquet(p)
-ros_path = CACHE / "roster_2025.parquet"
-if not ros_path.exists():
-    ros_path.write_bytes(_fetch(
-        "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_rosters/roster_2025.parquet",
-        timeout=300))
+ros_path = release_asset("nfl_rosters", "roster_2025.parquet", CACHE, timeout=300)[0]
 ros = pl.read_parquet(ros_path).select("gsis_id", "headshot_url").unique(subset="gsis_id")
 
 def passer_season(df, season):
@@ -172,21 +156,35 @@ three things that *are* checkable, over every qualifying passer-season pair from
 #| output: false
 import sys
 sys.path.insert(0, str(ROOT / "python"))
+import json
 from model_training.play_level.validate import (  # noqa: E402
-    DAKOTA_CPOE_STABILITY_FLOOR, DAKOTA_GAM_FIDELITY_FLOOR,
+    DAKOTA_CPOE_STABILITY_FLOOR, DAKOTA_GAM_FIDELITY_FLOOR, DAKOTA_PREMISE_MARGIN_FLOOR,
     DAKOTA_STABILITY_FLOOR, DAKOTA_STABILITY_MARGIN_FLOOR,
     dakota_gam_predict, validate_dakota,
 )
 
+# old floor -> new floor -> observed, the bootstrap intervals and the nflverse-cpoe cross-check
+rec = json.loads((ROOT / "models" / "dakota" / "dakota_gate.json").read_text(encoding="utf-8"))
+old = {k: v["old_floor"] for k, v in rec["floors"].items()}
+old_obs = {k: v["old_observed"] for k, v in rec["floors"].items()}
+ci = rec["margin_ci95_passer_bootstrap"]
+nv = rec["cross_check_nflverse_cpoe"]
+
 gate_cols = ["season", "passer_player_id", "passer_player_name", "qb_epa", "cpoe"]
-gate_frames = []
+gate_frames, gate_stamps = [], {}
 for season in range(2006, 2026):
-    p = CACHE / f"model_pbp_{season}.parquet"
-    if not p.exists():
-        p.write_bytes(_fetch(f"{DL}/model_pbp_{season}.parquet", timeout=600))
+    p, gate_stamps[str(season)] = release_asset("nfl_model_pbp", f"model_pbp_{season}.parquet", CACHE)
     gate_frames.append(pl.read_parquet(p).select(gate_cols))
 gate_pbp = pl.concat(gate_frames, how="vertical_relaxed")
 g = validate_dakota(gate_pbp)
+# the record's intervals describe this release only: re-run dakota_record after a republish
+assert gate_stamps == rec["data"]["asset_updated_at"], "model_pbp was republished: re-run dakota_record"
+both_zero = all(lo <= 0 <= hi for lo, hi in ci.values())
+ci_verdict = (
+    "both include zero, so these data do not show that CPOE is the stabler input"
+    if both_zero
+    else "at least one excludes zero"
+)
 ```
 
 ```{python}
@@ -194,6 +192,8 @@ gt_show(
     GT(pl.DataFrame([
         {"criterion": "CPOE year-over-year r (the premise)", "measured": g["cpoe_yoy"],
          "floor": DAKOTA_CPOE_STABILITY_FLOOR},
+        {"criterion": "CPOE YoY − EPA YoY (the premise's margin)", "measured": g["premise_margin"],
+         "floor": DAKOTA_PREMISE_MARGIN_FLOOR},
         {"criterion": "dakota year-over-year r (the payoff)", "measured": g["dakota_yoy"],
          "floor": DAKOTA_STABILITY_FLOOR},
         {"criterion": "dakota YoY − EPA YoY (the margin)", "measured": g["stability_margin"],
@@ -209,8 +209,30 @@ gt_show(
 ```
 
 Floors sit below the observed values on purpose: their job is to catch a
-regression in an input model, not to restate today's number. The fidelity
-criterion is the one that answers the recalibration question — see below.
+regression in an input model, not to restate today's number. They were
+re-derived on 2026-12-15 on the republished `model_pbp`: the 2026-09-01 floors
+(`{python} f"{old['cpoe_yoy']:.2f} / {old['dakota_yoy']:.2f} / {old['stability_margin']:.2f} / {old['gam_fidelity']:.2f}"`)
+came from a stale cache whose `cpoe` was wrong (2024 mean −2.03 there, +0.83 in
+the release, +0.98 in nflverse). Each new floor applies a rule consistent with
+the 2026-09-01 floors (each rule gives back its old floor from the old
+observation) to today's observation; the premise's margin is floored by the same
+rule as the payoff's. Old floor, new floor and observed value are recorded in
+`models/dakota/dakota_gate.json`, written by
+`python -m model_training.play_level.dakota_record`. The fidelity criterion is
+the one that answers the recalibration question — see below.
+
+The two margins are small next to their sampling noise. Resampling passers
+(all of a passer's pairs together), the 95% interval is
+`{python} f"{ci['premise_margin'][0]:+.3f} to {ci['premise_margin'][1]:+.3f}"` for
+the premise's margin and
+`{python} f"{ci['stability_margin'][0]:+.3f} to {ci['stability_margin'][1]:+.3f}"`
+for the payoff's: `{python} ci_verdict`. The floors catch a regression; they do not
+establish the premise.
+On nflverse's own `cpoe` the gate reads the same (CPOE YoY
+`{python} f"{nv['cpoe_yoy']:.4f}"`, EPA `{python} f"{nv['epa_yoy']:.4f}"`,
+dakota `{python} f"{nv['dakota_yoy']:.4f}"`), so the 2026-09-01 values and the
+2026-10-29 re-run (CPOE YoY 0.7459, which scored nflverse plays with the CP
+refit candidate, #88) do not describe the published metric.
 
 ## What the coefficients actually approximate
 
@@ -244,7 +266,7 @@ cmp_df = pl.DataFrame({"linear": lin, "gam": gam})
 )
 ```
 
-The two agree at **r ≈ 0.85**, not 0.99 — the linear form is a real
+The two agree at **r ≈ `{python} f"{g['gam_fidelity']:.2f}"`**, not 0.99 — the linear form is a real
 approximation, not a re-expression, and the scales differ (the CPOE term is on
 the percentage-point scale, so the linear blend spreads much wider than the
 GAM's fitted range). **This is the number to re-read whenever `ep` or `cp`
@@ -281,8 +303,10 @@ applied to. It is reported here, and left out of the gate, because gating it
 would gate a comparison this data cannot settle.
 
 The stability claim — the one the table at the top of this document measures —
-does hold: dakota is markedly more year-to-year stable than raw EPA/play
-(0.682 vs 0.451), which is exactly what blending in a stable input buys.
+holds only narrowly on the republished data: dakota is year-to-year
+r `{python} f"{g['dakota_yoy']:.3f}"` against raw EPA/play's
+`{python} f"{g['epa_yoy']:.3f}"` (it read 0.682 vs 0.451 on the stale cache of
+2026-09-01).
 
 ## Lineage and caveats
 
@@ -313,10 +337,22 @@ parent models.
 
 ## Avenues for improvement & open issues
 
-- **Resolved (2026-09-01, PR #29):** *no dedicated gate.* `validate_dakota` now
-  gates the blend's premise (CPOE YoY r 0.7031, floor 0.60), its payoff (dakota
-  YoY 0.6820 at a +0.2313 margin over EPA, floors 0.58/0.15) and its fidelity to
-  the published nflfastR GAM (0.8542, floor 0.80), over 488 passer-season pairs.
+- **Resolved (2026-09-01, PR #29):** *no dedicated gate.* `validate_dakota`
+  gates the blend's premise (CPOE YoY r), its payoff (dakota YoY r and its
+  margin over EPA) and its fidelity to the published nflfastR GAM. On the
+  republished data (2026-12-15, `{python} g['n_pairs']` passer-season pairs):
+  CPOE `{python} f"{g['cpoe_yoy']:.4f}"` (floor `{python} f"{DAKOTA_CPOE_STABILITY_FLOOR:.2f}"`),
+  `{python} f"{g['premise_margin']:+.4f}"` over EPA (floor `{python} f"{DAKOTA_PREMISE_MARGIN_FLOOR:.2f}"`), dakota
+  `{python} f"{g['dakota_yoy']:.4f}"` (floor `{python} f"{DAKOTA_STABILITY_FLOOR:.2f}"`) at a
+  `{python} f"{g['stability_margin']:+.4f}"` margin (floor `{python} f"{DAKOTA_STABILITY_MARGIN_FLOOR:.2f}"`), GAM
+  `{python} f"{g['gam_fidelity']:.4f}"` (floor `{python} f"{DAKOTA_GAM_FIDELITY_FLOOR:.2f}"`). The 2026-09-01 values
+  (`{python} f"{old_obs['cpoe_yoy']:.4f} / {old_obs['dakota_yoy']:.4f} / {old_obs['stability_margin']:+.4f} / {old_obs['gam_fidelity']:.4f}"`)
+  were measured on a stale cache; `models/dakota/dakota_gate.json` has both.
+- **Open (2026-12-15):** *the premise is not established.* On correct `cpoe`,
+  CPOE is only slightly stabler than EPA/play year to year (95% interval of the
+  margin `{python} f"{ci['premise_margin'][0]:+.3f} to {ci['premise_margin'][1]:+.3f}"`), so the blend may buy
+  little or no stability.
+  Whether dakota should be refit or reframed is open.
 - **Resolved (2026-09-01, PR #29):** *recalibration cadence* is now a written
   rule in `models/REGISTRY.md` — re-run this gate whenever `ep` or `cp` retrains
   — and the fidelity number is the thing it tells you to re-read.
@@ -328,5 +364,6 @@ parent models.
   passes it, because dakota has no artifact and therefore no numbered stage;
   wiring it into the annual suite needs that design question settled first.
 - **Known issue:** at season level the blend does not out-forecast raw EPA/play
-  for next-season EPA/play (0.3007 vs 0.4508) — a different estimand from the
+  for next-season EPA/play (`{python} f"{g['forecast_r']:.3f}"` vs
+  `{python} f"{g['epa_forecast_r']:.3f}"`) — a different estimand from the
   GAM's weekly fit, but a caveat on how the metric is described.

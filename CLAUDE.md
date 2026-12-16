@@ -197,7 +197,7 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
 - `espn_nfl_adv_passing`'s `xComp` / `xCompPct` / `CPOE` / `CPOE_att` come from `nfl_espn_build/native_cpoe.py`: at
   build time each ESPN attempt takes its `cp` from the `nfl_model_pbp` row of the same play (2006 on). CPOE averages
   over the `CPOE_att` scored attempts, so it is not `CompPct - xCompPct`, and is null under 70% coverage. Where the feeds
-  disagree on a completion, the native one counts. A game may wait four days for its native plays; after that a missing
+  disagree on a completion, the native one counts (`Comp` / `CompPct` stay on ESPN's flag). A game may wait four days for its native plays; after that a missing
   or damaged game, or a season under a floor, holds back `adv_passing` alone: the other datasets and stage 09 still run,
   the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`

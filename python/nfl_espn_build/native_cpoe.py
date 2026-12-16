@@ -33,11 +33,15 @@ MIN_COVERAGE = 0.7
 #: none between 0.85 and 0.9. In a game that lines up, every found play is the same play.
 MIN_GAME_MATCH = 0.9
 
+#: a game that lines up finds at least this share of its attempts (96% or more in 2006-2026); under it the
+#: native feed is cut short, and the passes it still has give a wrong average
+MIN_GAME_FOUND = 0.95
+
 #: a game's native feed has its ``cp`` when this share of the found plays carries one
 MIN_GAME_SCORED = 0.5
 
-#: games under either line above, by season; they stay null. The 2006-2007 ones have no air yards (Kansas
-#: City's home games of 2006 among them). Any more is a damaged native season.
+#: games under either line above, by season; they stay null. The 2006-2007 ones have few or no air yards
+#: (Kansas City's home games of 2006 among them). Any more is a damaged native season.
 KNOWN_BAD_GAMES = {2006: 8, 2007: 1, 2008: 1, 2009: 1, 2010: 1, 2011: 3, 2012: 9, 2013: 3, 2014: 1}
 
 #: days after kickoff by which a game's native plays must be there: the native build runs daily
@@ -231,25 +235,35 @@ def check_games(games: list[dict[str, Any]], have: set[str], season: int, now: d
 
 def check_damage(
     matched: pl.DataFrame, games: list[dict[str, Any]], season: int, now: datetime
-) -> None:
-    """Raise when more games than the known ones don't line up, or have no ``cp``: a truncated native feed."""
+) -> list[int]:
+    """Raise when more games than the known ones don't line up, or have no ``cp``: a truncated native feed.
+
+    Returns the damaged recent games, whose partial averages must not be published.
+    """
     found = pl.col("native_completion").is_not_null()
     bad = (
         matched.group_by("i", maintain_order=True)
-        .agg("lines_up", scored=pl.col("cp").is_not_null().sum() / found.sum())
-        .filter(
-            ~pl.col("lines_up").list.first()
-            | ~(pl.col("scored") >= MIN_GAME_SCORED).fill_null(False)
+        .agg(
+            pl.col("lines_up").first(),
+            whole=found.mean() >= MIN_GAME_FOUND,
+            scored=pl.col("cp").is_not_null().sum() / found.sum() >= MIN_GAME_SCORED,
         )
+        .filter(~pl.all_horizontal("lines_up", "whole", pl.col("scored").fill_null(False)))
     )
-    ids = [(games[i]["nflverse_game_id"], _recent(games[i], now)) for i in bad["i"]]
-    if recent := [g for g, new in ids if new]:
-        log.warning("season %s: native plays are incomplete for recent games %s", season, recent)
-    late = [g for g, new in ids if not new]
+    name = {i: games[i]["nflverse_game_id"] for i in bad["i"]}
+    recent = [i for i in name if _recent(games[i], now)]
+    if recent:
+        log.warning(
+            "season %s: native plays incomplete for %s; CPOE is null there",
+            season,
+            [name[i] for i in recent],
+        )
+    late = [name[i] for i in name if i not in recent]
     if len(late) > KNOWN_BAD_GAMES.get(season, 0):
         raise NativeMatchError(
             f"nfl_model_pbp {season} is incomplete for {len(late)} games: {late[:12]}"
         )
+    return recent
 
 
 def check_shares(matched: pl.DataFrame, season: int) -> None:
@@ -325,8 +339,10 @@ def attach_native_cpoe(
     check_games(games, have, season, now)
     games = [f for f in games if f.get("nflverse_game_id") in have]
     matched = match_attempts(attempts_frame(games), native)
-    check_damage(matched, games, season, now)
-    check_shares(matched, season)
+    damaged = check_damage(matched, games, season, now)
+    matched = matched.with_columns(cp=pl.when(~pl.col("i").is_in(damaged)).then("cp"))
+    due = [i for i, f in enumerate(games) if not _recent(f, now)]
+    check_shares(matched.filter(pl.col("i").is_in(due)), season)
     rows, bad = cpoe_rows(matched), []
     for i, final in enumerate(games):
         box = _pass_box(final)

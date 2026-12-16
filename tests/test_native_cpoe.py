@@ -314,3 +314,65 @@ def test_a_gate_failure_outranks_a_held_dataset(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "build_season", gate)
     args = ["--dataset", "adv_passing", "-s", "2025", "--no-process", "--cache-dir", str(tmp_path)]
     assert cli.main([*args, "--out", str(tmp_path)]) == 1
+
+
+def test_a_game_missing_one_play_in_ten_is_damaged(cle_bal):
+    """95% of the native rows can move a passer 7 points, and the attempts still line up."""
+    finals, native = cle_bal
+    ids = [
+        native_cpoe._play_id(finals[0]["id"], p) for p in finals[0]["plays"] if p["pass_attempt"]
+    ]
+    cut = native.filter(~pl.col("play_id").is_in(ids[-5:]))  # 72 of 77 found: 93.5%
+    attach_native_cpoe(finals, 2025, cut, now=KICKOFF + timedelta(days=1))
+    assert {r["CPOE"] for r in finals[0]["advBoxScore"]["pass"]} == {None}
+    with pytest.raises(NativeMatchError, match="incomplete for 1 games"):
+        attach_native_cpoe(finals, 2025, cut, now=KICKOFF + timedelta(days=5))
+
+
+def test_a_recent_damaged_game_does_not_count_against_the_season_floors(cle_bal, monkeypatch):
+    finals, native = cle_bal
+    monkeypatch.setattr(native_cpoe, "MIN_FLOOR_ATTEMPTS", 77)
+    monkeypatch.setattr(native_cpoe, "MIN_SEASON_SCORED", 0.85)  # this game alone: 89.6%
+    games = [_game(finals[0], "2025_02_CLE_BAL"), _game(finals[0], "2025_03_NYG_DAL", days=7)]
+    late = native.with_columns(game_id=pl.lit("2025_03_NYG_DAL"), cp=pl.lit(None, pl.Float64))
+    both = pl.concat([native, late])
+    attach_native_cpoe(games, 2025, both, now=KICKOFF + timedelta(days=8))
+    assert not _null(games[0])
+    # the same season with its first game short of the floor: the season check itself still runs
+    monkeypatch.setattr(native_cpoe, "MIN_SEASON_SCORED", 0.95)
+    with pytest.raises(NativeMatchError, match="have a cp, floor 95%"):
+        attach_native_cpoe(games, 2025, both, now=KICKOFF + timedelta(days=8))
+
+
+def test_a_coincidental_play_id_is_not_a_match():
+    """2011_14_OAK_GB: three attempts in four find some play, with another completion as often as not."""
+    n = 100
+    attempts = pl.DataFrame(
+        {
+            "i": [0] * n,
+            "play_id": range(n),
+            "completion": [True, False] * 50,
+            "game_id": ["2011_14_OAK_GB"] * n,
+        },
+        schema_overrides={"play_id": pl.Int64},
+    )
+    native = attempts.select("game_id", "play_id", cp=pl.lit(0.6), completion=pl.lit(True))
+    assert native_cpoe.match_attempts(attempts, native)["cp"].null_count() == n
+
+
+def test_one_late_game_is_enough_to_need_the_native_season(cle_bal, monkeypatch):
+    finals, _ = cle_bal
+
+    def unpublished(season):
+        raise native_cpoe.NativeSeasonMissing("not published")
+
+    monkeypatch.setattr(native_cpoe, "native_cp", unpublished)
+    games = [_game(finals[0], "2025_02_CLE_BAL"), _game(finals[0], "2025_03_NYG_DAL", days=7)]
+    with pytest.raises(NativeMatchError, match="not published"):
+        attach_native_cpoe(games, 2025, now=KICKOFF + timedelta(days=8))
+
+
+@pytest.mark.parametrize("date", [None, "soon", "2025-09-14T17:00"])
+def test_a_game_without_a_usable_kickoff_gets_no_grace(cle_bal, date):
+    final = cle_bal[0][0] | {"header": {"competitions": [{"date": date}]}}
+    assert not native_cpoe._recent(final, KICKOFF + timedelta(hours=1))

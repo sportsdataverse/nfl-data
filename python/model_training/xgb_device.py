@@ -13,7 +13,7 @@ import re
 from functools import lru_cache
 
 ENV_VAR = "NFL_XGB_DEVICE"
-_VALID = re.compile(r"^(cpu|cuda(:\d+)?)$")
+_VALID = re.compile(r"^(cpu|cuda(:(0|[1-9]\d*))?)$")
 
 
 def xgb_device() -> str:

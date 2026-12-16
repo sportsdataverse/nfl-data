@@ -21,7 +21,7 @@ def test_unset_and_cpu_leave_params_untouched(monkeypatch):
     assert XD.with_device(params) is params
 
 
-@pytest.mark.parametrize("bad", ["gpu", "cuda0", "cuda:x", "tpu"])
+@pytest.mark.parametrize("bad", ["gpu", "cuda0", "cuda:x", "cuda:00", "tpu"])
 def test_a_bad_device_is_refused(monkeypatch, bad):
     monkeypatch.setenv(XD.ENV_VAR, bad)
     with pytest.raises(ValueError, match="cpu, cuda or cuda:<n>"):

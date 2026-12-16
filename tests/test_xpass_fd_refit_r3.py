@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -407,7 +408,7 @@ def _clones(tmp_path, n=2):
 def test_two_checkouts_at_the_same_head_cannot_both_reserve_the_look(tmp_path, monkeypatch):
     """The race the plain tag push lost: same HEAD, both past _prior_looks. Exactly one wins."""
     bare, (a, b), head, git = _clones(tmp_path)
-    monkeypatch.setattr(G, "REGISTRY_REPO", "nfl-data")
+    monkeypatch.setattr(G, "REGISTRY_URL", re.compile(".*"))
     monkeypatch.setattr(G, "_ROOT", a)
     assert G._claim_remote(head) is True
     won_obj = G._remote_tag()
@@ -421,7 +422,7 @@ def test_a_fork_origin_cannot_reserve(tmp_path, monkeypatch):
     bare, (a,), head, git = _clones(tmp_path, n=1)
     monkeypatch.setattr(
         G, "_ROOT", a
-    )  # REGISTRY_REPO stays sportsdataverse/nfl-data; origin is a local path
+    )  # REGISTRY_URL stays github.com/sportsdataverse/nfl-data; origin is a local path
     assert G._claim_remote(head) is False
     assert git(a, "ls-remote", "origin", f"refs/tags/{G.LOOK_TAG}") == ""
 
@@ -429,7 +430,7 @@ def test_a_fork_origin_cannot_reserve(tmp_path, monkeypatch):
 def test_a_push_origin_cannot_confirm_keeps_the_local_tag(tmp_path, monkeypatch):
     """Origin took the tag but could not be read back: refuse, and keep the proof of whose look it is."""
     bare, (a,), head, git = _clones(tmp_path, n=1)
-    monkeypatch.setattr(G, "REGISTRY_REPO", "nfl-data")
+    monkeypatch.setattr(G, "REGISTRY_URL", re.compile(".*"))
     monkeypatch.setattr(G, "_ROOT", a)
     monkeypatch.setattr(G, "_remote_tag", lambda: "")
     assert G._claim_remote(head) is False
@@ -446,3 +447,31 @@ def test_an_input_this_run_would_overwrite_is_refused(synthetic, written):
     (art / written).write_bytes(kwargs["shipped_xpass"].read_bytes())
     assert G.run_r3(**{**kwargs, "shipped_xpass": art / written}) == 2
     assert not (out_dir / G.GATE).exists() and G._claim_remote.calls == []
+
+
+def test_only_the_registry_repo_on_github_matches():
+    for url in (
+        "https://github.com/sportsdataverse/nfl-data.git",
+        "https://github.com/sportsdataverse/nfl-data",
+        "https://user@github.com/sportsdataverse/nfl-data.git",
+        "git@github.com:sportsdataverse/nfl-data.git",
+        "ssh://git@github.com/sportsdataverse/nfl-data.git",
+    ):
+        assert G.REGISTRY_URL.fullmatch(url), url
+    for url in (
+        "/srv/mirrors/sportsdataverse/nfl-data.git",
+        "https://github.com/someone/nfl-data.git",
+        "https://example.com/sportsdataverse/nfl-data.git",
+        "https://github.com/x/sportsdataverse/nfl-data.git",
+        "https://github.com.example.com/sportsdataverse/nfl-data.git",
+    ):
+        assert not G.REGISTRY_URL.fullmatch(url), url
+
+
+def test_a_push_url_elsewhere_cannot_reserve(tmp_path, monkeypatch):
+    bare, (a,), head, git = _clones(tmp_path, n=1)
+    git(a, "remote", "set-url", "origin", "https://github.com/sportsdataverse/nfl-data.git")
+    git(a, "remote", "set-url", "--push", "origin", str(bare))
+    monkeypatch.setattr(G, "_ROOT", a)
+    assert G._claim_remote(head) is False  # refused on the URL alone: no network, no tag
+    assert git(a, "tag", "-l", G.LOOK_TAG) == ""

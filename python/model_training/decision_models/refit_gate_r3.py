@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -62,8 +63,10 @@ MODEL_FILES = {"xpass": "xpass_model.ubj", "fd": "fd_model.ubj"}
 #: The one look's reservation: a tag pushed to origin. A tag that exists is never overwritten by a plain
 #: push, so of two checkouts racing to look, exactly one push succeeds.
 LOOK_TAG = "nfl-xpass-fd-refit-r3-look"
-#: The repo the look is reserved on (a fork's origin would reserve somewhere else).
-REGISTRY_REPO = "sportsdataverse/nfl-data"
+#: The repo the look is reserved on, over HTTPS or SSH (a fork or a local mirror would reserve somewhere else).
+REGISTRY_URL = re.compile(
+    r"(https://([^/@]+@)?github\.com/|(ssh://)?git@github\.com[:/])sportsdataverse/nfl-data(\.git)?/?", re.I
+)
 #: Code the fits read besides decision_models (features, device, loaders) and the locked environment.
 CODE_PATHS = ("python/model_training", "pyproject.toml", "uv.lock")
 
@@ -140,10 +143,11 @@ def _claim_remote(head: str) -> bool:
     """
     import uuid
 
-    url = _git("remote", "get-url", "origin").stdout.strip()
-    if not url.rstrip("/").removesuffix(".git").endswith(REGISTRY_REPO):
-        print(f"origin is {url}, not {REGISTRY_REPO}: the look must be reserved there")
-        return False
+    for which in ("--all", "--push"):  # every fetch URL, and the push URL when it differs
+        urls = _git("remote", "get-url", which, "origin").stdout.split()
+        if not urls or not all(REGISTRY_URL.fullmatch(u) for u in urls):
+            print("origin is not github.com/sportsdataverse/nfl-data: the look must be reserved there")
+            return False
     token = f"R3 look {uuid.uuid4()} {datetime.now(timezone.utc).isoformat()}"
     made = _git("tag", "-a", "-m", token, LOOK_TAG, head, check=False)
     if made.returncode:

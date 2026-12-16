@@ -155,6 +155,23 @@ def prepare_plays(
         .otherwise(0)
         .sum()
         .over("drive_id"),
+        # what each offense scored on the drive, from its own plays (owner rule 2026-12-16, the one sdv-py's
+        # tendencies use): 7 for a touchdown it scored, else 3 for a field goal, else 0. The extra point and a
+        # defensive or return touchdown are not the drive's doing. fixed_drive_result is one label for the whole
+        # drive, so a drive two offenses share gave both its last result (2025_01_CAR_JAX drive 5, a touchdown
+        # read as "Punt"). An asset without the scoring columns has UNKNOWN points (null), never 0, and the
+        # builder publishes no points per trip or per drive for it
+        drive_points=pl.when(
+            ((_flag("touchdown") == 1) & (pl.col("td_team") == pl.col("posteam")))
+            .any()
+            .over("drive_id", "posteam")
+        )
+        .then(7.0)
+        .when((pl.col("field_goal_result") == "made").any().over("drive_id", "posteam"))
+        .then(3.0)
+        .otherwise(0.0)
+        if {"touchdown", "td_team", "field_goal_result"} <= set(df.columns)
+        else pl.lit(None, dtype=pl.Float64),
     )
 
     df = df.filter(is_scrim & pl.col("posteam").is_not_null() & pl.col("epa").is_not_null())
@@ -190,17 +207,6 @@ def prepare_plays(
         sack_vec=_flag("sack").cast(pl.Float64),
         int=_flag("interception").cast(pl.Float64),
         fumble_vec=_flag("fumble").cast(pl.Float64),
-        # sdv-py tendencies' drive points: 7 for a touchdown drive, 3 for a
-        # field goal, else 0 (the extra point is not the drive's doing). An asset
-        # without a fixed_drive_result column has UNKNOWN points (null), never 0,
-        # and the builder publishes no points per trip or per drive for it
-        drive_points=pl.when(pl.col("fixed_drive_result") == "Touchdown")
-        .then(7.0)
-        .when(pl.col("fixed_drive_result") == "Field goal")
-        .then(3.0)
-        .otherwise(0.0)
-        if "fixed_drive_result" in df.columns
-        else pl.lit(None, dtype=pl.Float64),
         pass_breakup=pl.col("pass_defense_1_player_id").is_not_null(),
         # nflfastR's pass_attempt is 1 on sacks too; an ATTEMPT here is a ball
         # actually thrown (complete, incomplete or intercepted)

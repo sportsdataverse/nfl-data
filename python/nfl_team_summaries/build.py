@@ -501,7 +501,7 @@ def _drives(plays: pl.DataFrame, group: str, ascending: bool) -> pl.DataFrame:
         # counts once for each)
         pts_per_drive_n=pl.len().cast(pl.Int64),
         drive_points=pl.col("points").sum(),
-        # sum() skips nulls: an asset without drive results would read as 0 points
+        # sum() skips nulls: an asset without the scoring columns would read as 0 points
         points_known=pl.col("points").is_not_null().all(),
         # field position is averaged per DRIVE, in yards and in points from the same
         # drives (until 2026-09-29 start_position was a mean over plays, so a long drive
@@ -516,7 +516,7 @@ def _drives(plays: pl.DataFrame, group: str, ascending: bool) -> pl.DataFrame:
             pts_per_opp=pl.when((pl.col("pts_per_opp_n") > 0) & pl.col("points_known"))
             .then(pl.col("opp_points") / pl.col("pts_per_opp_n"))
             .otherwise(None),
-            # same guard: an asset without a fixed_drive_result column
+            # same guard: an asset without the scoring columns
             pts_per_drive=pl.when((pl.col("pts_per_drive_n") > 0) & pl.col("points_known"))
             .then(pl.col("drive_points") / pl.col("pts_per_drive_n"))
             .otherwise(None),

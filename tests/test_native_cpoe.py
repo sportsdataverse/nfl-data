@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import gzip
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -92,19 +93,6 @@ def test_cpoe_is_null_under_the_coverage_minimum_but_the_count_stays(cle_bal, mo
         assert [row[c] is not None for c in ("xComp", "xCompPct", "CPOE")] == [want] * 3
 
 
-def test_a_play_the_feeds_call_differently_is_not_scored(cle_bal):
-    finals, native = cle_bal
-    gabriel = [
-        p
-        for p in finals[0]["plays"]
-        if p["pass_attempt"] and p["passer_player_name"] == "Dillon Gabriel"
-    ]
-    pid = native_cpoe._play_id(finals[0]["id"], gabriel[0])
-    flipped = native.with_columns(completion=pl.col("completion") ^ (pl.col("play_id") == pid))
-    matched = native_cpoe.match_attempts(native_cpoe.attempts_frame(finals), flipped)
-    assert matched.filter(pl.col("play_id") == pid).select("matched", "cp").row(0) == (False, None)
-
-
 def test_the_run_fails_when_a_dataset_is_held(monkeypatch, tmp_path):
     def one_held(datasets, season, *, held, **kwargs):
         held.append("adv_passing")
@@ -117,107 +105,6 @@ def test_the_run_fails_when_a_dataset_is_held(monkeypatch, tmp_path):
 
 def _null(final: dict) -> bool:
     return {r[c] for r in final["advBoxScore"]["pass"] for c in native_cpoe.COLUMNS} == {None}
-
-
-def _game(final: dict, game_id: str, week: int, season_type: int = 2) -> dict:
-    return copy.deepcopy(final) | {
-        "nflverse_game_id": game_id,
-        "week": week,
-        "season_type": season_type,
-    }
-
-
-def test_a_season_under_either_floor_fails(monkeypatch):
-    finals, native = _season(2011)  # 57 of 141 attempts found
-    monkeypatch.setattr(native_cpoe, "MIN_FLOOR_ATTEMPTS", 141)
-    with pytest.raises(NativeMatchError, match="found their native play, floor 98.50%"):
-        attach_native_cpoe(copy.deepcopy(finals), 2011, native)
-    monkeypatch.setattr(native_cpoe, "MIN_SEASON_MATCH", 0.3)
-    attach_native_cpoe(copy.deepcopy(finals), 2011, native)
-    with pytest.raises(NativeMatchError, match="0.00% of found plays have a cp"):
-        attach_native_cpoe(finals, 2011, native.with_columns(cp=pl.lit(None, pl.Float64)))
-
-
-def test_one_game_is_too_few_for_the_floors(cle_bal):
-    finals, native = cle_bal
-    attach_native_cpoe(finals, 2025, native.filter(pl.col("play_id") > 2000))
-    assert _box(finals[0])["Lamar Jackson"]["CPOE_att"] < 28
-
-
-def test_only_espns_newest_week_may_wait_for_its_native_plays(cle_bal):
-    """The deadline is ESPN's week: a native feed stalled at week 2 is behind once ESPN has week 4."""
-    finals, native = cle_bal
-    week2, week3 = finals[0], _game(finals[0], "2025_03_NYG_DAL", 3)
-    games = copy.deepcopy([week2, week3])
-    attach_native_cpoe(games, 2025, native)
-    assert not _null(games[0])
-    assert _null(games[1])
-    with pytest.raises(NativeMatchError, match="1 earlier games: \\['2025_03_NYG_DAL'\\]"):
-        attach_native_cpoe([week2, week3, _game(week2, "2025_04_NYG_DAL", 4)], 2025, native)
-    # the postseason restarts ESPN's week count
-    with pytest.raises(NativeMatchError, match="2025_03_NYG_DAL"):
-        attach_native_cpoe(
-            [week2, week3, _game(week2, "2025_19_NYG_DAL", 1, season_type=3)], 2025, native
-        )
-
-
-def test_an_earlier_game_without_an_nflverse_id_fails(cle_bal):
-    finals, native = cle_bal
-    with pytest.raises(NativeMatchError, match="1 earlier games"):
-        attach_native_cpoe([_game(finals[0], None, 1), finals[0]], 2025, native)
-
-
-def test_an_unreadable_native_season_waits_in_week_one_and_fails_after(cle_bal, monkeypatch):
-    finals, _ = cle_bal
-
-    def unreadable(season):
-        raise NativeMatchError("no native season")
-
-    monkeypatch.setattr(native_cpoe, "native_cp", unreadable)
-    first = [_game(finals[0], "2025_01_CLE_BAL", 1)]
-    attach_native_cpoe(first, 2025)
-    assert _null(first[0])
-    with pytest.raises(NativeMatchError, match="no native season"):
-        attach_native_cpoe([*first, finals[0]], 2025)
-
-
-@pytest.mark.parametrize(("season", "season_type"), [(2005, 2), (2025, 1)])
-def test_seasons_before_2006_and_preseason_are_null_without_a_read(
-    cle_bal, monkeypatch, season, season_type
-):
-    finals, _ = cle_bal
-    monkeypatch.setattr(
-        native_cpoe, "native_cp", lambda season: pytest.fail("read the native season")
-    )
-    final = _game(finals[0], "2025_PR1_CLE_BAL", 1, season_type)
-    attach_native_cpoe([final], season)
-    assert _null(final)
-
-
-def test_the_native_seasons_columns_and_keys_are_checked(cle_bal, monkeypatch):
-    finals, native = cle_bal
-    finals = [_game(finals[0], "2025_01_NYG_DAL", 1), *finals]  # two weeks, so nothing may wait
-    with pytest.raises(NativeMatchError, match="join keys"):
-        attach_native_cpoe(finals, 2025, native.with_columns(pl.col("play_id").cast(pl.Float64)))
-    with pytest.raises(NativeMatchError, match="duplicate"):
-        attach_native_cpoe(finals, 2025, pl.concat([native, native.head(1)]))
-    monkeypatch.setattr(
-        "sportsdataverse.nfl.load_nfl_pbp", lambda seasons, source: native.drop("cp")
-    )
-    with pytest.raises(NativeMatchError, match="no column \\['complete_pass', 'cp'\\]"):
-        attach_native_cpoe(finals, 2025)
-
-
-def test_a_box_that_disagrees_with_the_plays_is_nulled_and_four_fail(cle_bal):
-    finals, native = cle_bal
-    finals[0]["advBoxScore"]["pass"][0]["Att"] += 1
-    ids = ["2025_02_CLE_BAL", "2025_02_NYG_DAL", "2025_02_BUF_NYJ", "2025_02_SEA_PIT"]
-    season = pl.concat([native.with_columns(game_id=pl.lit(g)) for g in ids])
-    games = [_game(finals[0], g, 2) for g in ids]
-    attach_native_cpoe(games[:3], 2025, season)
-    assert all(_null(g) for g in games[:3])
-    with pytest.raises(NativeMatchError, match="disagree on attempts in 4 games"):
-        attach_native_cpoe(games, 2025, season)
 
 
 def test_a_failed_match_holds_the_passing_box_and_builds_the_rest(cle_bal, monkeypatch, tmp_path):
@@ -249,3 +136,181 @@ def test_a_failed_match_holds_the_passing_box_and_builds_the_rest(cle_bal, monke
         "adv_passing"
     ]
     assert pl.read_parquet_schema(path)["CPOE"] == pl.Float64
+
+
+KICKOFF = datetime(2025, 9, 14, 17, 0, tzinfo=UTC)  # CLE @ BAL
+
+
+def _game(final: dict, game_id: str | None, days: int = 0, season_type: int = 2) -> dict:
+    """*final* under another id, kicked off *days* after CLE @ BAL."""
+    date = (KICKOFF + timedelta(days=days)).strftime("%Y-%m-%dT%H:%MZ")
+    header = {"competitions": [{"date": date}]}
+    return copy.deepcopy(final) | {
+        "nflverse_game_id": game_id,
+        "season_type": season_type,
+        "header": header,
+    }
+
+
+def test_the_native_completion_settles_a_play_the_feeds_call_differently(cle_bal):
+    """2025_11_KC_DEN: ESPN flags a Mahomes interception complete. Dropping such a play loses a miss."""
+    finals, native = cle_bal
+    attach_native_cpoe(finals, 2025, native)
+    right = _box(finals[0])["Joe Flacco"]
+    wrong = copy.deepcopy(finals)
+    miss = next(
+        p
+        for p in wrong[0]["plays"]
+        if p["pass_attempt"]
+        and not p["completion"]
+        and p["passer_player_name"] == "Joe Flacco"
+        and native.filter(pl.col("play_id") == native_cpoe._play_id(wrong[0]["id"], p))[
+            "cp"
+        ].count()
+    )
+    miss["completion"] = True
+    attach_native_cpoe(wrong, 2025, native)
+    row = _box(wrong[0])["Joe Flacco"]
+    assert (row["CPOE_att"], row["CPOE"]) == (right["CPOE_att"], right["CPOE"])
+
+
+def test_a_game_waits_four_days_for_its_native_plays(cle_bal):
+    finals, native = cle_bal
+    games = [_game(finals[0], "2025_02_CLE_BAL"), _game(finals[0], "2025_03_NYG_DAL", days=7)]
+    attach_native_cpoe(games, 2025, native, now=KICKOFF + timedelta(days=10))
+    assert not _null(games[0])
+    assert _null(games[1])
+    with pytest.raises(NativeMatchError, match="no plays for 1 games: \\['2025_03_NYG_DAL'\\]"):
+        attach_native_cpoe(games, 2025, native, now=KICKOFF + timedelta(days=12))
+
+
+def test_a_game_without_an_nflverse_id_fails_after_its_grace_period(cle_bal):
+    finals, native = cle_bal
+    games = [_game(finals[0], "2025_02_CLE_BAL"), _game(finals[0], None)]
+    attach_native_cpoe(games, 2025, native, now=KICKOFF + timedelta(days=1))
+    with pytest.raises(NativeMatchError, match="no plays for 1 games"):
+        attach_native_cpoe(games, 2025, native, now=KICKOFF + timedelta(days=5))
+
+
+@pytest.mark.parametrize("damage", ["truncated", "no cp"])
+def test_a_damaged_game_fails_after_its_grace_period(cle_bal, damage):
+    finals, native = cle_bal
+    cut = (
+        native.filter(pl.col("play_id") < 3200)
+        if damage == "truncated"
+        else native.with_columns(cp=pl.lit(None, pl.Float64))
+    )
+    attach_native_cpoe(finals, 2025, cut, now=KICKOFF + timedelta(days=1))
+    assert _box(finals[0])["Joe Flacco"]["CPOE"] is None
+    with pytest.raises(NativeMatchError, match="incomplete for 1 games: \\['2025_02_CLE_BAL'\\]"):
+        attach_native_cpoe(finals, 2025, cut, now=KICKOFF + timedelta(days=5))
+
+
+def test_an_unpublished_native_season_waits_four_days_and_a_broken_one_does_not(
+    cle_bal, monkeypatch
+):
+    from sportsdataverse.errors import NoDataError
+
+    finals, native = cle_bal
+
+    def native_is(result):
+        def load(seasons, source):
+            assert (seasons, source) == ([2025], "sdv")
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        monkeypatch.setattr("sportsdataverse.nfl.load_nfl_pbp", load)
+
+    soon, late = KICKOFF + timedelta(days=1), KICKOFF + timedelta(days=5)
+    plays = native.with_columns(complete_pass=pl.col("completion").cast(pl.Float64))
+    native_is(plays)
+    attach_native_cpoe(finals, 2025, now=late)
+    assert not _null(finals[0])
+    for missing in (NoDataError("no asset"), plays.clear()):
+        native_is(missing)
+        attach_native_cpoe(finals, 2025, now=soon)
+        assert _null(finals[0])
+        with pytest.raises(NativeMatchError):
+            attach_native_cpoe(finals, 2025, now=late)
+    broken = {
+        "cannot be read": OSError("timed out"),
+        "no column \\['cp'\\]": plays.drop("cp"),
+        "join keys": plays.with_columns(pl.col("play_id").cast(pl.Float64)),
+        "duplicate": pl.concat([plays, plays.head(1)]),
+    }
+    for message, result in broken.items():
+        native_is(result)
+        with pytest.raises(NativeMatchError, match=message):
+            attach_native_cpoe(finals, 2025, now=soon)
+
+
+@pytest.mark.parametrize(("season", "season_type"), [(2005, 2), (2025, 1)])
+def test_seasons_before_2006_and_preseason_are_null_without_a_read(
+    cle_bal, monkeypatch, season, season_type
+):
+    finals, _ = cle_bal
+    monkeypatch.setattr(
+        native_cpoe, "native_cp", lambda season: pytest.fail("read the native season")
+    )
+    final = _game(finals[0], "2025_PR1_CLE_BAL", season_type=season_type)
+    attach_native_cpoe([final], season)
+    assert _null(final)
+
+
+def test_the_first_season_is_2006_and_the_pro_bowl_is_not_counted(cle_bal):
+    finals, native = cle_bal
+    pro_bowl = _game(finals[0], None, season_type=3)
+    pro_bowl["header"]["competitions"][0]["competitors"] = [
+        {"team": {"id": "31"}},
+        {"team": {"id": "32"}},
+    ]
+    game = _game(finals[0], "2025_02_CLE_BAL")
+    attach_native_cpoe([game, pro_bowl], 2006, native)
+    assert not _null(game)
+    assert _null(pro_bowl)
+
+
+@pytest.mark.parametrize(
+    ("season", "n", "found", "scored", "error"),
+    [
+        (2025, 1000, 985, 887, None),
+        (2025, 1000, 984, 984, "98.40% of attempts found their native play, floor 98.50%"),
+        (2025, 1000, 1000, 899, "89.90% of found plays have a cp, floor 90%"),
+        (2025, 999, 500, 0, None),  # under a week of games
+        (2012, 1000, 965, 965, None),
+        (2012, 1000, 964, 964, "floor 96.50%"),
+    ],
+)
+def test_the_season_floors(season, n, found, scored, error):
+    i = pl.Series("i", range(n))
+    matched = pl.DataFrame(
+        {"agrees": i < found, "cp": pl.select(pl.when(i < scored).then(0.5)).to_series()}
+    )
+    if error is None:
+        native_cpoe.check_shares(matched, season)
+    else:
+        with pytest.raises(NativeMatchError, match=error):
+            native_cpoe.check_shares(matched, season)
+
+
+def test_a_box_that_disagrees_with_the_plays_is_nulled_and_four_fail(cle_bal):
+    finals, native = cle_bal
+    finals[0]["advBoxScore"]["pass"][0]["Att"] += 1
+    ids = ["2025_02_CLE_BAL", "2025_02_NYG_DAL", "2025_02_BUF_NYJ", "2025_02_SEA_PIT"]
+    season = pl.concat([native.with_columns(game_id=pl.lit(g)) for g in ids])
+    games = [_game(finals[0], g) for g in ids]
+    attach_native_cpoe(games[:3], 2025, season)
+    assert all(_null(g) for g in games[:3])
+    with pytest.raises(NativeMatchError, match="disagree on attempts in 4 games"):
+        attach_native_cpoe(games, 2025, season)
+
+
+def test_a_gate_failure_outranks_a_held_dataset(monkeypatch, tmp_path):
+    def gate(datasets, season, *, held, **kwargs):
+        held.append("adv_passing")
+        raise cli.QAGateError("qa")
+
+    monkeypatch.setattr(cli, "build_season", gate)
+    args = ["--dataset", "adv_passing", "-s", "2025", "--no-process", "--cache-dir", str(tmp_path)]
+    assert cli.main([*args, "--out", str(tmp_path)]) == 1

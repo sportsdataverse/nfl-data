@@ -13,6 +13,7 @@ arrive a day late is scored by the next build, without reprocessing it.
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import polars as pl
@@ -28,9 +29,19 @@ FIRST_SEASON = 2006
 #: event ids, and games the 2006 feed gives no air yards for.
 MIN_COVERAGE = 0.7
 
-#: a game whose attempts mostly miss has event ids that are not GSIS play ids (2011_09_BAL_PIT),
-#: and its few hits are coincidences
-MIN_GAME_MATCH = 0.5
+#: a game lines up when this share of its attempts find a play with the same completion. Games split: of
+#: 5,598 in 2006-2026, 20 fall below (18 of them in 2008-2013, with event ids that are not GSIS play ids) and
+#: none between 0.85 and 0.9. In a game that lines up, every found play is the same play.
+MIN_GAME_MATCH = 0.9
+
+#: a game's native feed has its ``cp`` when this share of the found plays carries one
+MIN_GAME_SCORED = 0.5
+
+#: games under either line above, by season; they stay null. Any more is a damaged native season.
+KNOWN_BAD_GAMES = {2006: 8, 2007: 1, 2008: 1, 2009: 1, 2010: 1, 2011: 3, 2012: 9, 2013: 3, 2014: 1}
+
+#: days after kickoff by which a game's native plays must be there: the native build runs daily
+GRACE = timedelta(days=4)
 
 #: share of a season's attempts that must find their play. Measured 2006-2026: 96.7 in 2012
 #: (eight games with other ids), at least 98.8 in every other season, 99.8 or more from 2015.
@@ -59,19 +70,26 @@ NO_ATTEMPTS = {"att": 0, "xComp": None, "xCompPct": None, "CPOE": None, "CPOE_at
 
 
 class NativeMatchError(RuntimeError):
-    """The native season is unreadable or behind, or too few ESPN attempts were scored from it."""
+    """The native season is unreadable, damaged or behind."""
+
+
+class NativeSeasonMissing(NativeMatchError):
+    """The native season is not published yet."""
 
 
 def native_cp(season: int) -> pl.DataFrame:
     """``game_id`` / ``play_id`` / ``cp`` / ``completion`` of the native season, one row per play."""
+    from sportsdataverse.errors import NoDataError
     from sportsdataverse.nfl import load_nfl_pbp
 
     try:
         df = load_nfl_pbp([int(season)], source="sdv")
+    except NoDataError as exc:
+        raise NativeSeasonMissing(f"nfl_model_pbp {season} is not published: {exc}") from exc
     except Exception as exc:
         raise NativeMatchError(f"nfl_model_pbp {season} cannot be read: {exc}") from exc
     if not df.height:
-        raise NativeMatchError(f"nfl_model_pbp {season}: no rows")
+        raise NativeSeasonMissing(f"nfl_model_pbp {season}: no rows")
     if gone := {"game_id", "play_id", "cp", "complete_pass"} - set(df.columns):
         raise NativeMatchError(f"nfl_model_pbp {season}: no column {sorted(gone)}")
     return df.select("game_id", "play_id", "cp", completion=pl.col("complete_pass") == 1)
@@ -152,10 +170,12 @@ def attempts_frame(finals: list[dict[str, Any]]) -> pl.DataFrame:
 
 
 def match_attempts(attempts: pl.DataFrame, native: pl.DataFrame) -> pl.DataFrame:
-    """Each attempt with its native ``cp``.
+    """Each attempt with its native ``cp`` and completion.
 
-    ``matched``: the play exists and both feeds agree on the completion (99.6% or more of every
-    season's found plays; a disagreement is a wrong play).
+    ``agrees``: the play was found and both feeds call the completion the same. ``lines_up``: the game's
+    attempts mostly agree, so its ids are GSIS play ids and every found play is the right one. There the
+    native completion replaces ESPN's: the two differ on about 25 plays a season, mostly interceptions and
+    incompletions with a fumble that ESPN flags complete.
     """
     keys = ["game_id", "play_id"]
     if [attempts.schema[k] for k in keys] != [pl.String, pl.Int64]:
@@ -165,47 +185,77 @@ def match_attempts(attempts: pl.DataFrame, native: pl.DataFrame) -> pl.DataFrame
     )
     out = attempts.join(
         right, on=keys, how="left", maintain_order="left", validate="m:1"
-    ).with_columns(matched=(pl.col("completion") == pl.col("native_completion")).fill_null(False))
-    usable = pl.col("matched") & (pl.col("matched").mean().over("i") >= MIN_GAME_MATCH)
-    return out.with_columns(cp=pl.when(usable).then(pl.col("cp")))
+    ).with_columns(agrees=(pl.col("completion") == pl.col("native_completion")).fill_null(False))
+    return out.with_columns(
+        lines_up=pl.col("agrees").mean().over("i") >= MIN_GAME_MATCH
+    ).with_columns(
+        cp=pl.when("lines_up").then("cp"),
+        completion=pl.when("lines_up")
+        .then(pl.coalesce("native_completion", "completion"))
+        .otherwise("completion"),
+    )
 
 
-def _week(final: dict[str, Any]) -> tuple[int, int]:
-    return int(final.get("season_type") or 0), int(final.get("week") or 0)
+def _recent(final: dict[str, Any], now: datetime) -> bool:
+    """Whether a game kicked off too lately for its native plays to be due."""
+    comps = (final.get("header") or {}).get("competitions") or [{}]
+    try:
+        kickoff = datetime.fromisoformat(str(comps[0].get("date")))
+    except ValueError:
+        return False
+    return kickoff.tzinfo is not None and now - kickoff < GRACE
 
 
 def counted_games(finals: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The regular-season and postseason games: the native season holds no preseason and no Pro Bowl."""
     from nfl_espn_build.build import is_exhibition
 
-    return [f for f in finals if _week(f)[0] in (2, 3) and not is_exhibition(f)]
+    return [f for f in finals if f.get("season_type") in (2, 3) and not is_exhibition(f)]
 
 
-def check_games(games: list[dict[str, Any]], have: set[str], season: int) -> None:
-    """Raise when a game before ESPN's newest week has no native plays, or no nflverse id.
-
-    The week is ESPN's, not the native season's: a stalled native feed must not set its own deadline.
-    The newest week may wait, and the next build scores it.
-    """
-    newest = max(map(_week, games))
+def check_games(games: list[dict[str, Any]], have: set[str], season: int, now: datetime) -> None:
+    """Raise when a game past its grace period has no native plays, or no nflverse id."""
     out = [f for f in games if f.get("nflverse_game_id") not in have]
-    late = [f.get("nflverse_game_id") or f["id"] for f in out if _week(f) < newest]
+    late = [f.get("nflverse_game_id") or f["id"] for f in out if not _recent(f, now)]
     if late:
         raise NativeMatchError(
-            f"nfl_model_pbp {season} has no plays for {len(late)} earlier games: {late[:5]}"
+            f"nfl_model_pbp {season} has no plays for {len(late)} games: {late[:5]}"
         )
     if out:
         log.warning(
-            "season %s: no native plays yet for %d games of the newest week; CPOE is null there",
+            "season %s: no native plays yet for %d recent games; CPOE is null there",
             season,
             len(out),
         )
 
 
+def check_damage(
+    matched: pl.DataFrame, games: list[dict[str, Any]], season: int, now: datetime
+) -> None:
+    """Raise when more games than the known ones don't line up, or have no ``cp``: a truncated native feed."""
+    found = pl.col("native_completion").is_not_null()
+    bad = (
+        matched.group_by("i", maintain_order=True)
+        .agg("lines_up", scored=pl.col("cp").is_not_null().sum() / found.sum())
+        .filter(
+            ~pl.col("lines_up").list.first()
+            | ~(pl.col("scored") >= MIN_GAME_SCORED).fill_null(False)
+        )
+    )
+    ids = [(games[i]["nflverse_game_id"], _recent(games[i], now)) for i in bad["i"]]
+    if recent := [g for g, new in ids if new]:
+        log.warning("season %s: native plays are incomplete for recent games %s", season, recent)
+    late = [g for g, new in ids if not new]
+    if len(late) > KNOWN_BAD_GAMES.get(season, 0):
+        raise NativeMatchError(
+            f"nfl_model_pbp {season} is incomplete for {len(late)} games: {late[:12]}"
+        )
+
+
 def check_shares(matched: pl.DataFrame, season: int) -> None:
     """Raise when too few of the season's attempts found their play, or too few of those carry a ``cp``."""
-    found, n = int(matched["matched"].sum()), matched.height
-    scored = matched.filter(pl.col("matched") & pl.col("cp").is_not_null()).height
+    found, n = int(matched["agrees"].sum()), matched.height
+    scored = matched.filter(pl.col("agrees") & pl.col("cp").is_not_null()).height
     log.info(
         "season %s: %d ESPN attempts, %d found their native play, %d scored",
         season,
@@ -250,26 +300,32 @@ def cpoe_rows(matched: pl.DataFrame) -> dict[tuple[int, int, str | None], dict[s
 
 
 def attach_native_cpoe(
-    finals: list[dict[str, Any]], season: int, native: pl.DataFrame | None = None
+    finals: list[dict[str, Any]],
+    season: int,
+    native: pl.DataFrame | None = None,
+    now: datetime | None = None,
 ) -> None:
     """Overwrite ``COLUMNS`` in every final's passing box, in place; null where nothing can be scored."""
     for final in finals:
         for row in _pass_box(final):
             row.update(dict.fromkeys(COLUMNS))
-    games = counted_games(finals)
+    games, now = counted_games(finals), now or datetime.now(UTC)
     if season < FIRST_SEASON or not games:
         return
-    try:
-        native = _checked(native_cp(season) if native is None else native, season)
-    except NativeMatchError as exc:
-        if len(set(map(_week, games))) > 1:
-            raise
-        log.warning("season %s: %s; CPOE is null in its first week", season, exc)
-        return
+    if native is None:
+        try:
+            native = native_cp(season)
+        except NativeSeasonMissing as exc:
+            if not all(_recent(f, now) for f in games):
+                raise
+            log.warning("season %s: %s; CPOE is null until it is", season, exc)
+            return
+    _checked(native, season)
     have = set(native["game_id"].unique())
-    check_games(games, have, season)
+    check_games(games, have, season, now)
     games = [f for f in games if f.get("nflverse_game_id") in have]
     matched = match_attempts(attempts_frame(games), native)
+    check_damage(matched, games, season, now)
     check_shares(matched, season)
     rows, bad = cpoe_rows(matched), []
     for i, final in enumerate(games):

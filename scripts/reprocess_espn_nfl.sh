@@ -13,7 +13,9 @@
 #   tail -f logs/reprocess_espn_nfl_$(date -u +%Y%m%d).log
 #
 # Env: ESPN_NFL_WORKERS (processor processes, default 4), NFL_RAW_DIR (default ../nfl-raw).
-# Ends with "chain done" and EXIT=<rc>; git children run with the lock fd closed (9>&-).
+# Ends with "chain done" and EXIT=0, or EXIT=3 and the seasons whose passing box was held back
+# (nfl_espn_build.cli.HELD_EXIT; their other datasets are published), or FAIL and EXIT=1. Git children
+# run with the lock fd closed (9>&-).
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -53,13 +55,13 @@ echo "[$(ts)Z] reprocess_espn_nfl start: seasons $(echo $LIST | tr '\n' ' ') sta
 
 # exit 3 holds back one dataset (cli.HELD_EXIT): the season's others still publish, and the run ends with 3
 HELD=""
-ok_or_held() { [ "$1" -eq 0 ] || { [ "$1" -eq 3 ] && HELD="$HELD $2"; }; }
 
 for Y in $LIST; do
   echo "[$(ts)Z] === $Y build"
   "$PY" -m nfl_espn_build --dataset all -s "$Y" --raw-dir "$RAW" --cache-dir "$CACHE" --out "$OUT" \
     --workers "$WORKERS" --no-careers
-  ok_or_held $? "$Y" || fail "$Y build"
+  built=$?
+  [ "$built" -eq 0 ] || { [ "$built" -eq 3 ] && HELD="$HELD $Y"; } || fail "$Y build"
   "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
     || fail "$Y paper_index_games build"
 
@@ -69,7 +71,8 @@ for Y in $LIST; do
   echo "[$(ts)Z] === $Y publish"
   "$PY" -m nfl_espn_build --dataset all -s "$Y" --no-process --cache-dir "$CACHE" --out "$OUT" --publish \
     --no-careers
-  ok_or_held $? "$Y" || fail "$Y publish"
+  # the publish cuts the same finals again: anything but the build's own result (0, or the same hold) is new
+  [ $? -eq "$built" ] || fail "$Y publish"
   "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
     --publish || fail "$Y paper_index_games publish"
 

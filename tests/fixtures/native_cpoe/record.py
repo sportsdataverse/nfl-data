@@ -33,6 +33,7 @@ for season, games in GAMES.items():
             {k: final[k] for k in ("id", "season", "season_type", "week", "nflverse_game_id")}
             | {"plays": [{k: p.get(k) for k in PLAY} for p in final["plays"]]}
             | {"advBoxScore": {"pass": final["advBoxScore"]["pass"]}}
+            | {"header": {"competitions": [{"date": final["header"]["competitions"][0]["date"]}]}}
         )
     assert {f["nflverse_game_id"] for f in finals} == games
     with gzip.GzipFile(HERE / f"finals_{season}.json.gz", "wb", mtime=0) as fh:

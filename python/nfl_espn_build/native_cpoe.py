@@ -13,7 +13,6 @@ arrive a day late is scored by the next build, without reprocessing it.
 from __future__ import annotations
 
 import logging
-from collections import defaultdict
 from typing import Any
 
 import polars as pl
@@ -38,11 +37,29 @@ MIN_GAME_MATCH = 0.5
 MIN_SEASON_MATCH = 0.985
 MIN_SEASON_MATCH_BY_SEASON = {2012: 0.965}
 
-COLUMNS = ("xComp", "xCompPct", "CPOE", "CPOE_att")
+#: share of the found plays that must carry a ``cp``: 92.3 in 2006, at least 95.2 in every other season
+MIN_SEASON_SCORED = 0.9
+
+#: the season floors start at this many attempts, about a week of games; one game can miss them by chance
+MIN_FLOOR_ATTEMPTS = 1000
+
+#: games whose box and plays disagree on a passer's attempts; none does in 2006-2026. One is nulled and
+#: logged, more mean the box groups differently than this module
+MAX_BAD_GAMES = 3
+
+#: the passing-box columns this module owns, and their types in every season's file
+COLUMNS = {"xComp": pl.Float64, "xCompPct": pl.Float64, "CPOE": pl.Float64, "CPOE_att": pl.Int64}
+
+
+NAME_KEYS = ("passer_player_name", "game_id")
+
+
+#: a passer who only took sacks
+NO_ATTEMPTS = {"att": 0, "xComp": None, "xCompPct": None, "CPOE": None, "CPOE_att": 0}
 
 
 class NativeMatchError(RuntimeError):
-    """The native season is unreadable, or too few ESPN attempts found their play in it."""
+    """The native season is unreadable or behind, or too few ESPN attempts were scored from it."""
 
 
 def native_cp(season: int) -> pl.DataFrame:
@@ -55,9 +72,9 @@ def native_cp(season: int) -> pl.DataFrame:
         raise NativeMatchError(f"nfl_model_pbp {season} cannot be read: {exc}") from exc
     if not df.height:
         raise NativeMatchError(f"nfl_model_pbp {season}: no rows")
-    return _checked(
-        df.select("game_id", "play_id", "cp", completion=pl.col("complete_pass") == 1), season
-    )
+    if gone := {"game_id", "play_id", "cp", "complete_pass"} - set(df.columns):
+        raise NativeMatchError(f"nfl_model_pbp {season}: no column {sorted(gone)}")
+    return df.select("game_id", "play_id", "cp", completion=pl.col("complete_pass") == 1)
 
 
 def _checked(df: pl.DataFrame, season: int) -> pl.DataFrame:
@@ -126,13 +143,18 @@ def attempts_frame(finals: list[dict[str, Any]]) -> pl.DataFrame:
                 game_id=pl.lit(str(final["nflverse_game_id"])),
             )
         )
-    return pl.concat(frames) if frames else pl.DataFrame()
+    schema = {"i": pl.Int64, "play_id": pl.Int64, "completion": pl.Boolean, "pos_team": pl.Int64}
+    return (
+        pl.concat(frames)
+        if frames
+        else pl.DataFrame(schema=schema | dict.fromkeys(NAME_KEYS, pl.String))
+    )
 
 
 def match_attempts(attempts: pl.DataFrame, native: pl.DataFrame) -> pl.DataFrame:
     """Each attempt with its native ``cp``.
 
-    ``matched``: the play exists and both feeds agree on the completion (99.7% or more of every
+    ``matched``: the play exists and both feeds agree on the completion (99.6% or more of every
     season's found plays; a disagreement is a wrong play).
     """
     keys = ["game_id", "play_id"]
@@ -148,43 +170,59 @@ def match_attempts(attempts: pl.DataFrame, native: pl.DataFrame) -> pl.DataFrame
     return out.with_columns(cp=pl.when(usable).then(pl.col("cp")))
 
 
-def check_match(matched: pl.DataFrame, native: pl.DataFrame, season: int) -> None:
-    """Raise when too few of the season's attempts found their play.
+def _week(final: dict[str, Any]) -> tuple[int, int]:
+    return int(final.get("season_type") or 0), int(final.get("week") or 0)
 
-    Games the native season has not reached yet (the newest week only) and games it never covers
-    (preseason) don't count; a game missing from an earlier week does.
+
+def counted_games(finals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The regular-season and postseason games: the native season holds no preseason and no Pro Bowl."""
+    from nfl_espn_build.build import is_exhibition
+
+    return [f for f in finals if _week(f)[0] in (2, 3) and not is_exhibition(f)]
+
+
+def check_games(games: list[dict[str, Any]], have: set[str], season: int) -> None:
+    """Raise when a game before ESPN's newest week has no native plays, or no nflverse id.
+
+    The week is ESPN's, not the native season's: a stalled native feed must not set its own deadline.
+    The newest week may wait, and the next build scores it.
     """
-    have = set(native["game_id"].unique())
-    week = {g: int(w) for g in have if (w := g.split("_")[1]).isdigit()}
-    newest = max(week.values(), default=0)
-    waiting, missing = [], []
-    for g in matched["game_id"].unique(maintain_order=True).to_list():
-        w = g.split("_")[1]
-        if g in have or not w.isdigit():
-            continue
-        (waiting if int(w) >= newest else missing).append(g)
-    if missing:
+    newest = max(map(_week, games))
+    out = [f for f in games if f.get("nflverse_game_id") not in have]
+    late = [f.get("nflverse_game_id") or f["id"] for f in out if _week(f) < newest]
+    if late:
         raise NativeMatchError(
-            f"nfl_model_pbp {season} has no plays for {len(missing)} earlier games: {missing[:5]}"
+            f"nfl_model_pbp {season} has no plays for {len(late)} earlier games: {late[:5]}"
         )
-    if waiting:
-        log.warning("season %s: no native plays yet for %s; CPOE stays null there", season, waiting)
-    scored = matched.filter(pl.col("game_id").is_in(list(have)))
-    if not scored.height:
-        raise NativeMatchError(f"nfl_model_pbp {season}: none of the ESPN games is in it")
-    share, floor = (
-        scored["matched"].mean(),
-        MIN_SEASON_MATCH_BY_SEASON.get(season, MIN_SEASON_MATCH),
-    )
+    if out:
+        log.warning(
+            "season %s: no native plays yet for %d games of the newest week; CPOE is null there",
+            season,
+            len(out),
+        )
+
+
+def check_shares(matched: pl.DataFrame, season: int) -> None:
+    """Raise when too few of the season's attempts found their play, or too few of those carry a ``cp``."""
+    found, n = int(matched["matched"].sum()), matched.height
+    scored = matched.filter(pl.col("matched") & pl.col("cp").is_not_null()).height
     log.info(
-        "season %s: %.2f%% of %d ESPN attempts found their native play",
+        "season %s: %d ESPN attempts, %d found their native play, %d scored",
         season,
-        100 * share,
-        scored.height,
+        n,
+        found,
+        scored,
     )
-    if share < floor:
+    if n < MIN_FLOOR_ATTEMPTS:
+        return
+    floor = MIN_SEASON_MATCH_BY_SEASON.get(season, MIN_SEASON_MATCH)
+    if found / n < floor:
         raise NativeMatchError(
-            f"season {season}: {share:.2%} of ESPN attempts found their native play, floor {floor:.2%}"
+            f"season {season}: {found / n:.2%} of attempts found their native play, floor {floor:.2%}"
+        )
+    if scored / found < MIN_SEASON_SCORED:
+        raise NativeMatchError(
+            f"season {season}: {scored / found:.2%} of found plays have a cp, floor {MIN_SEASON_SCORED:.0%}"
         )
 
 
@@ -215,24 +253,49 @@ def attach_native_cpoe(
     finals: list[dict[str, Any]], season: int, native: pl.DataFrame | None = None
 ) -> None:
     """Overwrite ``COLUMNS`` in every final's passing box, in place; null where nothing can be scored."""
-    boxes = [((f.get("advBoxScore") or {}).get("pass") or []) for f in finals]
-    rows: dict[tuple[int, int, str | None], dict[str, Any]] = {}
-    covered: dict[int, bool] = defaultdict(bool)
-    if season >= FIRST_SEASON and any(boxes):
-        native = native_cp(season) if native is None else _checked(native, season)
-        matched = match_attempts(attempts_frame(finals), native)
-        check_match(matched, native, season)
-        rows = cpoe_rows(matched)
-        have = set(native["game_id"].unique())
-        covered.update({i: f.get("nflverse_game_id") in have for i, f in enumerate(finals)})
-    for i, box in enumerate(boxes):
-        for row in box:
-            got = rows.get((i, row["pos_team"], row["passer_player_name"]))
-            att = int(row.get("Att") or 0)
-            if got is not None and got["att"] != att:
-                raise NativeMatchError(
-                    f"game {finals[i]['id']} {row['passer_player_name']}: box {att} attempts, plays {got['att']}"
-                )
-            row.update({c: got[c] if got and covered[i] else None for c in COLUMNS})
-            if covered[i] and not att:
-                row["CPOE_att"] = 0
+    for final in finals:
+        for row in _pass_box(final):
+            row.update(dict.fromkeys(COLUMNS))
+    games = counted_games(finals)
+    if season < FIRST_SEASON or not games:
+        return
+    try:
+        native = _checked(native_cp(season) if native is None else native, season)
+    except NativeMatchError as exc:
+        if len(set(map(_week, games))) > 1:
+            raise
+        log.warning("season %s: %s; CPOE is null in its first week", season, exc)
+        return
+    have = set(native["game_id"].unique())
+    check_games(games, have, season)
+    games = [f for f in games if f.get("nflverse_game_id") in have]
+    matched = match_attempts(attempts_frame(games), native)
+    check_shares(matched, season)
+    rows, bad = cpoe_rows(matched), []
+    for i, final in enumerate(games):
+        box = _pass_box(final)
+        got = [rows.get((i, r["pos_team"], r["passer_player_name"]), NO_ATTEMPTS) for r in box]
+        if [g["att"] for g in got] != [int(r.get("Att") or 0) for r in box]:
+            bad.append(final["id"])
+            continue
+        for row, g in zip(box, got, strict=True):
+            row.update({c: g[c] for c in COLUMNS})
+    if bad:
+        log.error(
+            "season %s: box and plays disagree on a passer's attempts in %s; CPOE is null there",
+            season,
+            bad[:10],
+        )
+    if len(bad) > MAX_BAD_GAMES:
+        raise NativeMatchError(
+            f"season {season}: box and plays disagree on attempts in {len(bad)} games: {bad[:5]}"
+        )
+
+
+def _pass_box(final: dict[str, Any]) -> list[dict[str, Any]]:
+    return (final.get("advBoxScore") or {}).get("pass") or []
+
+
+def typed(df: pl.DataFrame) -> pl.DataFrame:
+    """*df* with ``COLUMNS`` in their own types: a season without CPOE would write all-null columns."""
+    return df.with_columns(pl.col(c).cast(t) for c, t in COLUMNS.items() if c in df.columns)

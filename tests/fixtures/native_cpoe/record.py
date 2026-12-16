@@ -30,7 +30,7 @@ for season, games in GAMES.items():
         if final.get("nflverse_game_id") not in games:
             continue
         finals.append(
-            {k: final[k] for k in ("id", "season", "nflverse_game_id")}
+            {k: final[k] for k in ("id", "season", "season_type", "week", "nflverse_game_id")}
             | {"plays": [{k: p.get(k) for k in PLAY} for p in final["plays"]]}
             | {"advBoxScore": {"pass": final["advBoxScore"]["pass"]}}
         )

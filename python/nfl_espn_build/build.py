@@ -28,7 +28,7 @@ from nfl_espn_build import rolling as _rolling
 from nfl_espn_build import tendencies as _tendencies
 from nfl_espn_build.config import REGISTRY, DatasetSpec, processing_version
 from nfl_espn_build.ingest import EspnStore
-from nfl_espn_build.native_cpoe import NativeMatchError, attach_native_cpoe
+from nfl_espn_build.native_cpoe import NativeMatchError, attach_native_cpoe, typed
 from nfl_espn_build.process import load_season_finals
 from nfl_espn_build.reshape import bind_games, flat_block_frame
 from nfl_espn_build.reshapers import RESHAPERS
@@ -418,6 +418,8 @@ def build_season(
             df = _rolling.season_frame(season, out, store, pbp_cut=written.get("pbp") is not None)
         else:
             df = dataset_frame(spec, finals, usage)
+        if name == "adv_passing":
+            df = typed(df)
         path = write_dataset(df, spec, season, out)
         written[name] = path
         if name == "qa":

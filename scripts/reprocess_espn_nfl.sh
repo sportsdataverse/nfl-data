@@ -51,10 +51,15 @@ flock -u 9; exec 9>&-
 echo "[$(ts)Z] nfl-raw at $(git -C "$RAW" log -1 --format='%h %s')"
 echo "[$(ts)Z] reprocess_espn_nfl start: seasons $(echo $LIST | tr '\n' ' ') stamp=$stamp workers=$WORKERS"
 
+# exit 3 holds back one dataset (cli.HELD_EXIT): the season's others still publish, and the run ends with 3
+HELD=""
+ok_or_held() { [ "$1" -eq 0 ] || { [ "$1" -eq 3 ] && HELD="$HELD $2"; }; }
+
 for Y in $LIST; do
   echo "[$(ts)Z] === $Y build"
   "$PY" -m nfl_espn_build --dataset all -s "$Y" --raw-dir "$RAW" --cache-dir "$CACHE" --out "$OUT" \
-    --workers "$WORKERS" --no-careers || fail "$Y build"
+    --workers "$WORKERS" --no-careers
+  ok_or_held $? "$Y" || fail "$Y build"
   "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
     || fail "$Y paper_index_games build"
 
@@ -63,7 +68,8 @@ for Y in $LIST; do
 
   echo "[$(ts)Z] === $Y publish"
   "$PY" -m nfl_espn_build --dataset all -s "$Y" --no-process --cache-dir "$CACHE" --out "$OUT" --publish \
-    --no-careers || fail "$Y publish"
+    --no-careers
+  ok_or_held $? "$Y" || fail "$Y publish"
   "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
     --publish || fail "$Y paper_index_games publish"
 
@@ -91,5 +97,6 @@ LAST=$(echo $LIST | tr ' ' '\n' | sort -n | tail -1)
 echo "[$(ts)Z] === coach_careers 2002-$LAST"
 "$PY" -m nfl_espn_build --dataset coach_careers -s 2002 -e "$LAST" --no-process --cache-dir "$CACHE" --out "$OUT" \
   --publish || fail "coach_careers publish"
+[ -z "$HELD" ] || { echo "[$(ts)Z] a dataset was held back in:$HELD (see the log)"; echo "EXIT=3"; exit 3; }
 echo "[$(ts)Z] chain done"
 echo "EXIT=0"

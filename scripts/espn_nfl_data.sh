@@ -59,7 +59,8 @@ PI=(--pbp-dir "${OUT}/pbp" --out "${OUT}/paper_index_games")
   PYTHONPATH=python "$PY" -m nfl_espn_build "${ARGS[@]}"
   rc=$?
   echo "[$(date -u '+%F %T')Z] espn_nfl_data done rc=$rc"
-  if [ "$rc" -eq 0 ] && { [ "$DATASET" = "all" ] || [ "$DATASET" = "pbp" ]; }; then
+  # rc 3: one dataset was held back (cli.HELD_EXIT); the rest were built, and the run still ends with 3
+  if { [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ]; } && { [ "$DATASET" = "all" ] || [ "$DATASET" = "pbp" ]; }; then
     for season in $(seq "$START_YEAR" "$END_YEAR"); do
       # only a season whose pbp is on disk: without the file the stage would read the tag
       [ -f "${OUT}/pbp/play_by_play_${season}.parquet" ] || continue

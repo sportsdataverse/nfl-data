@@ -44,6 +44,10 @@ GROUPS = {
 }
 
 
+#: exit code when a dataset was held back and everything else was built: the scripts carry on, then end with it
+HELD_EXIT = 3
+
+
 def build_parser() -> argparse.ArgumentParser:
     # allow_abbrev=False: the numbered shims inject --dataset and refuse a caller's
     # own; an abbreviated --dat would slip past that check and win
@@ -191,4 +195,6 @@ def main(argv: list[str] | None = None) -> int:
         log.error("season(s) %s failed the QA gate and were not published", gate_failed)
     if held:
         log.error("not built or published: %s (see the log)", held)
-    return 1 if failed or gate_failed or held else 0
+    if failed or gate_failed:
+        return 1
+    return HELD_EXIT if held else 0

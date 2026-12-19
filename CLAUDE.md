@@ -121,6 +121,10 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
 
 ## Gotchas
 
+- **Historical ESPN coverage.** The 2014 PHI at WAS summary (400554366) lacks drives.
+  Use nfl-raw's original summary, slim plays and pinned recovery inputs together.
+  See [the coverage notes](docs/nfl-espn-coverage.md) before rebuilding.
+  The 2005 NYG at NO game (250919018) remains box-only. It has no play rows to fill.
 - **ESPN stub plays (2005, the 2004 Pro Bowl, the 2008 AFC Championship).** Those games' plays
   carry no `text`, in the summary and in the core items alike; in 2006-2007 ESPN writes only a
   label ("Rush", "Pass Completion", "Face Mask (15 Yards)") or a scoring summary on essentially

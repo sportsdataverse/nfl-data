@@ -21,12 +21,15 @@ import json
 import logging
 import os
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+
+from nfl_espn_build import phi_was
 
 log = logging.getLogger(__name__)
 
@@ -115,12 +118,38 @@ class EspnStore:
                 {"espn_event_id": int(p.name.split(".")[0]), "season": int(season)}
                 for p in sorted(d.glob("*.json.gz"))
             ]
-        rows.sort(key=lambda g: (g.get("week") or 0, g.get("kickoff_utc") or "", g["espn_event_id"]))
+        rows.sort(
+            key=lambda g: (g.get("week") or 0, g.get("kickoff_utc") or "", g["espn_event_id"])
+        )
         return rows
 
     def summary(self, season: int, event_id: int) -> dict[str, Any] | None:
-        return self._read(f"raw/{season}/{event_id}.json.gz")  # type: ignore[return-value]
+        body = self._read(f"raw/{season}/{event_id}.json.gz")
+        if body is None:
+            return None
+        if not isinstance(body, dict):
+            raise ValueError(f"Invalid summary for {event_id}")
+        if (season, event_id) == (2014, phi_was.EVENT) and not body.get("drives"):
+            stem = f"recovery/{season}/{event_id}"
+            return phi_was.recover(
+                body,
+                self._read(stem + ".json.gz"),
+                self._read(stem + ".drives.json"),
+                self.plays(season, event_id),
+            )
+        return body
+
+    @cached_property
+    def _recovery_participants(self) -> list[dict[str, Any]]:
+        # Summary validation and processing must see the same HTTP snapshot.
+        # Only this one game needs the archive twice. Each worker owns its store.
+        return self._participant_items(2014, phi_was.EVENT)
 
     def plays(self, season: int, event_id: int) -> list[dict[str, Any]]:
+        if (season, event_id) == (2014, phi_was.EVENT):
+            return self._recovery_participants
+        return self._participant_items(season, event_id)
+
+    def _participant_items(self, season: int, event_id: int) -> list[dict[str, Any]]:
         body = self._read(f"plays/{season}/{event_id}.json.gz")
         return list((body or {}).get("items") or []) if isinstance(body, dict) else []

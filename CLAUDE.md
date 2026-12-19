@@ -203,7 +203,7 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing
-  season stops the chain and publishes nothing), publish from the cached finals + `paper_index_games`,
+  season stops the chain and publishes nothing), publish the same build with `--gate-season` + `paper_index_games`,
   then commit + push that season's `nfl/espn` parquets under the git_pull lock. `SEASONS="2011 2010"`
   reruns a list. Bump `SCHEMA_REV` first when the change moves processed output.
 - **Native family after the same bump:** `bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026`, run
@@ -211,6 +211,10 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
   `nfl_model_pbp`, stages 06-08 into a per-season dir (stage 06 uploads its whole `--out`), then stage 10 (it reconciles against the summaries 06 just
   uploaded; a season whose ledger fails stops the chain), copy the tracked
   `nfl/<table>/` files, commit + push; then player-stats / team-stats over the range and a ledger `--check` over 1999..current.
+  After rebuilding native probabilities, recut the affected ESPN passing seasons from the same cached
+  finals with `python -m nfl_espn_build --dataset adv_passing --no-process --cache-dir .cache/nfl_espn_final --out nfl/espn -s YYYY -e YYYY --publish`
+  under the same `PYTHONPATH=python` and venv. Verify the passing tag and tracked file agree, then commit
+  and push those passing files under the sweep lock. Exit 3 means the affected season remains held.
   **Stamp + manifest:** each `model_pbp_<season>.parquet` carries the same `processing_version`
   (`nfl_espn_build/config.py`, so ONE `SCHEMA_REV` covers both families) in its file-level metadata, and the
   tag carries `nfl_model_pbp_in_data_repo.csv` (season, row_count, processing_version, generated_at_utc),

@@ -72,6 +72,21 @@ def test_a_game_whose_event_ids_are_not_play_ids_stays_null():
     assert games["2011_10_BUF_DAL"]["T.Romo"]["CPOE"] == pytest.approx(0.2304, abs=1e-4)
 
 
+def test_historical_allowance_does_not_publish_partial_games():
+    """OAK at SEA has 37 Carr and 32 Wilson scores, but the game fails its coverage check."""
+    finals, native = _season(2014)
+    assert finals[0]["nflverse_game_id"] == "2014_09_OAK_SEA"
+    matched = native_cpoe.match_attempts(native_cpoe.attempts_frame(finals), native)
+    assert matched["lines_up"].all()
+    assert matched["cp"].count() == 69
+    attach_native_cpoe(finals, 2014, native)
+    box = _box(finals[0])
+    assert set(box) == {"Derek Carr", "Russell Wilson"}
+    for row in box.values():
+        assert row["CPOE_att"] == 0
+        assert row["CPOE"] is row["xComp"] is row["xCompPct"] is None
+
+
 def test_cpoe_is_null_under_the_coverage_minimum_but_the_count_stays(cle_bal, monkeypatch):
     finals, native = cle_bal
     flacco = [

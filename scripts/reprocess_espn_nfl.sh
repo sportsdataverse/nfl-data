@@ -2,7 +2,7 @@
 # Reprocess the espn_nfl family after an sdv-py lock bump: one season at a time, in order,
 #   1. build every dataset at the installed sdv-py (a final whose stamp differs is reprocessed),
 #   2. gate it with G-NFL-1 (python -m nfl_espn_build.gate); a failing season stops the chain,
-#   3. publish that season from the cached finals (--no-process --publish) + paper_index_games,
+#   3. publish that exact build (--gate-season --publish) + paper_index_games,
 #   4. commit + push that season's nfl/espn parquets, "chore(data): espn_nfl family rebuild
 #      (Start: Y End: Y) [skip ci]", under the git_pull sweep lock.
 # Ascending order matters: rolling_windows reads the WRITTEN pbp seasons 2002..Y. The season-less
@@ -57,30 +57,29 @@ echo "[$(ts)Z] reprocess_espn_nfl start: seasons $(echo $LIST | tr '\n' ' ') sta
 HELD=""
 
 for Y in $LIST; do
-  echo "[$(ts)Z] === $Y build"
+  echo "[$(ts)Z] === $Y build, G-NFL-1 gate and publish"
   "$PY" -m nfl_espn_build --dataset all -s "$Y" --raw-dir "$RAW" --cache-dir "$CACHE" --out "$OUT" \
-    --workers "$WORKERS" --no-careers
+    --workers "$WORKERS" --no-careers --gate-season --publish
   built=$?
-  [ "$built" -eq 0 ] || { [ "$built" -eq 3 ] && HELD="$HELD $Y"; } || fail "$Y build"
-  "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
-    || fail "$Y paper_index_games build"
-
-  echo "[$(ts)Z] === $Y gate"
-  "$PY" -m nfl_espn_build.gate --pbp-dir "$OUT/pbp" --raw-dir "$RAW" -s "$Y" || fail "$Y G-NFL-1 gate (nothing published)"
-
-  echo "[$(ts)Z] === $Y publish"
-  "$PY" -m nfl_espn_build --dataset all -s "$Y" --no-process --cache-dir "$CACHE" --out "$OUT" --publish \
-    --no-careers
-  # the publish cuts the same finals again: anything but the build's own result (0, or the same hold) is new
-  [ $? -eq "$built" ] || fail "$Y publish"
+  [ "$built" -eq 0 ] || { [ "$built" -eq 3 ] && HELD="$HELD $Y"; } || fail "$Y build, gate or publish"
   "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
     --publish || fail "$Y paper_index_games publish"
 
   echo "[$(ts)Z] === $Y commit"
   exec 9>/tmp/git_pull_sdv.lock
   flock -w 3600 9 || fail "$Y: git_pull sweep held its lock for 1h"
-  files=$(ls "$OUT"/*/*_"$Y".parquet 2>/dev/null)
-  git add -- $files 9>&-
+  # A held passing file may still exist from an interrupted earlier build.
+  git diff --cached --quiet 9>&- || fail "$Y: pre-existing staged changes"
+  files=()
+  for file in "$OUT"/*/*_"$Y".parquet; do
+    [ -f "$file" ] || continue
+    if [ "$built" -eq 3 ] && [ "$file" = "$OUT/adv_passing/adv_passing_$Y.parquet" ]; then
+      continue
+    fi
+    files+=("$file")
+  done
+  [ "${#files[@]}" -gt 0 ] || fail "$Y: no season files"
+  git add -- "${files[@]}" 9>&- || fail "$Y: staging season files"
   if git diff --cached --quiet 9>&-; then
     echo "[$(ts)Z] $Y: no tracked change"
   else

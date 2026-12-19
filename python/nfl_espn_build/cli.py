@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from nfl_espn_build.build import _upsert_manifest, build_season, manifest_path, output_path
 from nfl_espn_build.config import (
@@ -75,6 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--dry-run", action="store_true", help="with --publish: plan uploads, send nothing"
     )
+    ap.add_argument(
+        "--gate-season",
+        action="store_true",
+        help="manual all-dataset rebuild: build Paper Index and require G-NFL-1 before any upload",
+    )
     ap.add_argument("--repo", default=DEFAULT_REPO)
     ap.add_argument(
         "--no-careers",
@@ -103,6 +109,12 @@ def main(argv: list[str] | None = None) -> int:
     end = args.end_year if args.end_year is not None else args.start_year
     if end < args.start_year:
         build_parser().error("--end-year must be >= --start-year")
+    if args.gate_season and (
+        args.dataset != "all" or not args.raw_dir or not args.no_careers or end != args.start_year
+    ):
+        build_parser().error(
+            "--gate-season requires one season, --dataset all, --raw-dir and --no-careers"
+        )
     seasons = list(range(args.start_year, end + 1))
     store = EspnStore(resolve_raw_root(args.raw_dir))
     log.info(
@@ -144,6 +156,33 @@ def main(argv: list[str] | None = None) -> int:
                 output_path(REGISTRY["pbp"], season, args.out).unlink(missing_ok=True)
             log.error("%s: season %s not published", exc, season)
             continue
+        if args.gate_season:
+            # Keep the same written set through both checks and publication. A second
+            # build could see a different native season and reverse a passing hold.
+            from nfl_team_summaries import paper_index
+
+            from nfl_espn_build import gate
+
+            pbp = written.get("pbp")
+            if pbp is None:
+                log.error("season %s: no fresh pbp for G-NFL-1", season)
+                return 1
+            if paper_index.main(
+                [
+                    "--seasons",
+                    str(season),
+                    "--pbp-dir",
+                    str(pbp.parent),
+                    "--out",
+                    str(Path(args.out) / "paper_index_games"),
+                ]
+            ):
+                return 1
+            if gate.main(
+                ["--pbp-dir", str(pbp.parent), "--raw-dir", args.raw_dir, "-s", str(season)]
+            ):
+                log.error("season %s: G-NFL-1 failed, nothing published", season)
+                return 1
         if written.get("coach_tendencies") is not None:
             coach_written.add(season)
         if args.publish:

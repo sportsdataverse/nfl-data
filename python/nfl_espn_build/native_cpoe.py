@@ -238,7 +238,8 @@ def check_damage(
 ) -> list[int]:
     """Raise when more games than the known ones don't line up, or have no ``cp``: a truncated native feed.
 
-    Returns the damaged recent games, whose partial averages must not be published.
+    Return every damaged game. The historical allowance keeps the season running,
+    but a partial game cannot contribute to the published averages.
     """
     found = pl.col("native_completion").is_not_null()
     bad = (
@@ -263,7 +264,9 @@ def check_damage(
         raise NativeMatchError(
             f"nfl_model_pbp {season} is incomplete for {len(late)} games: {late[:12]}"
         )
-    return recent
+    if late:
+        log.warning("season %s: CPOE is null for damaged historical games %s", season, late)
+    return list(name)
 
 
 def check_shares(matched: pl.DataFrame, season: int) -> None:

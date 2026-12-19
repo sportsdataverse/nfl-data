@@ -21,6 +21,7 @@ import json
 import logging
 import os
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +139,17 @@ class EspnStore:
             )
         return body
 
+    @cached_property
+    def _recovery_participants(self) -> list[dict[str, Any]]:
+        # Summary validation and processing must see the same HTTP snapshot.
+        # Only this one game needs the archive twice. Each worker owns its store.
+        return self._participant_items(2014, phi_was.EVENT)
+
     def plays(self, season: int, event_id: int) -> list[dict[str, Any]]:
+        if (season, event_id) == (2014, phi_was.EVENT):
+            return self._recovery_participants
+        return self._participant_items(season, event_id)
+
+    def _participant_items(self, season: int, event_id: int) -> list[dict[str, Any]]:
         body = self._read(f"plays/{season}/{event_id}.json.gz")
         return list((body or {}).get("items") or []) if isinstance(body, dict) else []

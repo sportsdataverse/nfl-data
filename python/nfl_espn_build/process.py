@@ -239,6 +239,12 @@ def read_final(path: Path) -> dict[str, Any] | None:
         return None
 
 
+def _recovery_is_current(final: dict[str, Any]) -> bool:
+    return final.get("id") != phi_was.EVENT or (
+        final.get("playByPlaySource") == phi_was.SOURCE and not final.get("box_only")
+    )
+
+
 def final_is_current(path: Path) -> bool:
     """True when a cached final exists and carries the current processing version.
 
@@ -253,10 +259,7 @@ def final_is_current(path: Path) -> bool:
     return (
         bool(final)
         and final.get("processing_version") == processing_version()
-        and (
-            final.get("id") != phi_was.EVENT
-            or final.get("playByPlaySource") == phi_was.SOURCE
-        )
+        and _recovery_is_current(final)
         and not final.get("box_only")
         and (final.get("season") not in FEED_TEXT_SEASONS or final.get("feed_rev") == FEED_REV)
     )
@@ -428,6 +431,10 @@ def load_season_finals(cache_dir: str | Path, season: int) -> list[dict[str, Any
         final = read_final(p)
         if not final:
             continue
+        # --no-process must never silently use or drop the old box-only
+        # result. This game is required even for cuts without --gate-season.
+        if not _recovery_is_current(final):
+            raise ValueError(f"{phi_was.EVENT}: stale recovery source, reprocess 2014")
         if final.get("processing_version") != processing_version():
             stale += 1
             continue

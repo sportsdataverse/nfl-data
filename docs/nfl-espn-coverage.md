@@ -52,11 +52,13 @@ games and NO has three over 15. Revisit if a verified play feed appears.
 The fixture directory `tests/fixtures/espn_recovery` contains only real files
 from nfl-raw at a06f8cc5. The tests run without a sibling checkout. For a
 full local replay use a fresh output directory, the complete raw checkout,
-and the normal pinned environment. Leave upload flags off.
+and the normal pinned environment. Leave upload flags off. The shell
+example sets the import path for one command. In PowerShell set
+`$env:PYTHONPATH = (Resolve-Path python).Path` before invoking `uv`.
 
 ```sh
 uv run --frozen pytest -q tests/test_phi_was.py
-uv run --frozen python -m nfl_espn_build --dataset all -s 2014 --raw-dir ../nfl-raw --cache-dir .cache/phi-was --out out/phi-was --no-careers --gate-season
+PYTHONPATH=python uv run --frozen python -m nfl_espn_build --dataset all -s 2014 --raw-dir ../nfl-raw --cache-dir .cache/phi-was --out out/phi-was --no-careers --gate-season
 ```
 
 Compare unaffected game rows with the live season, validate league rankings,

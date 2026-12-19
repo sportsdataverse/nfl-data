@@ -16,7 +16,7 @@ STORE = EspnStore(str(ROOT))
 EVENT = phi_was.EVENT
 
 
-def test_recovery():
+def test_recovery(tmp_path):
     summary = STORE.summary(2014, EVENT)
     drives = summary["drives"]["previous"]
     assert len(drives) == 22
@@ -45,6 +45,10 @@ def test_recovery():
     assert final["qa"]["ok"] and final["qa"]["n_errors"] == 0
     frame = reshape_pbp(final)
     assert final["playByPlaySource"] == phi_was.SOURCE
+    path = process.final_path(tmp_path, 2014, EVENT)
+    process.write_final(path, final)
+    assert process.final_is_current(path)
+    assert process.load_season_finals(tmp_path, 2014)[0]["id"] == EVENT
     assert frame["drive.team.shortDisplayName"].null_count() == 0
     assert "clock.value" not in frame.columns
     # The late-filed play must land in gamebook order while its ESPN keys
@@ -111,3 +115,28 @@ def test_wrong_participants_rejected():
             json.loads((ROOT / "recovery/2014/400554366.drives.json").read_bytes()),
             STORE.plays(2005, 250919018),
         )
+
+
+def test_box_only_cache_cannot_bypass_recovery(tmp_path):
+    raw = json.loads(gzip.decompress((ROOT / "raw/2014/400554366.json.gz").read_bytes()))
+    old = process.build_final(raw, None, EVENT, box_only=True)
+    path = process.final_path(tmp_path, 2014, EVENT)
+    process.write_final(path, old)
+    assert not process.final_is_current(path)
+    with pytest.raises(ValueError, match="stale recovery source"):
+        process.load_season_finals(tmp_path, 2014)
+
+
+def test_single_participant_snapshot(monkeypatch):
+    reads = []
+    read = EspnStore._read
+
+    def record(store, rel):
+        reads.append(rel)
+        return read(store, rel)
+
+    monkeypatch.setattr(EspnStore, "_read", record)
+    store = EspnStore(str(ROOT))
+    store.summary(2014, EVENT)
+    assert len(store.plays(2014, EVENT)) == 189
+    assert reads.count("plays/2014/400554366.json.gz") == 1

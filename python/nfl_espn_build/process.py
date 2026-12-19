@@ -28,6 +28,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from nfl_espn_build import phi_was
 from nfl_espn_build.config import processing_version
 from nfl_espn_build.ingest import EspnStore
 from nfl_espn_build.nfl_feed import FEED_REV, FEED_TEXT_SEASONS, TEXT_SOURCE, apply_feed_text
@@ -168,16 +169,22 @@ def build_final(
         parts = play_participants_from_items(
             plays_items or [], event_id, athlete_lookup=athlete_lookup_from_summary(summary)
         )
-        proc = NFLPlayProcess(
-            gameId=event_id,
-            participants=parts if parts.height else None,
-            join_participants=False,
-            odds_override=odds_override,
-        )
-        proc.espn_nfl_pbp(summary=summary)
-        result = proc.run_processing_pipeline()
-        plays_frame = proc.plays_frame
-        odds_source = getattr(proc, "odds_source", None)
+        if (
+            event_id == phi_was.EVENT
+            and summary["header"]["competitions"][0].get("playByPlaySource") == phi_was.SOURCE
+        ):
+            result, plays_frame, odds_source = phi_was.process_ordered(summary, parts, odds_override)
+        else:
+            proc = NFLPlayProcess(
+                gameId=event_id,
+                participants=parts if parts.height else None,
+                join_participants=False,
+                odds_override=odds_override,
+            )
+            proc.espn_nfl_pbp(summary=summary)
+            result = proc.run_processing_pipeline()
+            plays_frame = proc.plays_frame
+            odds_source = getattr(proc, "odds_source", None)
 
     season_block = result.get("season") or {}
     if not isinstance(season_block, dict):
@@ -246,6 +253,10 @@ def final_is_current(path: Path) -> bool:
     return (
         bool(final)
         and final.get("processing_version") == processing_version()
+        and (
+            final.get("id") != phi_was.EVENT
+            or final.get("playByPlaySource") == phi_was.SOURCE
+        )
         and not final.get("box_only")
         and (final.get("season") not in FEED_TEXT_SEASONS or final.get("feed_rev") == FEED_REV)
     )

@@ -44,7 +44,24 @@ def test_recovery():
     )
     assert final["qa"]["ok"] and final["qa"]["n_errors"] == 0
     frame = reshape_pbp(final)
+    assert final["playByPlaySource"] == phi_was.SOURCE
+    assert frame["drive.team.shortDisplayName"].null_count() == 0
     assert "clock.value" not in frame.columns
+    # The late-filed play must land in gamebook order while its ESPN keys
+    # still join exactly to the captures. No internal sort keys may leak.
+    source = {int(p["id"]): int(p["sequenceNumber"]) for p in STORE.plays(2014, EVENT)}
+    assert all(source[i] == seq for i, seq in frame.select("id", "sequenceNumber").rows())
+    assert all(int(p["id"]) in source for d in final["drives"]["previous"] for p in d["plays"])
+    assert all(int(p["play_id"]) in source for p in final["play_participants"])
+    at = frame["id"].to_list().index(4005543661960)
+    assert frame["id"][at - 1 : at + 2].to_list() == [4005543661873, 4005543661960, 4005543661908]
+    catch = frame.row(at, named=True)
+    assert (
+        catch["clock.displayValue"],
+        catch["start.yardsToEndzone"],
+        catch["end.yardsToEndzone"],
+    ) == ("1:28", 77, 67)
+    assert catch["receiver_player_name"] == "Zach Ertz"
     assert frame.height == frame["id"].n_unique() == 184
     assert frame["nflverse_game_id"].unique().to_list() == [phi_was.GAME]
     # Full rushing totals include the end-of-half kneel.
@@ -60,7 +77,7 @@ def test_recovery():
     assert games.select("team_id", "won").rows() == [(21, False), (28, True)]
     # Offline replay of the captured Core page, matched on the other 15 games that week.
     assert games["paper_share"].to_list() == pytest.approx(
-        [0.26219511007507723, 0.7378048899249228], abs=1e-9, rel=0
+        [0.25727916246848465, 0.7427208375315154], abs=1e-9, rel=0
     )
 
 

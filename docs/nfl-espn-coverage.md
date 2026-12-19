@@ -10,14 +10,20 @@ The captured Core page supplies the plays, including ESPN drive references.
 The [NFL gamebook](https://www.nflgsis.com/2014/Reg/16/56396/Gamebook.pdf)
 supplies the missing drive facts. The 22 individual drive endpoints returned
 404. The original site header is unchanged on disk. The derived summary
-identifies the play source as `espn_core_gamebook`.
+identifies the play source as `espn_core_gamebook_v1`.
 
 The reader checks both supplemental JSON digests, the event and score,
 the slim archive's ordered IDs and sequences, and all nine scoring plays.
 It excludes the coin toss and groups the 188 remaining records by drive
 in gamebook order. Sort each group by numeric sequence number. Core arrival
 order and numeric play ID each misorder a different Week 16 control game.
-The processor emits 184 plays. The standard box, QA, season coverage and
+There is one verified exception in this game. The gamebook and native
+play sequence place Ertz's ten-yard catch (4005543661960) after the offsetting
+penalties and before 4005543661908 at 1:28 of the second quarter. Core filed
+it after two subsequent completions. The processor sorts by play ID and
+uses sequence rank separately for end spots. Give this play a temporary
+ordering key in both sorts and in the participant join. Restore both ESPN
+identifiers before QA and export. The processor emits 184 plays. The standard box, QA, season coverage and
 Paper Index checks still run. A missing recovery input or a changed digest
 requires investigation. Do not publish a box-only replacement.
 

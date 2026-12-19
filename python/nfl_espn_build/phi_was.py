@@ -9,10 +9,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from typing import Any
+
+import polars as pl
 
 EVENT = 400554366
 GAME = "2014_16_PHI_WAS"
+SOURCE = "espn_core_gamebook_v1"
+# Gamebook Q2, 1:28 and native drive 9 agree on one late filing. Core has
+# this ten-yard catch after the next two completions, at the wrong clock.
+_ERTZ = 4005543661960
+_AFTER_PENALTY = 4005543661873
+_BEFORE_CATCH = 4005543661908
+# The pinned processor sorts by numeric ID, not input position. Use a private
+# ordering key between the adjacent real IDs during computation only.
+_SORT_KEY = _AFTER_PENALTY + 1
+
 # Canonical JSON hashes, independent of transport gzip and line endings.
 _CORE = "53bf7636f25267a65eae33e8bd75e52226f0cb5f57a5501ce379e29dfe77a305"
 _CHART = "18766042f8a26f4a93451fb2383db1f1b19dc2d4e7e1a32a2016230ee3502003"
@@ -52,6 +65,9 @@ def _summary_play(item: dict[str, Any]) -> dict[str, Any]:
         side = play[key]
         if side.get("team"):
             play[key] = {**side, "team": {"id": _ref_id(side["team"])}}
+    if int(item["id"]) == _ERTZ:
+        play["clock"] = {"displayValue": "1:28"}
+        play["text"] = "(1:28) (Shotgun) " + play["text"].removeprefix("(1:34) ")
     return play
 
 
@@ -109,6 +125,11 @@ def recover(
     for row in chart["drives"]:
         drive_id = f"{EVENT}{row['drive']}"
         plays = sorted(groups.pop(drive_id), key=lambda p: int(p["sequenceNumber"]))
+        if row["drive"] == 9:
+            late = next(p for p in plays if int(p["id"]) == _ERTZ)
+            plays.remove(late)
+            target = next(i for i, p in enumerate(plays) if int(p["id"]) == _BEFORE_CATCH)
+            plays.insert(target, late)
         team = row["team"]
         start = row["start"]
         yards = row["gain"] + row["penalty"]
@@ -124,7 +145,7 @@ def recover(
         drives.append(
             {
                 "id": drive_id,
-                "team": teams[team],
+                "team": {**teams[team], "shortDisplayName": teams[team]["name"]},
                 "plays": plays,
                 "start": _boundary(elapsed, start, end=False),
                 "end": _boundary(finish, stop, end=True),
@@ -143,9 +164,51 @@ def recover(
         raise ValueError(f"{EVENT}: incomplete drive chart")
     # The site summary says "none" for its own feed. Identify this derived
     # play tree explicitly and leave the raw header unchanged.
-    competition = {**comp, "playByPlaySource": "espn_core_gamebook"}
+    competition = {**comp, "playByPlaySource": SOURCE}
     return {
         **summary,
         "header": {**header, "competitions": [competition]},
         "drives": {"previous": drives},
     }
+
+
+def _replace_key(frame: pl.DataFrame, column: str, before: int, after: int) -> pl.DataFrame:
+    if (frame[column] == before).sum() != 1 or (frame[column] == after).any():
+        raise ValueError(f"{EVENT}: unexpected {column} while ordering the Ertz catch")
+    return frame.with_columns(pl.col(column).replace(before, after))
+
+
+def process_ordered(
+    summary: dict[str, Any], participants: pl.DataFrame, odds: dict[str, Any] | None
+):
+    """Apply a private sort key without changing any exported ESPN identity."""
+    from sportsdataverse.nfl import NFLPlayProcess
+
+    working = deepcopy(summary)
+    plays = working["drives"]["previous"][8]["plays"]
+    if any(int(p["id"]) == _SORT_KEY for p in plays):
+        raise ValueError(f"{EVENT}: sort key collision")
+    at = next(i for i, p in enumerate(plays) if int(p["id"]) == _ERTZ)
+    play = plays[at]
+    play["id"] = str(_SORT_KEY)
+    # End-spot repair uses the sequence rank independently of the ID sort.
+    original_seq = int(play["sequenceNumber"])
+    sort_seq = int(plays[at - 1]["sequenceNumber"]) + 1
+    play["sequenceNumber"] = str(sort_seq)
+    proc = NFLPlayProcess(
+        gameId=EVENT,
+        participants=_replace_key(participants, "play_id", _ERTZ, _SORT_KEY),
+        join_participants=False,
+        odds_override=odds,
+    )
+    proc.espn_nfl_pbp(summary=working)
+    result = proc.run_processing_pipeline()
+    frame = _replace_key(proc.plays_frame, "id", _SORT_KEY, _ERTZ)
+    frame = _replace_key(frame, "sequenceNumber", sort_seq, original_seq)
+    ids = frame["id"].to_list()
+    index = ids.index(_ERTZ)
+    if ids[index - 1 : index + 2] != [_AFTER_PENALTY, _ERTZ, _BEFORE_CATCH]:
+        raise ValueError(f"{EVENT}: gamebook order lost in processor")
+    result["plays"] = frame.to_dicts()
+    result["drives"] = summary["drives"]
+    return result, frame, proc.odds_source

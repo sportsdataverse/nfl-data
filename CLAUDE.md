@@ -206,6 +206,14 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
   season stops the chain and publishes nothing), publish the same build with `--gate-season` + `paper_index_games`,
   then commit + push that season's `nfl/espn` parquets under the git_pull lock. `SEASONS="2011 2010"`
   reruns a list. Bump `SCHEMA_REV` first when the change moves processed output.
+  Start with a clean index. The manual script records the season in
+  `git rev-parse --git-path espn-nfl-reprocess.pending` until the Git handoff succeeds.
+  After interruption, check the log and the recorded season before retrying, including from another
+  checkout. Compare each uploaded Parquet with its manifest row and the copy on origin/main.
+  Check the passing asset, row count and processing version even if the next run would hold passing.
+  A hold preserves each destination independently. It cannot repair a partial upload or missed push.
+  Reconcile any split from the verified build or restore the prior snapshot. Remove only the marker
+  once the run is stopped and both destinations agree, or the log confirms no upload began.
 - **Native family after the same bump:** `bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026`, run
   after the espn chain (stage 06's luck columns read `espn_nfl_pbp`). Per season: ingest, build + publish
   `nfl_model_pbp`, stages 06-08 into a per-season dir (stage 06 uploads its whole `--out`), then stage 10 (it reconciles against the summaries 06 just

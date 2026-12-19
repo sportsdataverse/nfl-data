@@ -154,6 +154,7 @@ def test_gate_counts_a_feed_season_game_as_expected(tmp_path, monkeypatch):
     monkeypatch.setattr(nfl_feed, "feed_rows", lambda season: {GAME_ID: _rows()})
     shutil.copytree(FIX, tmp_path / "nfl" / "espn")
     assert gate.expected_games(tmp_path, 2005) == ({EVENT}, 0, 0)
+    assert gate.expected_games(tmp_path / "nfl" / "espn", 2005) == ({EVENT}, 0, 0)
 
 
 def test_label_only_text_is_filled_and_real_text_keeps_its_row():

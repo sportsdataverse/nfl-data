@@ -56,7 +56,13 @@ echo "[$(ts)Z] reprocess_espn_nfl start: seasons $(echo $LIST | tr '\n' ' ') sta
 # exit 3 holds back one dataset (cli.HELD_EXIT): the season's others still publish, and the run ends with 3
 HELD=""
 
+# Upload and Git push are separate writes. A retry with a passing hold cannot
+# repair a partial upload. Leave a marker until this checkout finishes both.
+pending=$(git rev-parse --git-path espn-nfl-reprocess.pending) || fail "cannot locate Git directory"
 for Y in $LIST; do
+  git diff --cached --quiet || fail "$Y: pre-existing staged changes"
+  (set -C; printf '%s\n' "$Y" > "$pending") ||
+    fail "$Y: cannot create $pending, check for an interrupted season and reconcile releases and Git before retrying (CLAUDE.md)"
   echo "[$(ts)Z] === $Y build, G-NFL-1 gate and publish"
   "$PY" -m nfl_espn_build --dataset all -s "$Y" --raw-dir "$RAW" --cache-dir "$CACHE" --out "$OUT" \
     --workers "$WORKERS" --no-careers --gate-season --publish
@@ -92,6 +98,7 @@ for Y in $LIST; do
     [ "$pushed" = 1 ] || fail "$Y push rejected 3 times"
   fi
   flock -u 9; exec 9>&-
+  rm -- "$pending" || fail "$Y: could not clear $pending"
   echo "[$(ts)Z] $Y done"
 done
 # coach_careers sums every written coach season: publish it ONCE, from the full rebuilt span

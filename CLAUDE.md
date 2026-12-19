@@ -194,17 +194,35 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
   `espn_nfl_cron.yml`. Processing is ~8 s a game: only a completed game (`state == "post"`) is
   cached, and a cached final is rebuilt when its stamp differs from the installed sdv-py.
   Fixture: `tests/fixtures/espn_nfl` (one real game, laid out like the raw library).
+- `espn_nfl_adv_passing`'s `xComp` / `xCompPct` / `CPOE` / `CPOE_att` come from `nfl_espn_build/native_cpoe.py`: at
+  build time each ESPN attempt takes its `cp` from the `nfl_model_pbp` row of the same play (2006 on). CPOE averages
+  over the `CPOE_att` scored attempts, so it is not `CompPct - xCompPct`, and is null under 70% coverage. Where the feeds
+  disagree on a completion, the native one counts (`Comp` / `CompPct` stay on ESPN's flag). A game may wait four days for its native plays; after that a missing
+  or damaged game, or a season under a floor, holds back `adv_passing` alone: the other datasets and stage 09 still run,
+  the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing
-  season stops the chain and publishes nothing), publish from the cached finals + `paper_index_games`,
+  season stops the chain and publishes nothing), publish the same build with `--gate-season` + `paper_index_games`,
   then commit + push that season's `nfl/espn` parquets under the git_pull lock. `SEASONS="2011 2010"`
   reruns a list. Bump `SCHEMA_REV` first when the change moves processed output.
+  Start with a clean index. The manual script records the season in
+  `git rev-parse --git-path espn-nfl-reprocess.pending` until the Git handoff succeeds.
+  After interruption, check the log and the recorded season before retrying, including from another
+  checkout. Compare each uploaded Parquet with its manifest row and the copy on origin/main.
+  Check the passing asset, row count and processing version even if the next run would hold passing.
+  A hold preserves each destination independently. It cannot repair a partial upload or missed push.
+  Reconcile any split from the verified build or restore the prior snapshot. Remove only the marker
+  once the run is stopped and both destinations agree, or the log confirms no upload began.
 - **Native family after the same bump:** `bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026`, run
   after the espn chain (stage 06's luck columns read `espn_nfl_pbp`). Per season: ingest, build + publish
   `nfl_model_pbp`, stages 06-08 into a per-season dir (stage 06 uploads its whole `--out`), then stage 10 (it reconciles against the summaries 06 just
   uploaded; a season whose ledger fails stops the chain), copy the tracked
   `nfl/<table>/` files, commit + push; then player-stats / team-stats over the range and a ledger `--check` over 1999..current.
+  After rebuilding native probabilities, recut the affected ESPN passing seasons from the same cached
+  finals with `python -m nfl_espn_build --dataset adv_passing --no-process --cache-dir .cache/nfl_espn_final --out nfl/espn -s YYYY -e YYYY --publish`
+  under the same `PYTHONPATH=python` and venv. Verify the passing tag and tracked file agree, then commit
+  and push those passing files under the sweep lock. Exit 3 means the affected season remains held.
   **Stamp + manifest:** each `model_pbp_<season>.parquet` carries the same `processing_version`
   (`nfl_espn_build/config.py`, so ONE `SCHEMA_REV` covers both families) in its file-level metadata, and the
   tag carries `nfl_model_pbp_in_data_repo.csv` (season, row_count, processing_version, generated_at_utc),

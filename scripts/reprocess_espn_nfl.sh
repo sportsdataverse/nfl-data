@@ -2,7 +2,7 @@
 # Reprocess the espn_nfl family after an sdv-py lock bump: one season at a time, in order,
 #   1. build every dataset at the installed sdv-py (a final whose stamp differs is reprocessed),
 #   2. gate it with G-NFL-1 (python -m nfl_espn_build.gate); a failing season stops the chain,
-#   3. publish that season from the cached finals (--no-process --publish) + paper_index_games,
+#   3. publish that exact build (--gate-season --publish) + paper_index_games,
 #   4. commit + push that season's nfl/espn parquets, "chore(data): espn_nfl family rebuild
 #      (Start: Y End: Y) [skip ci]", under the git_pull sweep lock.
 # Ascending order matters: rolling_windows reads the WRITTEN pbp seasons 2002..Y. The season-less
@@ -13,7 +13,9 @@
 #   tail -f logs/reprocess_espn_nfl_$(date -u +%Y%m%d).log
 #
 # Env: ESPN_NFL_WORKERS (processor processes, default 4), NFL_RAW_DIR (default ../nfl-raw).
-# Ends with "chain done" and EXIT=<rc>; git children run with the lock fd closed (9>&-).
+# Ends with "chain done" and EXIT=0, or EXIT=3 and the seasons whose passing box was held back
+# (nfl_espn_build.cli.HELD_EXIT; their other datasets are published), or FAIL and EXIT=1. Git children
+# run with the lock fd closed (9>&-).
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -51,27 +53,39 @@ flock -u 9; exec 9>&-
 echo "[$(ts)Z] nfl-raw at $(git -C "$RAW" log -1 --format='%h %s')"
 echo "[$(ts)Z] reprocess_espn_nfl start: seasons $(echo $LIST | tr '\n' ' ') stamp=$stamp workers=$WORKERS"
 
+# exit 3 holds back one dataset (cli.HELD_EXIT): the season's others still publish, and the run ends with 3
+HELD=""
+
+# Upload and Git push are separate writes. A retry with a passing hold cannot
+# repair a partial upload. Leave a marker until this checkout finishes both.
+pending=$(git rev-parse --git-path espn-nfl-reprocess.pending) || fail "cannot locate Git directory"
 for Y in $LIST; do
-  echo "[$(ts)Z] === $Y build"
+  git diff --cached --quiet || fail "$Y: pre-existing staged changes"
+  (set -C; printf '%s\n' "$Y" > "$pending") ||
+    fail "$Y: cannot create $pending, check for an interrupted season and reconcile releases and Git before retrying (CLAUDE.md)"
+  echo "[$(ts)Z] === $Y build, G-NFL-1 gate and publish"
   "$PY" -m nfl_espn_build --dataset all -s "$Y" --raw-dir "$RAW" --cache-dir "$CACHE" --out "$OUT" \
-    --workers "$WORKERS" --no-careers || fail "$Y build"
-  "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
-    || fail "$Y paper_index_games build"
-
-  echo "[$(ts)Z] === $Y gate"
-  "$PY" -m nfl_espn_build.gate --pbp-dir "$OUT/pbp" --raw-dir "$RAW" -s "$Y" || fail "$Y G-NFL-1 gate (nothing published)"
-
-  echo "[$(ts)Z] === $Y publish"
-  "$PY" -m nfl_espn_build --dataset all -s "$Y" --no-process --cache-dir "$CACHE" --out "$OUT" --publish \
-    --no-careers || fail "$Y publish"
+    --workers "$WORKERS" --no-careers --gate-season --publish
+  built=$?
+  [ "$built" -eq 0 ] || { [ "$built" -eq 3 ] && HELD="$HELD $Y"; } || fail "$Y build, gate or publish"
   "$PY" -m nfl_data_09_paper_index_games --seasons "$Y" --pbp-dir "$OUT/pbp" --out "$OUT/paper_index_games" \
     --publish || fail "$Y paper_index_games publish"
 
   echo "[$(ts)Z] === $Y commit"
   exec 9>/tmp/git_pull_sdv.lock
   flock -w 3600 9 || fail "$Y: git_pull sweep held its lock for 1h"
-  files=$(ls "$OUT"/*/*_"$Y".parquet 2>/dev/null)
-  git add -- $files 9>&-
+  # A held passing file may still exist from an interrupted earlier build.
+  git diff --cached --quiet 9>&- || fail "$Y: pre-existing staged changes"
+  files=()
+  for file in "$OUT"/*/*_"$Y".parquet; do
+    [ -f "$file" ] || continue
+    if [ "$built" -eq 3 ] && [ "$file" = "$OUT/adv_passing/adv_passing_$Y.parquet" ]; then
+      continue
+    fi
+    files+=("$file")
+  done
+  [ "${#files[@]}" -gt 0 ] || fail "$Y: no season files"
+  git add -- "${files[@]}" 9>&- || fail "$Y: staging season files"
   if git diff --cached --quiet 9>&-; then
     echo "[$(ts)Z] $Y: no tracked change"
   else
@@ -84,6 +98,7 @@ for Y in $LIST; do
     [ "$pushed" = 1 ] || fail "$Y push rejected 3 times"
   fi
   flock -u 9; exec 9>&-
+  rm -- "$pending" || fail "$Y: could not clear $pending"
   echo "[$(ts)Z] $Y done"
 done
 # coach_careers sums every written coach season: publish it ONCE, from the full rebuilt span
@@ -91,5 +106,6 @@ LAST=$(echo $LIST | tr ' ' '\n' | sort -n | tail -1)
 echo "[$(ts)Z] === coach_careers 2002-$LAST"
 "$PY" -m nfl_espn_build --dataset coach_careers -s 2002 -e "$LAST" --no-process --cache-dir "$CACHE" --out "$OUT" \
   --publish || fail "coach_careers publish"
+[ -z "$HELD" ] || { echo "[$(ts)Z] a dataset was held back in:$HELD (see the log)"; echo "EXIT=3"; exit 3; }
 echo "[$(ts)Z] chain done"
 echo "EXIT=0"

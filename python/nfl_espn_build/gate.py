@@ -52,11 +52,11 @@ def expected_games(raw_dir: str | Path, season: int) -> tuple[set[int], int, int
     the NFL feed's text fills them, as the processor does. A stub game gets a box-only final with no plays (absent from pbp); a truncated ("partial")
     one is kept.
     """
-    from nfl_espn_build.ingest import EspnStore
+    from nfl_espn_build.ingest import EspnStore, resolve_raw_root
     from nfl_espn_build.nfl_feed import apply_feed_text
     from nfl_espn_build.process import status_state, summary_has_play_text
 
-    store = EspnStore(str(Path(raw_dir) / "nfl" / "espn"))
+    store = EspnStore(resolve_raw_root(raw_dir))
     out, stubs, missing = set(), 0, 0
     for ev in store.season_events(season):
         summary = store.summary(season, int(ev["espn_event_id"]))
@@ -79,11 +79,15 @@ def _checks(
     out: dict[str, int] = {}
 
     # opportunity_run is exactly a carry that reached 4 yards (was wrong on 88.5% of rushes)
-    out["opportunity_run"] = pbp.filter(rush & (pl.col("opportunity_run") != (yds >= 4)).fill_null(True)).height
+    out["opportunity_run"] = pbp.filter(
+        rush & (pl.col("opportunity_run") != (yds >= 4)).fill_null(True)
+    ).height
 
     # the three line-yards parts sum to the carry on every 4+ carry (C-H1 / C-NF-3)
     parts = pl.col("line_yards") + pl.col("second_level_yards") + pl.col("open_field_yards")
-    out["line_yards_parts"] = pbp.filter(rush & (yds >= 4) & ((parts - yds).abs() > 1e-6).fill_null(True)).height
+    out["line_yards_parts"] = pbp.filter(
+        rush & (yds >= 4) & ((parts - yds).abs() > 1e-6).fill_null(True)
+    ).height
 
     # every game's last row carries end_of_half; a non-scoring last play scores epa == -ep. A truncated
     # ESPN feed (the processor's "partial": no row carries game_play_number) has no end to check.
@@ -113,7 +117,10 @@ def _checks(
     # td_play is false on every unscored reversed / nullified row, unless the reversal went into a touchdown
     out["td_play_unscored_reversal"] = pbp.filter(
         pl.col("text").str.contains(_REVERSED)
-        & ~(pl.col("text").str.contains(_REVERSED_INTO_TD) & ~pl.col("text").str.contains(_TD_DID_NOT_STAND))
+        & ~(
+            pl.col("text").str.contains(_REVERSED_INTO_TD)
+            & ~pl.col("text").str.contains(_TD_DID_NOT_STAND)
+        )
         & (pl.col("scoring_play") != True)  # noqa: E712
         & (pl.col("td_play") == True)  # noqa: E712
     ).height
@@ -126,7 +133,9 @@ def _checks(
         # no more games to stub feeds or absent summaries than it held when the counts were measured
         have = set(pbp["game_id"].cast(pl.Int64).unique().to_list())
         out["games_vs_raw"] = len(games ^ have)
-        out["stub_games_over_observed"] = max(0, stubs - _STUB_GAMES.get(season, _STUB_GAMES_DEFAULT))
+        out["stub_games_over_observed"] = max(
+            0, stubs - _STUB_GAMES.get(season, _STUB_GAMES_DEFAULT)
+        )
         out["raw_summaries_missing"] = missing
     return out
 
@@ -146,7 +155,7 @@ def _qbr_feature_names_match() -> bool:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--pbp-dir", default="out/espn_nfl/pbp")
-    ap.add_argument("--raw-dir", required=True, help="nfl-raw checkout: each season's expected games")
+    ap.add_argument("--raw-dir", required=True, help="nfl-raw checkout or its nfl/espn subtree")
     ap.add_argument("-s", "--start", type=int, required=True)
     ap.add_argument("-e", "--end", type=int)
     args = ap.parse_args(argv)

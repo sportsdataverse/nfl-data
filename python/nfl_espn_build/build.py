@@ -28,6 +28,7 @@ from nfl_espn_build import rolling as _rolling
 from nfl_espn_build import tendencies as _tendencies
 from nfl_espn_build.config import REGISTRY, DatasetSpec, processing_version
 from nfl_espn_build.ingest import EspnStore
+from nfl_espn_build.native_cpoe import NativeMatchError, attach_native_cpoe, typed
 from nfl_espn_build.process import load_season_finals
 from nfl_espn_build.reshape import bind_games, flat_block_frame
 from nfl_espn_build.reshapers import RESHAPERS
@@ -384,10 +385,13 @@ def build_season(
     out: str | Path,
     store: EspnStore | None = None,
     coach_written: frozenset[int] = frozenset(),
+    held: list[str] | None = None,
 ) -> dict[str, Path | None]:
     """Cut every requested dataset for one season from its cached finals.
 
     ``coach_written``: the ``coach_tendencies`` seasons this run wrote, for ``coach_careers``.
+    ``held``: collects the datasets this season could not build (``adv_passing`` without its native
+    completion odds); they are not written, and the caller must fail the run.
     """
     finals = load_season_finals(cache_dir, season)
     attach_crosswalk(finals, store, season)
@@ -396,6 +400,16 @@ def build_season(
     usage = UsageCache("nfl")
     for name in datasets:
         spec = REGISTRY[name]
+        if name == "adv_passing":
+            try:
+                attach_native_cpoe(finals, season)
+            except NativeMatchError as exc:
+                if held is None:
+                    raise
+                log.error("season %s %s: not built: %s", season, name, exc)
+                held.append(name)
+                written[name] = None
+                continue
         if spec.tendencies == "careers":
             df = careers_frame(out, through=season, written=coach_written)
         elif spec.rolling:
@@ -404,6 +418,8 @@ def build_season(
             df = _rolling.season_frame(season, out, store, pbp_cut=written.get("pbp") is not None)
         else:
             df = dataset_frame(spec, finals, usage)
+        if name == "adv_passing":
+            df = typed(df)
         path = write_dataset(df, spec, season, out)
         written[name] = path
         if name == "qa":

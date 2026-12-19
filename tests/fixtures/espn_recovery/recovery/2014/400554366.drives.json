@@ -1,0 +1,230 @@
+{
+  "event": 400554366,
+  "game_id": "2014_16_PHI_WAS",
+  "core": "https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/events/400554366/competitions/400554366/plays?limit=1000&page=1",
+  "core_sha256": "944bf6c2f97756fd3fc770cf5e1113ba29e4b23ee4cb6c7fcc9582b5985f5dd7",
+  "gamebook": "https://www.nflgsis.com/2014/Reg/16/56396/Gamebook.pdf",
+  "gamebook_sha256": "475c8be0fb41a762158ee667a33a58ac00b236d2700093a9fb8056d692171714",
+  "drives": [
+    {
+      "drive": 1,
+      "team": 21,
+      "start": 76,
+      "plays": 9,
+      "gain": 28,
+      "penalty": -5,
+      "duration": "3:18",
+      "result": "FUMBLE"
+    },
+    {
+      "drive": 2,
+      "team": 28,
+      "start": 53,
+      "plays": 12,
+      "gain": 33,
+      "penalty": 7,
+      "duration": "5:38",
+      "result": "FG"
+    },
+    {
+      "drive": 3,
+      "team": 21,
+      "start": 79,
+      "plays": 10,
+      "gain": 74,
+      "penalty": 5,
+      "duration": "4:15",
+      "result": "TD"
+    },
+    {
+      "drive": 4,
+      "team": 28,
+      "start": 20,
+      "plays": 3,
+      "gain": 80,
+      "penalty": 0,
+      "duration": "1:30",
+      "result": "TD"
+    },
+    {
+      "drive": 5,
+      "team": 21,
+      "start": 80,
+      "plays": 3,
+      "gain": 4,
+      "penalty": 0,
+      "duration": "1:00",
+      "result": "PUNT"
+    },
+    {
+      "drive": 6,
+      "team": 28,
+      "start": 42,
+      "plays": 6,
+      "gain": 12,
+      "penalty": 5,
+      "duration": "3:36",
+      "result": "PUNT"
+    },
+    {
+      "drive": 7,
+      "team": 21,
+      "start": 93,
+      "plays": 15,
+      "gain": 113,
+      "penalty": -20,
+      "duration": "7:04",
+      "result": "TD"
+    },
+    {
+      "drive": 8,
+      "team": 28,
+      "start": 27,
+      "plays": 3,
+      "gain": 7,
+      "penalty": 0,
+      "duration": "1:48",
+      "result": "PUNT"
+    },
+    {
+      "drive": 9,
+      "team": 21,
+      "start": 83,
+      "plays": 8,
+      "gain": 42,
+      "penalty": -5,
+      "duration": "1:42",
+      "result": "PUNT"
+    },
+    {
+      "drive": 10,
+      "team": 28,
+      "start": 8,
+      "plays": 1,
+      "gain": -1,
+      "penalty": 0,
+      "duration": "0:09",
+      "result": "END OF HALF"
+    },
+    {
+      "drive": 11,
+      "team": 28,
+      "start": 0,
+      "plays": 0,
+      "gain": 0,
+      "penalty": 0,
+      "duration": "0:08",
+      "result": "FUMBLE"
+    },
+    {
+      "drive": 12,
+      "team": 21,
+      "start": 16,
+      "plays": 4,
+      "gain": 0,
+      "penalty": 0,
+      "duration": "1:18",
+      "result": "MISSED FG"
+    },
+    {
+      "drive": 13,
+      "team": 28,
+      "start": 24,
+      "plays": 12,
+      "gain": 71,
+      "penalty": 5,
+      "duration": "6:48",
+      "result": "TD"
+    },
+    {
+      "drive": 14,
+      "team": 21,
+      "start": 80,
+      "plays": 10,
+      "gain": 52,
+      "penalty": 0,
+      "duration": "4:24",
+      "result": "MISSED FG"
+    },
+    {
+      "drive": 15,
+      "team": 28,
+      "start": 36,
+      "plays": 4,
+      "gain": 54,
+      "penalty": 10,
+      "duration": "1:56",
+      "result": "TD"
+    },
+    {
+      "drive": 16,
+      "team": 21,
+      "start": 85,
+      "plays": 11,
+      "gain": 95,
+      "penalty": -10,
+      "duration": "4:59",
+      "result": "TD"
+    },
+    {
+      "drive": 17,
+      "team": 28,
+      "start": 17,
+      "plays": 3,
+      "gain": 0,
+      "penalty": 0,
+      "duration": "1:16",
+      "result": "INT"
+    },
+    {
+      "drive": 18,
+      "team": 21,
+      "start": 54,
+      "plays": 9,
+      "gain": 50,
+      "penalty": 0,
+      "duration": "2:54",
+      "result": "FG"
+    },
+    {
+      "drive": 19,
+      "team": 28,
+      "start": 35,
+      "plays": 6,
+      "gain": 10,
+      "penalty": 0,
+      "duration": "3:41",
+      "result": "PUNT"
+    },
+    {
+      "drive": 20,
+      "team": 21,
+      "start": 85,
+      "plays": 7,
+      "gain": 37,
+      "penalty": 0,
+      "duration": "1:05",
+      "result": "INT"
+    },
+    {
+      "drive": 21,
+      "team": 28,
+      "start": 42,
+      "plays": 6,
+      "gain": 35,
+      "penalty": 15,
+      "duration": "1:26",
+      "result": "FG"
+    },
+    {
+      "drive": 22,
+      "team": 21,
+      "start": 50,
+      "plays": 1,
+      "gain": 0,
+      "penalty": 0,
+      "duration": "0:05",
+      "result": "END OF GAME"
+    }
+  ]
+}

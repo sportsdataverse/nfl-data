@@ -30,7 +30,7 @@ _TD_DID_NOT_STAND = r"(?i)\btouchdown\b.*\b(nullified|no play)\b"
 #: Completed games a season may skip for having no play text, and games it may keep as truncated feeds (no row carries
 #: game_play_number), at the counts measured on nfl-raw 2026-10-27. A season over either count lost games the gate
 #: cannot otherwise see: the expected set below comes from the same raw library the processor reads.
-_STUB_GAMES: dict[int, int] = {}
+_STUB_GAMES: dict[int, int] = {2014: 0}
 _STUB_GAMES_DEFAULT = 2
 _PARTIAL_GAMES = {2002: 2, 2003: 12, 2004: 6, 2007: 1}
 #: A try. sdv-py scores it on its own row (6.92 then the try's points), so a game that ends on one ends on a
@@ -66,6 +66,19 @@ def expected_games(raw_dir: str | Path, season: int) -> tuple[set[int], int, int
             apply_feed_text(summary, season, ev.get("game_id"))
             if summary_has_play_text(summary):
                 out.add(int(ev["espn_event_id"]))
+            elif season == 2014 and int(ev["espn_event_id"]) == 400554331:
+                # The NYJ-BUF postponement is state=post, but was never played.
+                # Only the confirmed empty shell is outside the zero-stub gate.
+                status = summary["header"]["competitions"][0]["status"]["type"]
+                if (
+                    status.get("name") != "STATUS_POSTPONED"
+                    or status.get("completed") is not False
+                    or any(
+                        team.get("statistics")
+                        for team in (summary.get("boxscore") or {}).get("teams", [])
+                    )
+                ):
+                    stubs += 1
             else:
                 stubs += 1
     return out, stubs, missing
@@ -133,6 +146,13 @@ def _checks(
         # no more games to stub feeds or absent summaries than it held when the counts were measured
         have = set(pbp["game_id"].cast(pl.Int64).unique().to_list())
         out["games_vs_raw"] = len(games ^ have)
+        if season == 2014:
+            # 256 regular, eleven playoff games and the Pro Bowl. Also catch
+            # a missing event if both the crosswalk and the cut lost it.
+            from nfl_espn_build.phi_was import EVENT
+
+            out["event_count_2014"] = abs(268 - len(have))
+            out["missing_phi_was"] = int(EVENT not in have)
         out["stub_games_over_observed"] = max(
             0, stubs - _STUB_GAMES.get(season, _STUB_GAMES_DEFAULT)
         )

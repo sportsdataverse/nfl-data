@@ -294,7 +294,7 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
     play text from the NFL feed where ESPN has no GSIS-style description, then are processed like any other game.
 
     ``"stub"`` is a completed game whose plays still carry no text (the 2003 OAK-TEN
-    and 2014 PHI-WSH games, the 2008 AFC Championship): the processor cannot
+    and 2005 NYG-NO games, the 2008 AFC Championship): the processor cannot
     parse it, so it gets a box-only final (box score, drives,
     header; no plays) and a warning, not a failure that would hold back the
     season's other games. Its game is in team_box / player_box / drives / qa,

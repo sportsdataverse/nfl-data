@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional, Sequence
 import polars as pl
 
 from . import validate as V
+from .acceptance import RECORD, record_validation
 from .constants import WP_FEATURES
 from .features import (
     make_model_mutations,
@@ -64,11 +65,6 @@ HOLDOUT_SEASONS = [2022, 2023]
 # 912dacb9) was fit on. The holdout is scored against the official nfl4th WP (validate.validate_wp).
 WP_HOLDOUT_SEASONS = list(HOLDOUT_SEASONS)
 WP_SEASONS = [s for s in FULL_HISTORY if s not in HOLDOUT_SEASONS]
-# two_pt uses a longer training window than the historical oracle:
-# a documented SOFT gate — tolerated on failure and labelled "SOFT PASS" /
-# "SOFT FAIL" everywhere (console, ledger, report.md) so it is never read as a
-# hard-gate PASS. The floor itself is not lowered.
-SOFT_GATES = frozenset({"two_pt"})
 
 
 def _fmt(d: Dict[str, Any]) -> str:
@@ -95,6 +91,8 @@ def train_all(
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # A failed or interrupted run must never leave an earlier approval in force.
+    (out_dir / RECORD).write_text("{}", encoding="utf-8")
     results: Dict[str, Any] = {}
     artifacts: Dict[str, Path] = {}
 
@@ -176,6 +174,7 @@ def train_all(
 
     results["artifacts"] = artifacts
     _write_report(out_dir / "report.md", results, nrounds_override)
+    record_validation(out_dir, results, nrounds_override)
     return results
 
 

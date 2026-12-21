@@ -341,7 +341,7 @@ def build_parser() -> argparse.ArgumentParser:
     t7.add_argument(
         "--bundle-dir",
         default=None,
-        help="Copy the sdv-py bundle artifacts (two_pt/fg/punt) here.",
+        help="Copy two_pt/fg/punt only from a matching, passing full train-all run.",
     )
     _add_repo_dry(t7)
 

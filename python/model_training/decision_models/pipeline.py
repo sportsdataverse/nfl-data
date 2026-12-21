@@ -14,6 +14,7 @@ from typing import Any, Dict, Optional, Sequence
 import polars as pl
 
 from . import validate as V
+from .acceptance import RECORD, record_validation
 from .constants import WP_FEATURES
 from .features import (
     make_model_mutations,
@@ -37,7 +38,8 @@ __all__ = ["WP_HOLDOUT_SEASONS", "WP_SEASONS", "fit_wp", "train_all", "wp_frame"
 # Full-history training spans (1999-2025). This departs from the upstream
 # nfl4th/nflverse recipe windows (xpass 2006+, fd 2014-2019, two_pt 2010-2019,
 # fg 2014+, punt 2010-2019): the models are now full-history nflverse-data
-# retrains, so parity-vs-oracle below is INFORMATIONAL, not a reproduction gate.
+# retrains. The stage gates remain binding. The pinned reproduction test uses
+# the older training windows and feature definitions independently.
 # None of these models use air_yards, so 1999 is a valid floor; the era one-hots
 # cover the post-2005 cuts only, so pre-2006 plays train as the baseline era.
 FULL_HISTORY = list(range(1999, 2026))
@@ -63,11 +65,6 @@ HOLDOUT_SEASONS = [2022, 2023]
 # 912dacb9) was fit on. The holdout is scored against the official nfl4th WP (validate.validate_wp).
 WP_HOLDOUT_SEASONS = list(HOLDOUT_SEASONS)
 WP_SEASONS = [s for s in FULL_HISTORY if s not in HOLDOUT_SEASONS]
-# two_pt parity is data-vintage-limited (~0.87 vs the 0.99 floor; see report Notes):
-# a documented SOFT gate — tolerated on failure and labelled "SOFT PASS" /
-# "SOFT FAIL" everywhere (console, ledger, report.md) so it is never read as a
-# hard-gate PASS. The floor itself is not lowered.
-SOFT_GATES = frozenset({"two_pt"})
 
 
 def _fmt(d: Dict[str, Any]) -> str:
@@ -94,6 +91,8 @@ def train_all(
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # A failed or interrupted run must never leave an earlier approval in force.
+    (out_dir / RECORD).write_text("{}", encoding="utf-8")
     results: Dict[str, Any] = {}
     artifacts: Dict[str, Path] = {}
 
@@ -147,7 +146,9 @@ def train_all(
 
     # --- fg ---
     print(f"[decision_models] fg: loading {FG_SEASONS[0]}-{FG_SEASONS[-1]}...")
-    fg_df = prepare_fg_data(make_model_mutations(load_training_pbp(FG_SEASONS, source=source)))
+    fg_df = prepare_fg_data(
+        make_model_mutations(load_training_pbp(FG_SEASONS, source=source)), keep=("season",)
+    )
     print(f"[decision_models] fg: training on {fg_df.height:,} attempts...")
     fg_model = train_fg(
         fg_df,
@@ -167,9 +168,20 @@ def train_all(
 
     # --- punt ---
     print(f"[decision_models] punt: loading {PUNT_SEASONS[0]}-{PUNT_SEASONS[-1]}...")
+    results["punt"] = fit_punt(out_dir, source=source)
+    artifacts["punt"] = out_dir / "punt_data.parquet"
+    print(f"[decision_models] punt parity: {_fmt(results['punt'])}")
+
+    results["artifacts"] = artifacts
+    _write_report(out_dir / "report.md", results, nrounds_override)
+    record_validation(out_dir, results, nrounds_override)
+    return results
+
+
+def fit_punt(out_dir: Path, *, source: str = "nflverse") -> Dict[str, Any]:
+    """Fit the current punt surface and score its frequency-weighted oracle parity."""
     punt_raw = load_training_pbp(PUNT_SEASONS, source=source)
     punt_df = build_punt_data(punt_raw, output_path=out_dir / "punt_data.parquet")
-    artifacts["punt"] = out_dir / "punt_data.parquet"
     punt_w = {
         float(r["yardline_100"]): float(r["n"])
         for r in punt_raw.filter(pl.col("play_type_nfl") == "PUNT")
@@ -177,12 +189,7 @@ def train_all(
         .agg(pl.len().alias("n"))
         .iter_rows(named=True)
     }
-    results["punt"] = V.validate_punt(punt_df, punt_weights=punt_w)
-    print(f"[decision_models] punt parity: {_fmt(results['punt'])}")
-
-    results["artifacts"] = artifacts
-    _write_report(out_dir / "report.md", results, nrounds_override)
-    return results
+    return V.validate_punt(punt_df, punt_weights=punt_w)
 
 
 def wp_frame(seasons: Sequence[int], *, source: str = "nflverse") -> pl.DataFrame:
@@ -343,19 +350,14 @@ def _write_report(path: Path, results: Dict[str, Any], nrounds_override: Optiona
     lines += [
         "",
         "## Notes",
-        "- **two_pt** parity is capped at ~0.87 by training-data vintage drift: the",
-        "  oracle trained on the 2020-era nflfastR-data RDS (726 rows, 21 rounds); the",
-        "  current nflverse PBP revised those same plays (spread/total backfills, a few",
-        "  changed 2-pt results). The recipe (features, params, monotone, filters) is a",
-        "  verified faithful match — the residual is irreducible without the frozen",
-        "  training snapshot, analogous to the low-SNR ceiling documented for wpa.",
-        "  It is therefore a SOFT gate: the 0.99 floor is NOT lowered, a miss is",
-        "  tolerated, and the status is labelled `SOFT PASS` / `SOFT FAIL` here, in the",
-        "  console summary and in models/ledger.jsonl — never a hard-gate `PASS`.",
-        "- **fg** was a GAM (mgcv spline); a step-function booster cannot reproduce the",
-        "  spline's extrapolation into never-attempted (yardline x roof x era) cells, so",
-        "  the gate corr is scoped to cells with >=1 real FG attempt (the operating",
-        "  domain). Freq-weighted corr ~0.99; full-grid corr is lower by construction.",
+        "- **xpass and fd** compare predictions on 2022–23. Those rows are in the",
+        "  full-history fit. Oracle agreement here does not estimate out-of-sample skill.",
+        "- **two_pt** compares the 2010–25 fit with a 2010–19 reference. Both data",
+        "  vintage and window affect the score. The 0.99 soft target remains in effect.",
+        "  The separate 0.85 regression floor applies to reproduction and full train-all runs.",
+        "- **fg** uses the actual season of each attempt. The gate compares mean",
+        "  predictions within each observed yard line, roof and pre/post-2020 cell",
+        "  to the GAM. Frequency weighting and the full-grid proxy are report-only.",
         "- **wp_model** (home-perspective WP) trains in Python on nfl-data#110's frame:",
         "  `refit_gate.wp_rows` over nflverse pbp (cal_data's shape: regular season, a down,",
         "  the six cal_data play types, `Winner` from `result`) for every season but the",

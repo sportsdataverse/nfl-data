@@ -192,7 +192,7 @@ def prepare_two_pt_data(df: pl.DataFrame) -> pl.DataFrame:
 # ---------------------------------------------------------------------------
 # fg_model (re-trained as XGBoost)
 # ---------------------------------------------------------------------------
-def prepare_fg_data(df: pl.DataFrame) -> pl.DataFrame:
+def prepare_fg_data(df: pl.DataFrame, *, keep: Sequence[str] = ()) -> pl.DataFrame:
     """Build the field-goal make-probability training frame.
 
     Filter (_punt_and_fg_models.R): ``play_type_nfl == "FIELD_GOAL"``.
@@ -206,6 +206,7 @@ def prepare_fg_data(df: pl.DataFrame) -> pl.DataFrame:
             which is built upstream — so unlike the earlier contract this now
             HAS a mutation prerequisite, and raw PBP raises
             ``ColumnNotFoundError`` on ``era0``. Only ``fg_roof`` is built here.
+        keep: Additional columns for validation, excluded from training.
 
     Returns:
         Frame with ``FG_FEATURES`` columns + ``label`` (0/1).
@@ -228,7 +229,7 @@ def prepare_fg_data(df: pl.DataFrame) -> pl.DataFrame:
         label = (pl.col("field_goal_result") == "made").cast(pl.Int32)
     out = out.with_columns(label.cast(pl.Int32).alias("label"))
     out = out.filter(pl.col("label").is_not_null())
-    return out.select([*FG_FEATURES, "label"])
+    return out.select([*FG_FEATURES, "label", *keep])
 
 
 # ---------------------------------------------------------------------------

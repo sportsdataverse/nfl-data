@@ -1,7 +1,7 @@
 """Parity gate for the NFL model suite (decision_models).
 
 For each model, predict BOTH the freshly trained booster and the converted R
-oracle on a held-out PBP slice and assert they agree:
+oracle on the specified comparison population and check agreement:
 
     - xpass      Pearson corr >= 0.99 (per-play P(pass))
     - fd         Pearson corr >= 0.99 (mean predicted gain per play)
@@ -68,7 +68,7 @@ WP_LEVEL_CEILINGS = {"mae": 0.03, "bias": 0.02}
 
 # The era-aware full-history xpass/fd add era0/era1(/era2) on top of the converted
 # oracle's narrower contract. Predict the oracle on its OWN feature subset so the
-# (now informational) corr-vs-oracle still computes despite the contract divergence.
+# stage gate scores both models on the same plays with their own schemas.
 _ORACLE_XPASS_FEATURES = [f for f in XPASS_FEATURES if f not in ("era0", "era1")]
 _ORACLE_FD_FEATURES = [f for f in FD_FEATURES if f not in ("era0", "era1", "era2")]
 
@@ -362,6 +362,16 @@ def validate_wp(
 # ---------------------------------------------------------------------------
 # fg — compare against the GAM grid (yardline x roof x era)
 # ---------------------------------------------------------------------------
+def fg_oracle_grid() -> pl.DataFrame:
+    """Decode the pinned GAM grid with its original binary season split."""
+    grid = pl.read_parquet(oracle_path("fg_model_grid.parquet"))
+    # fg_model_roof "RE": first digit = roof (1 outdoors), second = era (1 >=2020)
+    return grid.with_columns(
+        pl.col("fg_model_roof").str.slice(0, 1).cast(pl.Int32).alias("fg_roof"),
+        pl.col("fg_model_roof").str.slice(1, 1).cast(pl.Int32).alias("fg_era"),
+    )
+
+
 def validate_fg(
     model: Booster,
     *,
@@ -381,21 +391,13 @@ def validate_fg(
     Args:
         model: Trained FG booster.
         threshold: Min Pearson corr to pass.
-        attempts: The FG training frame (``prepare_fg_data`` output) used to
+        attempts: The FG frame from ``prepare_fg_data(..., keep=("season",))`` used to
             identify attempted (yardline, roof, era) cells. When None, falls
             back to the realistic yardline-range scoping.
     """
-    grid = pl.read_parquet(oracle_path("fg_model_grid.parquet"))
-    # fg_model_roof "RE": first digit = roof (1 outdoors), second = era (1 >=2020)
-    grid = grid.with_columns(
-        pl.col("fg_model_roof").str.slice(0, 1).cast(pl.Int32).alias("fg_roof"),
-        pl.col("fg_model_roof").str.slice(1, 1).cast(pl.Int32).alias("fg_era"),
-    )
-    # The GAM grid carries the 2-level fg_era (>=2020); the era-aware fg uses the
-    # 5-era one-hot. Map the grid's pre/post-2020 split onto the modern eras
-    # (era4 = >=2018, era3 = 2014-2017) so the booster can be scored over the GAM
-    # grid. INFORMATIONAL only — the full-history era-aware fg no longer reproduces
-    # the narrow-window GAM oracle.
+    grid = fg_oracle_grid()
+    # The report-only full grid includes unobserved cells with no season to
+    # condition on. Keep its era3 / era4 proxy out of the attempted-cell gate.
     grid = grid.with_columns(
         pl.lit(0).cast(pl.Int32).alias("era0"),
         pl.lit(0).cast(pl.Int32).alias("era1"),
@@ -409,33 +411,38 @@ def validate_fg(
         grid["prob"].to_numpy(),
     )
 
-    if attempts is not None and attempts.height:
-        # Weight by attempted cells, keyed on era4 (the model's modern-era flag).
-        cnt = (
-            attempts.with_columns(
-                pl.col("yardline_100").cast(pl.Int32),
-                pl.col("fg_roof").cast(pl.Int32),
-                pl.col("era4").cast(pl.Int32),
+    if attempts is not None:
+        if not attempts.height or "season" not in attempts.columns or attempts["season"].null_count():
+            raise ValueError("FG parity requires observed attempts with a season")
+        # The GAM switches in 2020. The booster's era4 starts in 2018. Score
+        # each actual attempt with its own era flags, then give each distinct
+        # GAM cell one vote in the gate. Frequency weighting is report-only.
+        keys = ["yardline_100", "fg_roof", "fg_era"]
+        predictions = _predict(model, attempts.select(FG_FEATURES).to_numpy(), FG_FEATURES)
+        cells = (
+            attempts.select(
+                pl.col("yardline_100", "fg_roof").cast(pl.Int32),
+                (pl.col("season") >= 2020).cast(pl.Int32).alias("fg_era"),
+                pl.Series("prediction", predictions, dtype=pl.Float64),
             )
-            .group_by(["yardline_100", "fg_roof", "era4"])
-            .agg(pl.len().alias("attempt_n"))
+            .group_by(keys)
+            .agg(pl.len().alias("attempt_n"), pl.col("prediction").mean())
         )
-        grid_keyed = grid.with_columns(
-            pl.col("yardline_100").cast(pl.Int32),
-            pl.col("fg_roof").cast(pl.Int32),
-            pl.col("era4").cast(pl.Int32),
+        grid_obs = grid.with_columns(pl.col("yardline_100").cast(pl.Int32)).join(
+            cells, on=keys, how="inner", validate="1:1"
         )
-        grid_obs = grid_keyed.join(cnt, on=["yardline_100", "fg_roof", "era4"], how="inner")
+        if grid_obs.height != cells.height:
+            raise ValueError("FG oracle grid does not cover every attempted cell")
+        ours = grid_obs["prediction"].to_numpy()
         weights = grid_obs["attempt_n"].to_numpy().astype(float)
         scope = "attempted-cells"
     else:
         lo, hi = FG_VALIDATION_YARDLINE_RANGE
         grid_obs = grid.filter((pl.col("yardline_100") >= lo) & (pl.col("yardline_100") <= hi))
         weights = np.ones(grid_obs.height)
-        scope = f"yardline {FG_VALIDATION_YARDLINE_RANGE[0]}-{FG_VALIDATION_YARDLINE_RANGE[1]}"
+        scope = f"yardline {lo}-{hi}"
+        ours = _predict(model, grid_obs.select(FG_FEATURES).to_numpy().astype(float), FG_FEATURES)
 
-    X = grid_obs.select(FG_FEATURES).to_numpy().astype(float)
-    ours = _predict(model, X, FG_FEATURES)
     ref = grid_obs["prob"].to_numpy()
     r = pearson_correlation(ours, ref)
     max_abs = float(np.max(np.abs(ours - ref))) if grid_obs.height else float("nan")

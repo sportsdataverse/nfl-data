@@ -1,0 +1,78 @@
+{
+  "full_run": true,
+  "metrics": {
+    "xpass": {
+      "correlation": 0.9889231132447168,
+      "gate_pass": false,
+      "n": 66066,
+      "feature_names_ok": true
+    },
+    "fd": {
+      "correlation": 0.9854186853987418,
+      "gate_pass": false,
+      "n": 14816,
+      "feature_names_ok": true
+    },
+    "two_pt": {
+      "correlation": 0.8126513599722381,
+      "gate_pass": false,
+      "n": 1363,
+      "feature_names_ok": true
+    },
+    "fg": {
+      "correlation": 0.9776256989748909,
+      "weighted_correlation": 0.988500526484487,
+      "max_abs_fg_pct_diff": 0.3476785038909399,
+      "full_grid_correlation": 0.9651773883415813,
+      "gate_pass": false,
+      "n": 202,
+      "scope": "attempted-cells",
+      "feature_names_ok": true
+    },
+    "wp": {
+      "correlation": 0.9956220359622987,
+      "by_season": {
+        "2022": 0.9952723497095798,
+        "2023": 0.9959468969764247
+      },
+      "level": {
+        "mae": 0.021306360140442848,
+        "bias": -0.009806525893509388
+      },
+      "level_by_season": {
+        "2022": {
+          "mae": 0.021999085322022438,
+          "bias": -0.010222318582236767
+        },
+        "2023": {
+          "mae": 0.020627448335289955,
+          "bias": -0.009399025700986385
+        }
+      },
+      "threshold": 0.99,
+      "ceilings": {
+        "mae": 0.03,
+        "bias": 0.02
+      },
+      "gate_pass": true,
+      "n": 78042,
+      "feature_names_ok": true
+    },
+    "punt": {
+      "weighted_mean_total_variation": 0.0761910070195207,
+      "mean_total_variation": 0.11293339514057792,
+      "median_total_variation": 0.0827956170860434,
+      "max_total_variation": 0.6292663001719124,
+      "gate_pass": true,
+      "n_yardlines": 69
+    }
+  },
+  "sha256": {
+    "xpass_model.ubj": "0d898625745ab62ce2a32c6e4acd374dbc72d7ad60c3bd3195435757d5caf5b2",
+    "fd_model.ubj": "57362b43cfa475e681847d6ad0921342b238b87045f088d201d3b01f403d31c8",
+    "two_pt_model.ubj": "9b72898ac3767bc783aa8520e48869d35db045c64e2182d8005f1b2c04e7f438",
+    "fg_model.ubj": "4428af74c4832e5dd88c49cc6cfb9b1f38aa0705a796561810abb84b847220d1",
+    "wp_model.ubj": "45dc9d7a66805818bc16b1528ffc57295d2d994e51495c67d610a9e6ed060e5c",
+    "punt_data.parquet": "583234640b0233ff317700a7d6acb9aa7b82c8102ed192ee3fe0741b6668d918"
+  }
+}

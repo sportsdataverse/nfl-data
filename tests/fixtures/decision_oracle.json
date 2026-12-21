@@ -1,0 +1,166 @@
+{
+  "commit": "586bd71fc98772baaad5adec56908f918352b4c8",
+  "models": {
+    "xpass": {
+      "start": 2006,
+      "end": 2019,
+      "rows": 465356,
+      "features": [
+        "down",
+        "ydstogo",
+        "yardline_100",
+        "qtr",
+        "wp",
+        "vegas_wp",
+        "era2",
+        "era3",
+        "era4",
+        "score_differential",
+        "home",
+        "half_seconds_remaining",
+        "posteam_timeouts_remaining",
+        "defteam_timeouts_remaining",
+        "outdoors",
+        "retractable",
+        "dome"
+      ],
+      "params": {
+        "booster": "gbtree",
+        "objective": "binary:logistic",
+        "eval_metric": [
+          "error",
+          "logloss"
+        ],
+        "eta": 0.015,
+        "gamma": 2.0,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "max_depth": 7,
+        "min_child_weight": 0.9,
+        "nrounds": 1121,
+        "seed": 2013
+      }
+    },
+    "fd": {
+      "start": 2014,
+      "end": 2019,
+      "rows": 43366,
+      "features": [
+        "down",
+        "ydstogo",
+        "yardline_100",
+        "era3",
+        "era4",
+        "outdoors",
+        "retractable",
+        "dome",
+        "posteam_spread",
+        "total_line",
+        "posteam_total"
+      ],
+      "params": {
+        "booster": "gbtree",
+        "objective": "multi:softprob",
+        "num_class": 76,
+        "eval_metric": "mlogloss",
+        "eta": 0.01,
+        "gamma": 2.0,
+        "subsample": 0.8,
+        "colsample_bytree": 0.8,
+        "max_depth": 2,
+        "min_child_weight": 0.8,
+        "nrounds": 1124,
+        "seed": 2013
+      }
+    },
+    "two_pt": {
+      "start": 2010,
+      "end": 2019,
+      "rows": 726,
+      "features": [
+        "era2",
+        "era3",
+        "era4",
+        "outdoors",
+        "retractable",
+        "dome",
+        "posteam_spread",
+        "total_line",
+        "posteam_total"
+      ],
+      "params": {
+        "booster": "gbtree",
+        "objective": "binary:logistic",
+        "eval_metric": "logloss",
+        "eta": 0.0576,
+        "gamma": 0.0006930406,
+        "subsample": 0.395,
+        "colsample_bytree": 0.444,
+        "max_depth": 8,
+        "min_child_weight": 2,
+        "nrounds": 21,
+        "monotone_constraints": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          1
+        ],
+        "seed": 2013
+      }
+    },
+    "fg": {
+      "start": 2014,
+      "end": 2024,
+      "rows": 11647,
+      "features": [
+        "yardline_100",
+        "fg_roof",
+        "fg_era"
+      ],
+      "params": {
+        "booster": "gbtree",
+        "objective": "binary:logistic",
+        "eval_metric": "logloss",
+        "eta": 0.03,
+        "gamma": 0.0,
+        "subsample": 0.8,
+        "colsample_bytree": 1.0,
+        "max_depth": 2,
+        "min_child_weight": 2,
+        "nrounds": 3000,
+        "monotone_constraints": [
+          -1,
+          0,
+          0
+        ],
+        "seed": 2013
+      }
+    }
+  },
+  "pbp_sha256": {
+    "2006": "78a1f320575b8a8f5678f50a4d57e2fc847ac2bdcc180202b4ebb2dc92202928",
+    "2007": "44b1ae45868d6e86ee41abcebc60c4a2574817a60e2b6f1a84065c18d9f98cfb",
+    "2008": "ec3bf1fd5d7ba77be313635568c55981dd7ce68cdfce3ae3fbc59cdf7a73d547",
+    "2009": "2cd62a5e629219fad7fdcec125126051e370b08894792250fa3612f38f51bac0",
+    "2010": "3cde8e856a5b26652cd8419e35476f9e68139f0bca65e2f05c1087f778366ea0",
+    "2011": "cf8385a1c160b5b4148a73adb4b1898300119b1fdec5346d874c55801364df6d",
+    "2012": "5ef7dfde98d5f14131d42ee8d161bd69616694952f93c577ed074d5974684988",
+    "2013": "4fb81b357bc309385fd816139f3c60c1d98fd689a57684430bd02c3beac5a7dc",
+    "2014": "27f73b65f29256b9ba030035407fa9b7b9539d7656f257ab13417288fb800f1f",
+    "2015": "88e7e4aa8284ce74bcd7dac513ea1f6cfcd37c5dbe70597328ebc5006f7c86b7",
+    "2016": "38d95978904775106a5687e35595049da688df73b820c7f654631aacc28edf2a",
+    "2017": "0d7f3508ce655da12672c92341159e058640f80b3d8f0c8b1b649b77e4b520e2",
+    "2018": "f7094b6b7e823a7fbd77702200a96596ca8ae838764eb43237df2b4f2f3006dc",
+    "2019": "c336c366cdbc64eed18ada671a8dbe916051ea975f87ca2c454827633ed5353d",
+    "2020": "05542194fdf3eed4b99d52847bba784bea3bea77448efa3b3acd6b640b5ab554",
+    "2021": "4fa691f7e5db3c4ddb61b244f221e993779380166ed6cd20da7673a5bf3cc176",
+    "2022": "0016adff5a7aa07463042cabea026fd2e002d2fa013f54ee7a4650b90181e59f",
+    "2023": "9e829a9dc15d240de5254e4c1dc965507a980bc30db59ec80293505c09c0005f",
+    "2024": "21965d501d33380e2f20a0b3330be18317c0111eb22e0b58e06f58c8dbc628d9"
+  }
+}

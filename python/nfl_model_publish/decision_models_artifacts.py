@@ -14,9 +14,10 @@ and fd / wp used to go to ``nfl_4th_down_models``, which is now frozen. It still
 from __future__ import annotations
 
 import hashlib
-import shutil
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
+
+from model_training.decision_models.acceptance import failed_gates, require_accepted
 
 __all__ = [
     "DECISION_MODELS_RELEASE_MAP",
@@ -77,11 +78,13 @@ def _ensure_out_dir(
         return
     from model_training.decision_models.pipeline import train_all
 
-    train_all(
+    results = train_all(
         out_dir=out_dir,
         nrounds_override=nrounds_override,
         source=source,
     )
+    if nrounds_override is None and (failures := failed_gates(results)):
+        raise ValueError(f"Decision models failed validation: {failures}")
 
 
 def plan_decision_models_artifacts(out_dir) -> Dict[str, List[Dict[str, object]]]:
@@ -133,11 +136,8 @@ def publish_decision_models_artifacts(
 ) -> Dict[str, object]:
     """Train (optionally) + route the decision_models artifacts to release + bundle.
 
-    Release-tagged artifacts (``DECISION_MODELS_RELEASE_MAP``) are uploaded to their tag on
-    ``repo`` (release auto-created if missing). Bundle artifacts
-    (``DECISION_MODELS_BUNDLE_ARTIFACTS``) are copied to ``bundle_dir`` (when given) for
-    sdv-py to commit. ``runner`` / ``exists_check`` are injectable for hermetic
-    testing.
+    A real copy requires the full suite's passing validation record and matching
+    SHA-256 digests. Dry runs can inspect older outputs. Nothing uploads here.
 
     Args:
         out_dir: Directory holding (or to receive) the trained artifacts.
@@ -174,7 +174,7 @@ def publish_decision_models_artifacts(
     bundle = plan["bundle"]
     missing = plan["missing"]
 
-    if not train and missing:
+    if missing:
         raise FileNotFoundError(
             f"decision_models artifacts missing from {out_dir}: {missing}. "
             f"Pass train=True (--train) to build them first."
@@ -187,20 +187,17 @@ def publish_decision_models_artifacts(
     if uploads:
         print("release uploads: none from here -- publish with `python -m nfl_model_publish bundle`")
 
-    # Copy the sdv-py bundle artifacts out (sdv-py commits them; never uploaded).
-    for b in bundle:
-        if bundle_dir is None:
+    if bundle_dir is not None and not dry_run:
+        digests = {str(a["name"]): str(a["sha256"]) for a in uploads + bundle}
+        require_accepted(out_dir, digests)
+        _copy_bundle(bundle, Path(bundle_dir))
+    else:
+        for b in bundle:
             b["copied_to"] = None
-            continue
-        dest_dir = Path(bundle_dir)
-        dest = dest_dir / str(b["name"])
-        if dry_run:
-            print(f"[dry-run] would copy {b['name']} -> {dest}")
-            b["copied_to"] = str(dest)
-            continue
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(b["path"]), str(dest))
-        b["copied_to"] = str(dest.resolve())
+            if bundle_dir is not None:
+                dest = Path(bundle_dir) / str(b["name"])
+                print(f"[dry-run] would copy {b['name']} -> {dest}")
+                b["copied_to"] = str(dest)
 
     return {
         "uploads": uploads,
@@ -209,3 +206,18 @@ def publish_decision_models_artifacts(
         "created_releases": created_releases,
         "dry_run": dry_run,
     }
+
+def _copy_bundle(bundle: List[Dict[str, object]], dest_dir: Path) -> None:
+    """Check every planned digest before writing any bytes to the destination."""
+    payload = {}
+    for entry in bundle:
+        name = str(entry["name"])
+        payload[name] = Path(str(entry["path"])).read_bytes()
+        if hashlib.sha256(payload[name]).hexdigest() != entry["sha256"]:
+            raise ValueError(f"Artifact changed during packaging: {name}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for entry in bundle:
+        name = str(entry["name"])
+        dest = dest_dir / name
+        dest.write_bytes(payload[name])
+        entry["copied_to"] = str(dest.resolve())

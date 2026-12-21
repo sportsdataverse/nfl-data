@@ -7,12 +7,16 @@ seeds fake artifact files (no training). Verifies the release routing
 """
 from __future__ import annotations
 
+import json
+import shutil
 from pathlib import Path
 
 import pytest
+from model_training.decision_models.acceptance import RECORD, failed_gates, require_accepted
 from nfl_model_publish.decision_models_artifacts import (
     DECISION_MODELS_BUNDLE_ARTIFACTS,
     DECISION_MODELS_RELEASE_MAP,
+    _copy_bundle,
     artifact_digest,
     plan_decision_models_artifacts,
     publish_decision_models_artifacts,
@@ -117,21 +121,36 @@ def test_never_uploads_or_creates_a_release(tmp_path: Path):
 
 
 def test_bundle_copied_out(tmp_path: Path):
-    out = _seed(tmp_path / "out")
+    # Exercise the byte transfer separately from model acceptance with captured data.
+    source = Path(__file__).parents[1] / "fixtures" / "defense_vs_position" / "model_pbp_2024_slice.parquet"
+    plan = [artifact_digest(source)]
+    dest = tmp_path / "bundle"
+    _copy_bundle(plan, dest)
+    assert Path(plan[0]["copied_to"]).read_bytes() == source.read_bytes()
+
+
+def test_full_span_rejection_prevents_fresh_and_existing_copy(tmp_path, monkeypatch):
+    # Captured from the Dec 21 CPU replay against nflverse 1999-2025 + nfl4th.
+    from model_training.decision_models import pipeline
+
+    capture = Path(__file__).parents[1] / "fixtures" / "decision_rejected.json"
+    data = json.loads(capture.read_text())
+    failures = failed_gates(data["metrics"])
+    assert set(failures) == {"xpass", "fd", "fg", "two_pt regression floor (0.85)"}
     bundle = tmp_path / "bundle"
-    res = publish_decision_models_artifacts(
-        out,
-        "owner/repo",
-        train=False,
-        bundle_dir=str(bundle),
-        dry_run=False,
-        runner=lambda args: None,
-        exists_check=lambda tag, repo: True,
-    )
-    copied = {Path(b["copied_to"]).name for b in res["bundle"]}
-    assert copied == set(DECISION_MODELS_BUNDLE_ARTIFACTS)
-    for fname in DECISION_MODELS_BUNDLE_ARTIFACTS:
-        assert (bundle / fname).exists()
+    monkeypatch.setattr(pipeline, "train_all", lambda **kw: data["metrics"])
+    with pytest.raises(ValueError, match="failed validation"):
+        publish_decision_models_artifacts(
+            tmp_path, "owner/repo", train=True, bundle_dir=str(bundle)
+        )
+    with pytest.raises(ValueError, match="Missing decision"):
+        require_accepted(tmp_path, data["sha256"])
+    shutil.copyfile(capture, tmp_path / RECORD)
+    with pytest.raises(ValueError, match="failed validation"):
+        require_accepted(tmp_path, data["sha256"])
+    with pytest.raises(ValueError, match="do not match"):
+        require_accepted(tmp_path, {k: v for k, v in data["sha256"].items() if k != "fg_model.ubj"})
+    assert not bundle.exists()
 
 
 # ---------------------------------------------------------------------------

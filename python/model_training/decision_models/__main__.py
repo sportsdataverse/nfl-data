@@ -26,7 +26,8 @@ if hasattr(sys.stdout, "buffer"):
 def _cmd_train_all(args: argparse.Namespace) -> int:
     from model_training._stage import gate_status
 
-    from .pipeline import SOFT_GATES, train_all
+    from .acceptance import MODELS, SOFT_GATES, failed_gates
+    from .pipeline import train_all
 
     results = train_all(
         out_dir=Path(args.out_dir),
@@ -34,22 +35,16 @@ def _cmd_train_all(args: argparse.Namespace) -> int:
         source=args.source,
     )
     smoke = args.nrounds is not None
-    gate_models = [m for m in ("xpass", "fd", "two_pt", "fg", "wp", "punt") if m in results]
     print("\n[decision_models] parity gate summary:")
-    statuses = {}
-    for m in gate_models:
+    for m in MODELS:
         status = gate_status(results[m], soft_gate=m in SOFT_GATES, smoke=smoke)
-        statuses[m] = status
         note = ""
         if m in SOFT_GATES:
-            # two_pt parity is data-vintage-limited (~0.87) — a documented soft gate,
-            # tolerated on failure and labelled SOFT in both directions so it is never
-            # read as a hard-gate PASS. See pipeline.py report Notes.
-            note = "  (soft gate: tolerated on failure, never a hard-gate pass)"
+            note = "  (0.99 fidelity target is soft, separate regression floor 0.85)"
         elif status == "SKIPPED":
             note = f"  ({results[m].get('reason', 'no reason given')})"
         print(f"  {m:8s} -> {status}{note}  (corr/metric: see report.md)")
-    hard_failed = [m for m, s in statuses.items() if s == "FAIL"]
+    hard_failed = [] if smoke else failed_gates(results)
     if hard_failed:
         print(f"[decision_models] FAILED gates: {hard_failed}")
         return 1

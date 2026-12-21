@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 from model_training.play_level.ingest import REQUIRED_COLUMNS
 from native_pbp.build import build_pbp
+from polars.testing import assert_frame_equal
 
 GAME = Path(__file__).resolve().parents[2] / "python" / "nfl" / "raw" / "2024" / "2024_01_BAL_KC.json"
 pytestmark = [
@@ -84,4 +85,18 @@ def test_build_pipeline_ordering_contract():
     assert df["series"].null_count() == 0
     assert set(df["pass"].unique().to_list()) == {0, 1}
     assert set(df["rush"].unique().to_list()) == {0, 1}
-    assert df["qb_dropback"].null_count() == 0
+    # nflverse preserves missing play_type on GAME, quarter ends and END GAME.
+    assert df["qb_dropback"].is_null().equals(df["play_type"].is_null())
+    assert df.filter(pl.col("qb_dropback").is_null())["play_id"].to_list() == [
+        1, 883, 2145, 3093, 4313,
+    ]
+
+    # nflverse/nflverse-data pbp/play_by_play_2024.parquet, SHA-256
+    # 21965d501d33380e2f20a0b3330be18317c0111eb22e0b58e06f58c8dbc628d9
+    # Keep all BAL-KC rows except the ten "Timeout #" records absent from Shield.
+    oracle = pl.read_csv(
+        Path(__file__).parents[1] / "fixtures" / "nflverse_2024_01_BAL_KC_dropbacks.csv"
+    )
+    actual = df.select("play_id", "play_type", "qb_dropback").sort("play_id")
+    assert actual.height == oracle.height == 168
+    assert_frame_equal(actual, oracle, check_dtypes=False)

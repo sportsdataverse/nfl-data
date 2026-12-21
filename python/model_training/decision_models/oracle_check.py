@@ -62,7 +62,8 @@ def run(pbp_dir: Path, fd_model: Path, checks: list[str]) -> dict:
         out["two_pt"] = V.validate_two_pt(_booster(shipped / "two_pt_model.ubj"), df)
     if "fg" in checks:
         df = prepare_fg_data(
-            make_model_mutations(load(FG_SEASONS, pl.col("play_type_nfl") == "FIELD_GOAL"))
+            make_model_mutations(load(FG_SEASONS, pl.col("play_type_nfl") == "FIELD_GOAL")),
+            keep=("season",),
         )
         out["fg"] = V.validate_fg(_booster(shipped / "fg_model.ubj"), attempts=df)
     if "punt" in checks:

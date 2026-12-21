@@ -34,7 +34,7 @@ def _cmd_train_all(args: argparse.Namespace) -> int:
         source=args.source,
     )
     smoke = args.nrounds is not None
-    gate_models = [m for m in ("xpass", "fd", "two_pt", "fg", "wp", "punt") if m in results]
+    gate_models = ("xpass", "fd", "two_pt", "fg", "wp", "punt")
     print("\n[decision_models] parity gate summary:")
     statuses = {}
     for m in gate_models:
@@ -42,14 +42,21 @@ def _cmd_train_all(args: argparse.Namespace) -> int:
         statuses[m] = status
         note = ""
         if m in SOFT_GATES:
-            # two_pt parity is data-vintage-limited (~0.87) — a documented soft gate,
-            # tolerated on failure and labelled SOFT in both directions so it is never
-            # read as a hard-gate PASS. See pipeline.py report Notes.
-            note = "  (soft gate: tolerated on failure, never a hard-gate pass)"
+            note = "  (0.99 fidelity target is soft, separate regression floor 0.85)"
         elif status == "SKIPPED":
             note = f"  ({results[m].get('reason', 'no reason given')})"
         print(f"  {m:8s} -> {status}{note}  (corr/metric: see report.md)")
     hard_failed = [m for m, s in statuses.items() if s == "FAIL"]
+    if not smoke:
+        # Keep the previous train_all integration contracts on the full-span path
+        # independently of the pinned historical reproduction tests.
+        for name in gate_models:
+            if statuses[name] in {"NO GATE", "SKIPPED"}:
+                hard_failed.append(f"{name} missing gate")
+            if name != "punt" and not results[name].get("feature_names_ok"):
+                hard_failed.append(f"{name} feature contract")
+        if not results["two_pt"].get("correlation", float("nan")) >= 0.85:
+            hard_failed.append("two_pt regression floor (0.85)")
     if hard_failed:
         print(f"[decision_models] FAILED gates: {hard_failed}")
         return 1

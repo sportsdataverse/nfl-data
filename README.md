@@ -161,6 +161,15 @@ Environment knobs for model rebuilds (Windows or a droplet):
 | `NFL4TH_ORACLE_DIR` | unset | A local copy of the stage 06-11 oracles. Unset, stages 06-09 and 11 fetch them from release `nfl4th_oracle`, and stage 10 fetches its WP oracle from nflverse/nfl4th's `model_archive`; set to a missing directory, the gate raises. |
 | `NFL_DATA_PYTHON` | `.venv/Scripts/python.exe` or `.venv/bin/python` | The interpreter `scripts/nfl_*.sh` run. |
 
+### Verify the 1999 Shield player corrections
+
+The season build reads a reviewed offline extract for six games. To audit it before a
+1999 rebuild, run `scripts/capture_1999_identities.py` from the repository root with
+`PYTHONPATH=python`, the local nfl-raw checkout's `nfl/` directory and a temporary
+output path. Compare the result with `python/native_pbp/shield_1999.csv`. Review any
+differences against the [captured plays and box scores](tests/fixtures/shield_1999.md)
+before updating the extract. The scheduled build needs no extra download.
+
 ## Reports & explainers
 
 <!-- BEGIN GENERATED: reports -->

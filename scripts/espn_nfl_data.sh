@@ -48,6 +48,9 @@ ARGS=(--dataset "$DATASET" -s "$START_YEAR" -e "$END_YEAR"
       --workers "${ESPN_NFL_WORKERS:-2}"
       --cache-dir "${ESPN_NFL_CACHE:-.cache/nfl_espn_final}"
       --out "$OUT")
+receipt_dir=$(mktemp -d) || exit 1
+trap 'rm -f "$receipt_dir/completed"; rmdir "$receipt_dir"' EXIT
+ARGS+=(--completed-pbp "$receipt_dir/completed")
 [ -n "${NFL_RAW_DIR:-}" ] && ARGS+=(--raw-dir "$NFL_RAW_DIR")
 [ "${PUBLISH:-0}" = "1" ] && ARGS+=(--publish)
 # Stage 09 (nfl_paper_index_games) reads espn_nfl_pbp, so it runs here, on the pbp
@@ -59,13 +62,14 @@ PI=(--pbp-dir "${OUT}/pbp" --out "${OUT}/paper_index_games")
   PYTHONPATH=python "$PY" -m nfl_espn_build "${ARGS[@]}"
   rc=$?
   echo "[$(date -u '+%F %T')Z] espn_nfl_data done rc=$rc"
-  # rc 3: one dataset was held back (cli.HELD_EXIT); the rest were built, and the run still ends with 3
-  if { [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ]; } && { [ "$DATASET" = "all" ] || [ "$DATASET" = "pbp" ]; }; then
-    for season in $(seq "$START_YEAR" "$END_YEAR"); do
+  # A later season can fail after an earlier one published. Never infer success from stale files.
+  if [ -f "$receipt_dir/completed" ] && { [ "$DATASET" = "all" ] || [ "$DATASET" = "pbp" ]; }; then
+    while read -r season; do
+      season=${season%$'\r'}  # Windows Python may write CRLF
       # only a season whose pbp is on disk: without the file the stage would read the tag
       [ -f "${OUT}/pbp/play_by_play_${season}.parquet" ] || continue
       PYTHONPATH=python "$PY" -m nfl_data_09_paper_index_games --seasons "$season" "${PI[@]}" || rc=$?
-    done
+    done < "$receipt_dir/completed"
     echo "[$(date -u '+%F %T')Z] paper_index_games done rc=$rc"
   fi
   echo "EXIT=$rc"

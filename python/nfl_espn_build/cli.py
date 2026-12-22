@@ -17,7 +17,13 @@ import logging
 import sys
 from pathlib import Path
 
-from nfl_espn_build.build import _upsert_manifest, build_season, manifest_path, output_path
+from nfl_espn_build.build import (
+    UsageGateError,
+    _upsert_manifest,
+    build_season,
+    manifest_path,
+    output_path,
+)
 from nfl_espn_build.config import (
     ADV_ORDER,
     ALL_ORDER,
@@ -88,6 +94,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="skip the season-less coach_careers table (a per-season reprocess publishes it once at the end)",
     )
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument(
+        "--completed-pbp", type=Path, help="Write completed PBP seasons for this run to a fresh file"
+    )
     return ap
 
 
@@ -121,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
         "raw root: %s | seasons %s-%s | datasets %s", store.root, seasons[0], seasons[-1], datasets
     )
 
+    if args.completed_pbp is not None:
+        args.completed_pbp.touch(exist_ok=False)
     failed = 0
     gate_failed: list[int] = []
     held: list[str] = []
@@ -146,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             written = build_season(
                 datasets, season, cache_dir=args.cache_dir, out=args.out, store=store, held=held
             )
-        except QAGateError as exc:
+        except (QAGateError, UsageGateError) as exc:
             # not published; the next season still runs. Drop the held pbp so a later
             # season's rolling_windows fetches the published one as history instead.
             gate_failed.append(season)
@@ -207,6 +218,11 @@ def main(argv: list[str] | None = None) -> int:
 
                     files.append(summary_path(path))
                 publish_files(spec.tag, files, repo=args.repo, dry_run=args.dry_run)
+        # Only attest to this invocation's completed cuts, after all requested uploads.
+        # A later refusal must not lose these seasons or authorize an old file on disk.
+        if args.completed_pbp is not None and written.get("pbp") is not None:
+            with args.completed_pbp.open("a", encoding="utf-8") as receipt:
+                print(season, file=receipt)
     if careers and failed:
         log.error(
             "coach_careers skipped: %d game(s) failed, so the career table would be partial", failed
@@ -231,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         log.error("%d game(s) failed to process; see the log", failed)
     if gate_failed:
-        log.error("season(s) %s failed the QA gate and were not published", gate_failed)
+        log.error("season(s) %s failed a validation gate and were not published", gate_failed)
     if held:
         log.error("not built or published: %s (see the log)", held)
     if failed or gate_failed:

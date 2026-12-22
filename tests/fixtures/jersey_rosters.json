@@ -1,0 +1,140 @@
+{
+  "2004": {
+    "annual": [
+      {
+        "gsis_id": "00-0022221",
+        "jersey_number": "62"
+      }
+    ],
+    "weekly": [
+      {
+        "gsis_id": "00-0022221",
+        "week": 3,
+        "jersey_number": "69B"
+      }
+    ]
+  },
+  "2005": {
+    "annual": [
+      {
+        "gsis_id": "00-0023270",
+        "jersey_number": "94"
+      }
+    ],
+    "weekly": [
+      {
+        "gsis_id": "00-0023270",
+        "week": 3,
+        "jersey_number": "71A"
+      }
+    ]
+  },
+  "2006": {
+    "annual": [
+      {
+        "gsis_id": "00-0019596",
+        "jersey_number": "12"
+      },
+      {
+        "gsis_id": "00-0022134",
+        "jersey_number": "72"
+      }
+    ],
+    "weekly": [
+      {
+        "gsis_id": "00-0019596",
+        "week": 13,
+        "jersey_number": "12"
+      },
+      {
+        "gsis_id": "00-0022134",
+        "week": 8,
+        "jersey_number": "59A"
+      },
+      {
+        "gsis_id": "00-0022134",
+        "week": 9,
+        "jersey_number": "72"
+      }
+    ]
+  },
+  "2007": {
+    "annual": [
+      {
+        "gsis_id": "00-0023246",
+        "jersey_number": "72"
+      },
+      {
+        "gsis_id": "00-0025720",
+        "jersey_number": "94"
+      }
+    ],
+    "weekly": [
+      {
+        "gsis_id": "00-0023246",
+        "week": 6,
+        "jersey_number": "67O"
+      },
+      {
+        "gsis_id": "00-0023246",
+        "week": 6,
+        "jersey_number": "67O"
+      },
+      {
+        "gsis_id": "00-0025720",
+        "week": 10,
+        "jersey_number": "65D"
+      },
+      {
+        "gsis_id": "00-0025720",
+        "week": 10,
+        "jersey_number": "65D"
+      }
+    ]
+  },
+  "2012": {
+    "annual": [
+      {
+        "gsis_id": "00-0024422",
+        "jersey_number": "26"
+      }
+    ],
+    "weekly": [
+      {
+        "gsis_id": "00-0024422",
+        "week": 9,
+        "jersey_number": "36D"
+      }
+    ]
+  },
+  "2013": {
+    "annual": [
+      {
+        "gsis_id": "00-0027065",
+        "jersey_number": "69"
+      }
+    ],
+    "weekly": [
+      {
+        "gsis_id": "00-0027065",
+        "week": 11,
+        "jersey_number": "79D"
+      }
+    ]
+  },
+  "2014": {
+    "annual": [
+      {
+        "gsis_id": "00-0028099",
+        "jersey_number": "61"
+      }
+    ],
+    "weekly": [
+      {
+        "gsis_id": "00-0028099",
+        "week": 7,
+        "jersey_number": "61O"
+      }
+    ]
+  }
+}

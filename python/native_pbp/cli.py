@@ -183,6 +183,19 @@ def _backfill_thin_games(df: pl.DataFrame, season: int, raw_dir: str | Path) -> 
 #: nflfastR ``clean_pbp``'s player columns that nfl_model_pbp ships (nflverse pbp names and order).
 _PLAYER_ID_COLUMNS = ("passer", "passer_id", "rusher", "rusher_id", "receiver", "receiver_id")
 
+#: nflfastR ``clean_pbp``'s jersey columns, read off the numbered play text ("12-T.Brady").
+_JERSEY_COLUMNS = (
+    "passer_jersey_number",
+    "rusher_jersey_number",
+    "receiver_jersey_number",
+    "jersey_number",
+)
+#: The play text with jersey numbers: the build's own column, else ``desc`` (a backfilled
+#: nflverse row's ``desc`` already has them).
+_NUMBERED_DESC = pl.coalesce("desc_with_jersey_numbers", "desc")
+#: A numbered player name. "NE 67-Ruegamer eligible" is not one: that play's other names have none.
+_NUMBERED_NAME = r"\b\d{1,2}-[A-Z][A-Za-z]{0,3}\.\s?[A-Z]"
+
 #: What ``clean_nfl_pbp`` reads to resolve those six; the rest of its inputs default.
 _PLAYER_ID_INPUTS = (
     "game_id",
@@ -219,17 +232,23 @@ def _add_player_ids(df: pl.DataFrame) -> pl.DataFrame:
     ``desc_with_jersey_numbers`` (sportsdataverse-py #1579) where present. Against nflverse's ids over
     1999-2026 that fixes their 35 carries and 3 receiver ids (2006, 2007, 2009), moves one 2010 passer
     id where neither matches nflverse, and breaks none.
+
+    The same pass reads the four ``_JERSEY_COLUMNS`` off that text, as nflfastR does;
+    :func:`_add_jersey_numbers` fills the plays whose text carries no numbers.
     """
     from sportsdataverse.nfl import clean_nfl_pbp
 
     if df.height == 0:
-        return df.with_columns([pl.lit(None, pl.String).alias(c) for c in _PLAYER_ID_COLUMNS])
+        return df.with_columns(
+            *[pl.lit(None, pl.String).alias(c) for c in _PLAYER_ID_COLUMNS],
+            *[pl.lit(None, pl.Int64).alias(c) for c in _JERSEY_COLUMNS],
+        )
     src = df.select([c for c in _PLAYER_ID_INPUTS if c in df.columns])
     # nflfastR tells same-name players apart by the jersey number in desc (2020 HOU's two "D.Johnson" rushers, #25 /
     # #31). Shield's playDescription has none, so clean_nfl_pbp reads the build's jersey description where it has one
     # (sportsdataverse-py #1579); a backfilled nflverse row, whose desc already has the numbers, keeps desc.
     if "desc_with_jersey_numbers" in df.columns:
-        src = src.with_columns(desc=pl.coalesce(df.get_column("desc_with_jersey_numbers"), src.get_column("desc")))
+        src = src.with_columns(desc=df.select(_NUMBERED_DESC).to_series())
     # clean_nfl_pbp requires epa and home_team (for success / home_opening_kickoff);
     # neither feeds a player column, so nulls do
     src = src.with_columns(epa=pl.lit(None, pl.Float64))
@@ -243,7 +262,33 @@ def _add_player_ids(df: pl.DataFrame) -> pl.DataFrame:
     out = clean_nfl_pbp(src)  # keeps the input row order (it restores it after its joins)
     if out.height != df.height:
         raise ValueError(f"clean_nfl_pbp returned {out.height} rows for {df.height}")
-    return df.with_columns([out[c] for c in _PLAYER_ID_COLUMNS])
+    return df.with_columns(
+        *[out[c] for c in _PLAYER_ID_COLUMNS],
+        *[out[c].cast(pl.Int64) for c in _JERSEY_COLUMNS],
+    )
+
+
+def _fill_old_feed_targets(df: pl.DataFrame) -> pl.DataFrame:
+    """Name the target on the 2001-2002 passes whose Shield stats carry none.
+
+    Those seasons' stats credit no receiver on an incompletion, while nflverse's older feed did, so
+    ``receiver_player_name`` / ``receiver_player_id`` take :func:`_add_player_ids`' ``receiver`` /
+    ``receiver_id`` there. Against nflverse this fills 1,171 of 1,179 (2002) and 76 of 76 (2001) null
+    targets and names none differently. From 2003 to 2008 nflverse leaves them null too.
+    """
+    fill = (
+        pl.col("season").is_in([2001, 2002])
+        & (pl.col("pass_attempt") == 1)
+        & pl.col("receiver_player_id").is_null()
+        & pl.col("receiver_id").is_not_null()
+    )
+    return df.with_columns(
+        pl.when(fill).then(new).otherwise(old).alias(old)
+        for old, new in (
+            ("receiver_player_name", "receiver"),
+            ("receiver_player_id", "receiver_id"),
+        )
+    )
 
 
 #: nflfastR ``add_game_data``'s schedule columns (R/helper_add_game_data.R), schedule names.
@@ -285,12 +330,13 @@ _GAME_COLUMNS = (
     "away_coach",
     "nfl_api_id",
 )
-_JERSEY_COLUMNS = (
-    "passer_jersey_number",
-    "rusher_jersey_number",
-    "receiver_jersey_number",
-    "jersey_number",
-)
+#: Shield's venue name where nflverse ships another one in 2003-2025. Its 2026 rows carry the feed's.
+_STADIUM_ALIASES = {"Reliant Stadium": "NRG Stadium"}
+_STADIUM_ALIAS_SEASONS = range(2003, 2026)
+#: Through this season nflverse's game fields come from the older feed (2001-2002; null in 1999-2000). It ships the
+#: scheduled kickoff as "HH:MM:SS" where the payload's ``startTime`` is hours off (a 1:00 PM game reads 08:03), and
+#: the stadium's name of the day where the payload has today's ("Nissan Stadium" for "The Coliseum"): the schedule's.
+_SCHEDULED_GAME_LAST_SEASON = 2002
 
 
 def _build_schedule_lookup(season: int) -> dict[str, dict]:
@@ -311,7 +357,14 @@ def _build_schedule_lookup(season: int) -> dict[str, dict]:
         sched = load_nfl_schedule([season])
         if not isinstance(sched, pl.DataFrame):
             sched = pl.from_pandas(sched)
-        want = ("game_id", "roof", "spread_line", "total_line", *_SCHEDULE_GAME_COLUMNS)
+        want = (
+            "game_id",
+            "roof",
+            "spread_line",
+            "total_line",
+            "gametime",
+            *_SCHEDULE_GAME_COLUMNS,
+        )
         keep = [c for c in want if c in sched.columns]
         if "game_id" not in keep:
             return {}
@@ -335,8 +388,8 @@ _FIRST_WEEKLY_ROSTER_SEASON = 2002
 def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
     """``(gsis_id, week, jersey_number)`` for *season* from the nflverse rosters.
 
-    nflfastR reads jersey numbers off ``desc`` ("12-T.Brady"); the Shield ``desc`` has
-    none, so they come from the rosters, keyed on gsis id (never on a name). Rows with a
+    The fallback of :func:`_add_jersey_numbers` for plays whose text has no numbers (most of
+    2000, weeks 16-21 of 2002), keyed on gsis id (never on a name). Rows with a
     ``week`` are the weekly roster (2002+; a trade or renumbering changes the number
     mid-season); rows with a null ``week`` are the season roster, the fallback for a
     player-week the weekly roster lacks. A key with conflicting numbers or a malformed
@@ -445,6 +498,28 @@ def _add_game_columns(
             pl.lit(None, pl.String).alias(c)
             for c in ("nfl_api_id", "start_time", "weather", "stadium")
         )
+    if season in _STADIUM_ALIAS_SEASONS:
+        games = games.with_columns(pl.col("stadium").replace(_STADIUM_ALIASES))
+    if season <= _SCHEDULED_GAME_LAST_SEASON:
+        # The schedule writes a 9:00 PM kickoff (the Monday games) as "09:00".
+        kickoff = {
+            g: ("21:00" if t == "09:00" else t) + ":00"
+            for g, m in (schedule_lookup or {}).items()
+            if (t := m.get("gametime"))
+        }
+        games = games.with_columns(
+            start_time=pl.col("game_id").replace_strict(
+                kickoff, default=None, return_dtype=pl.String
+            ),
+            stadium=pl.coalesce(
+                pl.col("game_id").replace_strict(
+                    dict(sched.select("game_id", "game_stadium").iter_rows()),
+                    default=None,
+                    return_dtype=pl.String,
+                ),
+                "stadium",
+            ),
+        )
     out = df.drop(_GAME_COLUMNS, strict=False)
     for right in (sched, games):
         assert out.schema["game_id"] == right.schema["game_id"] == pl.String
@@ -455,8 +530,18 @@ def _add_game_columns(
 
 
 def _add_jersey_numbers(df: pl.DataFrame, jerseys: pl.DataFrame | None) -> pl.DataFrame:
-    """``passer/rusher/receiver_jersey_number`` by (gsis id, week), else by gsis id from the
-    season roster, and nflfastR's ``jersey_number`` (the passer's, else the rusher's)."""
+    """Fill the four ``_JERSEY_COLUMNS`` on the plays whose text carries no numbers.
+
+    :func:`_add_player_ids` read them off the numbered text, which equals nflverse on every 2003-2025
+    play; a play with a numbered name keeps that reading, nulls included. The others take
+    ``passer/rusher/receiver_jersey_number`` from *jerseys* by (gsis id, week), else by gsis id from
+    the season roster, and nflfastR's ``jersey_number`` (the passer's, else the rusher's).
+    """
+    missing = [c for c in _JERSEY_COLUMNS if c not in df.columns]
+    if missing:
+        raise ValueError(f"_add_jersey_numbers needs {missing} from _add_player_ids")
+    text = df.select(_JERSEY_COLUMNS)
+    numbered = df.select(_NUMBERED_DESC.str.contains(_NUMBERED_NAME).fill_null(False)).to_series()
     if jerseys is None:
         jerseys = pl.DataFrame(
             schema={"gsis_id": pl.String, "week": pl.Int64, "jersey_number": pl.Int64}
@@ -480,22 +565,20 @@ def _add_jersey_numbers(df: pl.DataFrame, jerseys: pl.DataFrame | None) -> pl.Da
         )
     if out.height != df.height:
         raise ValueError(f"jersey join changed the row count: {df.height} -> {out.height}")
-    missing = [c for c in ("qb_scramble", "qb_kneel") if c not in out.columns]
-    if missing and out.height:
-        raise ValueError(f"jersey numbers need {missing} for nflverse's scramble and kneel rule")
-    if not missing:
-        # nflverse's rusher number on two kinds of row (2025: 1,221 scrambles, 452 kneels): a scramble has no
-        # rusher_id (the passer ran) yet carries the passer's number; a kneel carries none
-        out = out.with_columns(
-            pl.when(pl.col("qb_kneel") == 1)
-            .then(pl.lit(None, out.schema["rusher_jersey_number"]))
-            .when(pl.col("rusher_id").is_null() & (pl.col("qb_scramble") == 1))
-            .then(pl.col("passer_jersey_number"))
-            .otherwise(pl.col("rusher_jersey_number"))
-            .alias("rusher_jersey_number")
-        )
-    return out.with_columns(
+    # A scramble has no rusher_id (clean_pbp makes the quarterback its passer) yet carries his number
+    # as the rusher's; a kneel carries none.
+    out = out.with_columns(
+        pl.when(pl.col("qb_kneel") == 1)
+        .then(pl.lit(None, pl.Int64))
+        .when(pl.col("rusher_id").is_null() & (pl.col("qb_scramble") == 1))
+        .then("passer_jersey_number")
+        .otherwise("rusher_jersey_number")
+        .alias("rusher_jersey_number")
+    ).with_columns(
         pl.coalesce("passer_jersey_number", "rusher_jersey_number").alias("jersey_number")
+    )
+    return out.with_columns(
+        pl.when(numbered).then(text[c]).otherwise(out[c]).alias(c) for c in _JERSEY_COLUMNS
     )
 
 
@@ -545,12 +628,13 @@ def build_season(
             The build frame already satisfies enrich's
             ``NFLVERSE_FRAME_CONTRACT``.  When ``False`` (default), the raw
             build frame is written unchanged.
-        schedule_lookup: Optional ``{game_id: {roof, spread_line, total_line}}``
-            map supplying the game-level fields the Shield feed omits. ``None``
+        schedule_lookup: Optional ``{game_id: {roof, spread_line, total_line, ...}}``
+            map (:func:`_build_schedule_lookup`) supplying the game-level fields the Shield feed omits. ``None``
             (default) leaves them null — kept null-by-default so unit tests stay
             hermetic; ``main()`` builds it from the nflverse schedule.
         jersey_lookup: Optional ``(gsis_id, week, jersey_number)`` frame for the jersey
-            columns (:func:`_build_jersey_lookup`). ``None`` (default) leaves them null.
+            columns (:func:`_build_jersey_lookup`) of the plays whose text has no numbers.
+            ``None`` (default) leaves those null.
 
     Returns:
         Path to the written parquet file.
@@ -569,6 +653,8 @@ def build_season(
         df = restore_1999_identities(df)
     elif season == 2012:
         df = restore_2012_miami_rushers(df)
+    elif season in (2001, 2002) and df.height:
+        df = _fill_old_feed_targets(df)
 
     if enrich and df.height:
         from sportsdataverse.nfl.ep_wp import enrich_nfl_pbp

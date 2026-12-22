@@ -121,6 +121,8 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
 
 ## Gotchas
 
+- **Values that differ from nflverse.** [docs/nflverse-column-differences.md](docs/nflverse-column-differences.md)
+  lists the `nfl_model_pbp` values that cannot match nflverse, and why. Update it when a fix closes one.
 - **Historical ESPN coverage.** The 2014 PHI at WAS summary (400554366) lacks drives.
   Use nfl-raw's original summary, slim plays and pinned recovery inputs together.
   See [the coverage notes](docs/nfl-espn-coverage.md) before rebuilding.

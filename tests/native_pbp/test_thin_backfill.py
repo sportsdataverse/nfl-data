@@ -183,8 +183,15 @@ def test_full_length_2002_game_is_untouched(tmp_path, nflverse):
     # appended by build_season (test_player_ids.py, test_cli.py)
     after = after.drop(*_PLAYER_ID_COLUMNS, *_GAME_COLUMNS, *_JERSEY_COLUMNS)
 
+    # the 2002 stats name no target on an incompletion: build_season does (test_jersey_numbers.py)
+    target = ["receiver_player_name", "receiver_player_id"]
+    named = before["receiver_player_id"].is_not_null()
+    assert 0 < named.sum() < after["receiver_player_id"].is_not_null().sum()
+    assert_frame_equal(
+        after.filter(named).select(target), before.filter(named).select(target), check_dtypes=False
+    )
     # dtypes may widen where every game was null (Null -> the backfill's dtype); values may not move
-    assert_frame_equal(after, before, check_dtypes=False)
+    assert_frame_equal(after.drop(target), before.drop(target), check_dtypes=False)
 
 
 def test_2003_game_is_untouched_even_when_thin(tmp_path, nflverse):

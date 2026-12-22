@@ -123,6 +123,46 @@ def test_every_registry_dataset_is_written(built):
     assert set(REGISTRY) == set(ALL_ORDER)
 
 
+def test_usage_cache_checks_official_lines_without_changing_counts():
+    """Chiefs–Patriots final 401873139 captured December 22, 2026.
+
+    The projection retains 43 plays for four players from processor
+    0.2.0+d9395a22.16 and their seven independent ESPN player lines.
+    """
+    path = FIX.parent / "usage_401873139.json"
+    game = json.loads(path.read_text(encoding="utf-8"))
+    cache = build.UsageCache()
+    corrected = cache.box(game)
+    assert cache.box(game) is corrected
+    original = build.UsageCache().box({**game, "advBoxScore": None})
+
+    def players(box):
+        return {row["player_id"]: row for row in box["player_usage"]}
+
+    before, after = players(original), players(corrected)
+    assert before.keys() == after.keys()
+    assert {
+        (player, key): (value, after[player][key])
+        for player, row in before.items()
+        for key, value in row.items()
+        if value != after[player][key]
+    } == {
+        ("4683062", "rush_yards"): (14, 2),
+        ("4240391", "rush_yards"): (-1, 2),
+        ("2991662", "receiving_yards"): (43, 33),
+        ("4569173", "receiving_yards"): (33, 43),
+    }
+    for line in game["advBoxScore"]["espn_players"]:
+        row = after[line["athlete_id"]]
+        if line["category"] == "rushing":
+            assert row["rushes"] == line["rushingAttempts"]
+            assert row["rush_yards"] == line["rushingYards"]
+        else:
+            assert row["targets"] == line["receivingTargets"]
+            assert row["receptions"] == line["receptions"]
+            assert row["receiving_yards"] == line["receivingYards"]
+
+
 def test_usage_datasets_and_leaderboards(built):
     _, out = built
     for name in ("adv_player_usage", "adv_tackles", "adv_team_usage", "adv_drive_scripting"):

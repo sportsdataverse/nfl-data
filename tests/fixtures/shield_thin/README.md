@@ -45,3 +45,14 @@ nflverse_pbp.parquet is adapted from nflverse-data `pbp/play_by_play_{2000,2002}
 (https://github.com/nflverse/nflverse-data), © nflverse contributors, licensed CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). Changes: filtered to two games and trimmed to the
 columns listed above.
+
+## Opening kickoffs in 2000
+
+`opening_2000.parquet` contains the first two rows of each of 257 games in
+[the 2000 nflverse play-by-play file](https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_2000.parquet),
+© nflverse contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Source SHA-256 `595c3b0eefeb91afd6f08c629669823b31e63c34304c98faed09adf4fbd54706`.
+Select the fixture columns, then use Polars `group_by("game_id", maintain_order=True).head(2)`.
+No values were edited. There are 241 opening kicks with missing pre-play scores,
+12 games starting with a marker and four starting with a penalty. The Atlanta
+and Giants return touchdowns are six points after the kick and zero before it.

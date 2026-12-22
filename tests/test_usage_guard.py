@@ -51,5 +51,8 @@ def test_same_row_count_does_not_establish_parity(field):
 def test_duplicate_game_credits():
     games, board = _frames(2025)
     # Preserve total row count to exercise the identity check independently of the sum.
-    with pytest.raises(ValueError, match="duplicate player"):
-        verify_board("usage_players", 2025, pl.concat([games.head(1), games.head(3)]), board)
+    # A different display name must not split a known player into two identities.
+    player = games.filter(pl.col("player_id").is_not_null()).head(1)
+    renamed = player.with_columns(pl.col("player_name").str.to_uppercase())
+    with pytest.raises(ValueError, match="duplicate game credit"):
+        verify_board("usage_players", 2025, pl.concat([player, renamed, games.tail(2)]), board)

@@ -463,8 +463,17 @@ PYTHONPATH=python uv run --frozen python -m nfl_espn_build.usage_guard -s 2026 -
 
 Use `--boards DIR` to compare a new board directory against the original per-game
 files. Review every failure and confirm the inputs cover the same completed games.
+The audit rejects duplicate game credits on all eleven boards, distinguishing
+players, position groups and scripted versus non-scripted drives within a team.
 Player touch share uses the team's touches in the player's games. Where ESPN has
 no player ID the name distinguishes credits on the same team.
+
+The builder omits both files for a section with no credits, such as blocked kicks
+in a week with none. The audit treats a missing pair as an incomplete download
+by default. To verify a known empty cut, add `--cache-dir DIR` pointing to the
+builder's cached finals. It requires current finals matching the game IDs, team
+credits and play counts in `adv_team_usage`, then rebuilds the missing per-game
+section in memory. A nonempty result or a missing team reference fails the audit.
 
 ## Paper Index: deserved wins and luck
 

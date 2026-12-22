@@ -80,7 +80,7 @@ def _type_null_columns(df: pl.DataFrame) -> pl.DataFrame:
     so those are cast: that covers every Null column of the 1999-2026 release. Another all-null
     column (a test build's ``desc``, ``roof`` without a schedule lookup) is left as it is.
     """
-    target = {}
+    target: dict[str, type[pl.DataType]] = {}
     for c, dt in df.schema.items():
         if dt != pl.Null:
             continue
@@ -339,16 +339,20 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
     none, so they come from the rosters, keyed on gsis id (never on a name). Rows with a
     ``week`` are the weekly roster (2002+; a trade or renumbering changes the number
     mid-season); rows with a null ``week`` are the season roster, the fallback for a
-    player-week the weekly roster lacks. A key with two numbers keeps one row with a null
-    number, so it stays null rather than falling back to the season roster.
+    player-week the weekly roster lacks. A key with conflicting numbers or a malformed
+    number retains a null entry, blocking an incorrect season fallback.
     Degrades to ``None`` (null jersey columns) with a ``RuntimeWarning`` if a roster
     can't be loaded.
     """
 
     def _one_number(r: pl.DataFrame, key: list[str]) -> pl.DataFrame:
-        r = r.filter(
-            pl.col("gsis_id").is_not_null() & pl.col("jersey_number").is_not_null()
-        ).unique()
+        # Filter source nulls first. A non-numeric value (e.g. WAS week 8, 2006:
+        # "59A") must still count as a weekly hit, even though its number is unknown.
+        r = (
+            r.drop_nulls(["gsis_id", "jersey_number"])
+            .with_columns(pl.col("jersey_number").cast(pl.Int64, strict=False))
+            .unique()
+        )
         ambiguous = pl.len().over(key) > 1
         return r.with_columns(
             pl.when(ambiguous.not_()).then("jersey_number").alias("jersey_number")
@@ -357,7 +361,7 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
     try:
         from sportsdataverse.nfl import load_nfl_rosters, load_nfl_weekly_rosters
 
-        cols = [pl.col("gsis_id").cast(pl.String), pl.col("jersey_number").cast(pl.Int64)]
+        cols = [pl.col("gsis_id").cast(pl.String), pl.col("jersey_number")]
         out = _one_number(load_nfl_rosters([season]).select(cols), ["gsis_id"]).select(
             "gsis_id", pl.lit(None, pl.Int64).alias("week"), "jersey_number"
         )

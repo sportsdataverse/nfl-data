@@ -33,6 +33,7 @@ from nfl_espn_build.process import load_season_finals
 from nfl_espn_build.reshape import bind_games, flat_block_frame
 from nfl_espn_build.reshapers import RESHAPERS
 from nfl_espn_build.tendencies import (
+    COUNTED_SEASON_TYPES,
     FRANCHISE_TEAM_IDS,
     coach_careers,
     coach_tendencies,
@@ -73,6 +74,14 @@ def is_exhibition(game: dict[str, Any]) -> bool:
             ids.add(int(raw))
     # a competitor without an id says nothing; only a known non-franchise side does
     return bool(ids) and not ids <= FRANCHISE_TEAM_IDS
+
+
+def is_counted(game: dict[str, Any]) -> bool:
+    """Whether a final belongs in a season number: regular season or postseason, not the Pro Bowl.
+
+    nfl-raw's library holds the preseason from 2026 on (49 games that year).
+    """
+    return game.get("season_type") in COUNTED_SEASON_TYPES and not is_exhibition(game)
 
 
 def team_names(finals: list[dict[str, Any]]) -> pl.DataFrame:
@@ -172,8 +181,8 @@ def dataset_frame(
     if spec.tendencies == "careers":
         raise ValueError("coach_careers is cut from the written coach seasons; use build_season")
     for game in finals:
-        if spec.aggregate and is_exhibition(game):
-            continue  # the Pro Bowl never enters a season leaderboard
+        if spec.aggregate and not is_counted(game):
+            continue  # neither the preseason nor the Pro Bowl enters a season leaderboard
         if spec.usage_section is not None:
             frames.append(flat_block_frame(usage.box(game).get(spec.usage_section), game))
         elif spec.block is not None:

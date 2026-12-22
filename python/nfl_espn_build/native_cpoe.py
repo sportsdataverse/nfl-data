@@ -212,9 +212,9 @@ def _recent(final: dict[str, Any], now: datetime) -> bool:
 
 def counted_games(finals: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The regular-season and postseason games: the native season holds no preseason and no Pro Bowl."""
-    from nfl_espn_build.build import is_exhibition
+    from nfl_espn_build.build import is_counted
 
-    return [f for f in finals if f.get("season_type") in (2, 3) and not is_exhibition(f)]
+    return [f for f in finals if is_counted(f)]
 
 
 def check_games(games: list[dict[str, Any]], have: set[str], season: int, now: datetime) -> None:

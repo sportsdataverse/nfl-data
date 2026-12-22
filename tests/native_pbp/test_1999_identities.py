@@ -4,8 +4,13 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from native_pbp.cli import _PLAYER_ID_COLUMNS
-from native_pbp.identities import restore_1999_identities
+from native_pbp.cli import (
+    _JERSEY_COLUMNS,
+    _PLAYER_ID_COLUMNS,
+    _add_player_ids,
+    _reread_jersey_numbers,
+)
+from native_pbp.identities import _LEDGER, restore_1999_identities
 
 CAPTURE = Path(__file__).parents[1] / "fixtures" / "shield_1999.parquet"
 KEYS = ["game_id", "play_id"]
@@ -67,6 +72,30 @@ def test_aliases_match_clean_pbp_without_cross_game_leakage(plays):
     assert runs.height == runs["passer_id"].null_count() == 5
     other = after.filter(pl.col("game_id") == "1999_10_DET_ARI", pl.col("play_id") == 787)
     assert other["receiver_id"].to_list() == [None]
+
+
+def test_repaired_names_carry_their_jersey_number(plays):
+    _, before, after = plays
+    # The capture has neither column. clean_pbp needs both present, and the numbers come from the text alone.
+    extra = {"season": pl.lit(1999), "posteam": pl.lit(None, pl.String)}
+    before, after = (d.with_columns(**extra) for d in (before, after))
+    stale = _add_player_ids(before).select(*KEYS, *_JERSEY_COLUMNS)
+    fixed = _reread_jersey_numbers(after.join(stale, on=KEYS, how="left", maintain_order="left"))
+    # Shield's own box number for each repaired role is the oracle.
+    ledger = pl.read_csv(_LEDGER).filter(pl.col("role") != "td").select(*KEYS, "role", "jersey")
+    for role, missing in (("passer", 169), ("receiver", 142), ("rusher", 98)):
+        col = f"{role}_jersey_number"
+        rows = ledger.filter(pl.col("role") == role).drop("role")
+        assert rows.join(stale, on=KEYS)[col].null_count() >= missing
+        got = rows.join(fixed, on=KEYS).filter(pl.col(col).is_not_null())
+        assert got.height >= missing
+        assert got["jersey"].equals(got[col])
+    # no number read before the repair is lost
+    for col in _JERSEY_COLUMNS:
+        kept = stale[col].is_not_null()
+        assert fixed[col].filter(kept).null_count() == 0
+    # nothing but the numbers moves
+    assert fixed.select(after.columns).equals(after)
 
 
 def test_shared_jersey_and_scoring_roles(plays):

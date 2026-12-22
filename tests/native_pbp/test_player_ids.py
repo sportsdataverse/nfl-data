@@ -16,7 +16,12 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from native_pbp.cli import _PLAYER_ID_COLUMNS, _add_player_ids, build_season
+from native_pbp.cli import (
+    _JERSEY_COLUMNS,
+    _PLAYER_ID_COLUMNS,
+    _add_player_ids,
+    build_season,
+)
 
 FIX = Path(__file__).parent.parent / "fixtures" / "receiver_targets"
 THROWN = (pl.col("pass_attempt") == 1) & (pl.col("sack") == 0)
@@ -40,8 +45,8 @@ def test_receiver_id_matches_nflverse(name, season, thrown_null_before):
     # a target is named on all but a handful of throws (throwaways, spikes, no "to X")
     assert out.filter(THROWN)["receiver_id"].null_count() < 20
     # appended, nothing else touched
-    assert out.columns == [*plays.columns, *_PLAYER_ID_COLUMNS]
-    assert out.drop(_PLAYER_ID_COLUMNS).equals(plays)
+    assert out.columns == [*plays.columns, *_PLAYER_ID_COLUMNS, *_JERSEY_COLUMNS]
+    assert out.drop(_PLAYER_ID_COLUMNS, _JERSEY_COLUMNS).equals(plays)
 
 
 def test_passer_rusher_match_nflverse_but_for_charted_scrambles():

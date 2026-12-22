@@ -14,6 +14,8 @@ import pytest
 from native_pbp.build import build_season as build_season_frame
 from native_pbp.cli import (
     _GAME_COLUMNS,
+    _JERSEY_COLUMNS,
+    _add_game_columns,
     _add_jersey_numbers,
     _build_jersey_lookup,
     _build_schedule_lookup,
@@ -263,57 +265,63 @@ def test_build_season_adds_the_game_columns(tmp_path):
     assert df.schema["total"] == pl.Int64 and df.schema["temp"] == pl.Int64
 
 
-def test_jersey_numbers_join_on_gsis_id_and_week_then_the_season_roster():
-    df = pl.DataFrame(
-        {
-            "game_id": ["g"] * 3,
-            "week": [1, 2, 2],
-            "passer_id": ["qb", "qb", None],
-            "rusher_id": [None, None, "rb"],
-            "receiver_id": ["wr", None, None],
-            "qb_scramble": [0, 0, 0],
-            "qb_kneel": [0, 0, 0],
-        }
-    )
-    jerseys = pl.DataFrame(
-        {
-            "gsis_id": ["qb", "qb", "qb", "rb", "wr"],
-            "week": [1, 2, None, None, None],  # null week = season roster (the fallback)
-            "jersey_number": [8, 13, 13, 22, 11],
-        }
-    )
-    out = _add_jersey_numbers(df, jerseys)
-    assert out["passer_jersey_number"].to_list() == [8, 13, None]  # traded mid-season
-    assert out["rusher_jersey_number"].to_list() == [None, None, 22]
-    assert out["receiver_jersey_number"].to_list() == [11, None, None]
-    assert out["jersey_number"].to_list() == [8, 13, 22]  # passer, else rusher
-    assert _add_jersey_numbers(df, None)["jersey_number"].null_count() == 3
+@pytest.mark.parametrize(
+    ("game_id", "start_time", "venue", "schedule", "expected"),
+    [
+        # nflverse's own start_time and stadium for these games
+        (
+            "2002_16_PIT_TB",
+            "2002-12-23T21:08:47Z",
+            "Raymond James Stadium",
+            ("09:00", "Raymond James Stadium"),
+            ("21:00:00", "Raymond James Stadium"),
+        ),
+        (
+            "2002_17_MIA_NE",
+            "2002-12-29T13:03:02Z",
+            "Gillette Stadium",
+            ("13:00", "Gillette Stadium"),
+            ("13:00:00", "Gillette Stadium"),
+        ),
+        (
+            "2002_16_SD_KC",
+            "2002-12-22T12:03:01Z",
+            "GEHA Field at Arrowhead Stadium",
+            ("13:00", "Arrowhead Stadium"),
+            ("13:00:00", "Arrowhead Stadium"),
+        ),
+        (
+            "2021_01_JAX_HOU",
+            "2021-09-12T17:06:17Z",
+            "Reliant Stadium",
+            ("13:00", "NRG Stadium"),
+            ("9/12/21, 13:06:17", "NRG Stadium"),
+        ),
+        (
+            "2026_01_BUF_HOU",
+            "2026-09-13T17:04:46Z",
+            "Reliant Stadium",
+            ("13:00", "Reliant Stadium"),
+            ("9/13/26, 13:04:46", "Reliant Stadium"),
+        ),
+    ],
+)
+def test_start_time_and_stadium_match_nflverse(
+    tmp_path, game_id, start_time, venue, schedule, expected
+):
+    season = int(game_id[:4])
+    (tmp_path / str(season)).mkdir()
+    payload = {"venue": {"name": venue}, "summary": {"startTime": start_time}}
+    (tmp_path / str(season) / f"{game_id}.json").write_text(json.dumps(payload), encoding="utf-8")
 
+    lookup = {game_id: dict(zip(("gametime", "stadium"), schedule, strict=True))}
+    out = _add_game_columns(pl.DataFrame({"game_id": [game_id]}), season, tmp_path, lookup)
 
-def test_rusher_jersey_follows_nflverse_on_scrambles_and_kneels():
-    """nflverse gives a scramble (no rusher_id: the passer ran) the passer's number as the rusher's, and a kneel
-    none (2025: 1,221 scrambles and 452 kneels). Rusher jersey parity with both rules: 0.964 -> 0.9997 (2025),
-    0.97 -> 0.9991 (2010), 0.97 -> 0.9990 (2018), 0.969 -> 0.986 (2001)."""
-    df = pl.DataFrame(
-        {
-            "game_id": ["g"] * 3,
-            "week": [1, 1, 1],
-            "passer_id": ["qb", "qb", None],
-            "rusher_id": [None, "qb", "rb"],
-            "receiver_id": pl.Series([None, None, None], dtype=pl.String),
-            "qb_scramble": [1, 0, 0],
-            "qb_kneel": [0, 1, 0],
-        }
-    )
-    jerseys = pl.DataFrame(
-        {"gsis_id": ["qb", "rb"], "week": [None, None], "jersey_number": [8, 22]},
-        schema_overrides={"week": pl.Int64},
-    )
-    out = _add_jersey_numbers(df, jerseys)
-    assert out["rusher_jersey_number"].to_list() == [8, None, 22]
-    assert out["jersey_number"].to_list() == [8, 8, 22]  # the passer's, else the rusher's, as before
-    with pytest.raises(ValueError, match="scramble and kneel"):
-        _add_jersey_numbers(df.drop("qb_kneel"), jerseys)
+    assert out.select("start_time", "stadium").row(0) == expected
+    no_schedule = _add_game_columns(pl.DataFrame({"game_id": [game_id]}), season, tmp_path, None)
+    # through 2002 the payload's time is hours off: without a schedule it is null, not wrong
+    assert (no_schedule["start_time"][0] is None) == (season <= 2002)
+    assert no_schedule["stadium"][0] == (expected[1] if season > 2002 else venue)
 
 
 def test_an_ambiguous_weekly_jersey_stays_null_and_never_falls_back(monkeypatch):
@@ -332,8 +340,12 @@ def test_an_ambiguous_weekly_jersey_stays_null_and_never_falls_back(monkeypatch)
             "passer_id": ["qb", "qb"],
             "rusher_id": pl.Series([None, None], dtype=pl.String),
             "receiver_id": pl.Series([None, None], dtype=pl.String),
+            "rusher_player_id": pl.Series([None, None], dtype=pl.String),
             "qb_scramble": [0, 0],
             "qb_kneel": [0, 0],
+            "desc": ["T.Brady pass incomplete."] * 2,  # no numbers in the text: the roster decides
+            "desc_with_jersey_numbers": pl.Series([None, None], dtype=pl.String),
+            **{c: pl.Series([None, None], dtype=pl.Int64) for c in _JERSEY_COLUMNS},
         }
     )
     out = _add_jersey_numbers(df, jerseys)

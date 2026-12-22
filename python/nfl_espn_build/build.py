@@ -45,6 +45,10 @@ from nfl_espn_build.usage_guard import DETAIL_BY_BOARD, verify_board
 log = logging.getLogger(__name__)
 
 
+class UsageGateError(ValueError):
+    """A usage input or board failed validation. Hold this season only."""
+
+
 def _resolve_block(game: dict[str, Any], path: tuple[str, ...]) -> Any:
     node: Any = game
     for k in path:
@@ -405,7 +409,10 @@ def build_season(
     """
     boards = any(REGISTRY[name].aggregate for name in datasets)
     if boards:
-        finals = load_season_finals(cache_dir, season, strict=True)
+        try:
+            finals = load_season_finals(cache_dir, season, strict=True)
+        except ValueError as exc:
+            raise UsageGateError(f"season {season}: {exc}") from exc
     else:
         finals = load_season_finals(cache_dir, season)
     attach_crosswalk(finals, store, season)
@@ -447,7 +454,7 @@ def build_season(
             try:
                 verify_board(name, season, detail, df, exhibitions)
             except ValueError as exc:
-                raise ValueError(f"season {season} {name}: {exc}") from exc
+                raise UsageGateError(f"season {season} {name}: {exc}") from exc
         path = write_dataset(df, spec, season, out)
         written[name] = path
         if name == "qa":

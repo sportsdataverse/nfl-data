@@ -508,9 +508,35 @@ def test_leaderboards_only_ignore_stale_detail_and_reject_wrong_counts(built, tm
         return df.with_columns(pl.col("games") + 1) if spec.dataset == "usage_teams" else df
 
     monkeypatch.setattr(build, "dataset_frame", corrupted)
-    with pytest.raises(ValueError, match="2025 usage_teams"):
-        main(args)
+    assert main(args) == 1
     assert not sent  # the earlier player board could not escape before the later failure
+
+
+def test_usage_refusal_keeps_only_completed_seasons_for_paper_index(built, tmp_path, monkeypatch):
+    from nfl_espn_build import cli
+
+    cache, _ = built
+    out = tmp_path / "out"
+    receipt = tmp_path / "completed"
+    calls = []
+
+    def checked(datasets, season, **kwargs):
+        calls.append(season)
+        if season == 2024:
+            raise build.UsageGateError("bad board")
+        return build.build_season(["pbp"], season, **kwargs)
+
+    monkeypatch.setattr(cli, "build_season", checked)
+    args = [
+        "--dataset", "all", "-s", "2024", "-e", "2025", "--no-process", "--no-careers",
+        "--raw-dir", str(FIX), "--cache-dir", str(cache), "--out", str(out),
+        "--completed-pbp", str(receipt),
+    ]
+    assert main(args) == 1
+    assert calls == [2024, 2025]
+    assert receipt.read_text().splitlines() == ["2025"]
+    with pytest.raises(FileExistsError):
+        main(args)
 
 
 def test_partial_cache_cannot_validate_its_own_partial_board(built, tmp_path):
@@ -1289,3 +1315,38 @@ def test_shim_rejects_a_dataset_override():
 
     with pytest.raises(SystemExit, match="ambiguous"):
         _shim.run_dataset("pbp", ["--dataset", "drives", "-s", "2025"])
+
+
+def test_usage_guard_requires_proof_for_missing_pairs(built, tmp_path, capsys):
+    from nfl_espn_build import usage_guard
+
+    # Dallas at Philadelphia had no blocked kick. Neither file was written.
+    cache, out = built
+    args = ["--out", str(out), "-s", "2025"]
+    assert usage_guard.main(args) == 1
+    assert "FAIL 2025 usage_st_blocks" in capsys.readouterr().out
+    assert usage_guard.main([*args, "--cache-dir", str(tmp_path)]) == 1
+    assert usage_guard.main([*args, "--cache-dir", str(cache)]) == 0
+
+    # Simulate losing both files of a nonempty pair without touching the shared fixture.
+    for source in ("adv_team_usage", "usage_teams"):
+        path = build.output_path(REGISTRY[source], 2025, tmp_path)
+        path.parent.mkdir(parents=True)
+        path.write_bytes(build.output_path(REGISTRY[source], 2025, out).read_bytes())
+    assert usage_guard.main(["--out", str(tmp_path), "-s", "2025", "--cache-dir", str(cache)]) == 1
+    assert "FAIL 2025 usage_players" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "name", [n for n in config.USAGE_LEADERBOARD_ORDER if n != "usage_st_blocks"]
+)
+def test_duplicate_usage_credits_do_not_count_as_games(built, name):
+    from nfl_espn_build.usage_guard import DETAIL_BY_BOARD, verify_board
+
+    _, out = built
+    detail = pl.read_parquet(build.output_path(REGISTRY[DETAIL_BY_BOARD[name]], 2025, out))
+    board = pl.read_parquet(build.output_path(REGISTRY[name], 2025, out))
+    # Even a matching sum of game counts cannot justify duplicate game credits.
+    with pytest.raises(ValueError, match="duplicate"):
+        doubled = board.with_columns(pl.col("games") * 2)
+        verify_board(name, 2025, pl.concat([detail, detail]), doubled)

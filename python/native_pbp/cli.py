@@ -91,6 +91,29 @@ def _type_null_columns(df: pl.DataFrame) -> pl.DataFrame:
     return df.with_columns([pl.col(c).cast(dt) for c, dt in target.items()])
 
 
+def _restore_2000_opening_scores(nv: pl.DataFrame) -> pl.DataFrame:
+    """Restore only the missing pre-kick score on first-row opening kicks.
+
+    Two of these kicks went for touchdowns. Team totals on the kickoff row
+    already include the return, so using them would award six points early.
+    """
+    scores = ("posteam_score", "defteam_score", "score_differential")
+    opening = (
+        pl.col("game_id").is_first_distinct()
+        & (pl.col("season") == 2000)
+        & (pl.col("qtr") == 1)
+        & (pl.col("game_seconds_remaining") == 3600)
+        & (pl.col("play_type") == "kickoff")
+        & (pl.col("kickoff_attempt") == 1)
+        & pl.col("posteam").is_not_null()
+        & pl.all_horizontal(pl.col(scores).is_null())
+    )
+    return nv.with_columns(
+        pl.when(opening).then(pl.lit(0, dtype=nv.schema[c])).otherwise(pl.col(c)).alias(c)
+        for c in scores
+    )
+
+
 def _backfill_thin_games(df: pl.DataFrame, season: int, raw_dir: str | Path) -> pl.DataFrame:
     """Swap Shield stub games for nflverse pbp rows conformed to the build schema.
 
@@ -128,6 +151,8 @@ def _backfill_thin_games(df: pl.DataFrame, season: int, raw_dir: str | Path) -> 
         if dt == pl.String and (c in ("posteam", "defteam") or c.endswith("_team"))
     ]
     nv = nv.with_columns(pl.col(team_cols).replace({"": None}))
+    if season == 2000:
+        nv = _restore_2000_opening_scores(nv)
     target = {c: pl.Int64 if c in _INT64_YARDS else dt for c, dt in df.schema.items()}
     # polars' strict cast truncates 1.5 -> 1 silently: refuse a fractional float bound for Int64
     to_int = [

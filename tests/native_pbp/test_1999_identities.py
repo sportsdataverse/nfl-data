@@ -1,0 +1,95 @@
+"""Real 1999 Shield plays and independent player oracles. See tests/fixtures/shield_1999.md."""
+
+from pathlib import Path
+
+import polars as pl
+import pytest
+from native_pbp.cli import _PLAYER_ID_COLUMNS
+from native_pbp.identities import restore_1999_identities
+
+CAPTURE = Path(__file__).parents[1] / "fixtures" / "shield_1999.parquet"
+KEYS = ["game_id", "play_id"]
+
+
+@pytest.fixture(scope="module")
+def plays():
+    capture = pl.read_parquet(CAPTURE)
+    before = capture.select([c for c in capture.columns if not c.endswith(("_nv", "_r"))])
+    return capture, before, restore_1999_identities(before)
+
+
+def test_every_recovered_role_matches_nflverse_and_preserves_the_play(plays):
+    oracle, before, after = plays
+    assert after.schema == before.schema
+    assert after.select(*KEYS, "qb_scramble").equals(before.select(*KEYS, "qb_scramble"))
+    assert after.height == after.n_unique(KEYS) == 372
+    touched = before["desc"].ne_missing(after["desc"])
+    assert touched.sum() == 366
+    assert touched.equals(
+        before["desc_with_jersey_numbers"].ne_missing(after["desc_with_jersey_numbers"])
+    )
+    assert before.filter(~touched).equals(after.filter(~touched))
+    for role, count in (("passer", 169), ("receiver", 142), ("rusher", 114), ("td", 19)):
+        pid, name = f"{role}_player_id", f"{role}_player_name"
+        changed = before[pid].ne_missing(after[pid])
+        assert changed.sum() == count
+        assert changed.equals(before[name].ne_missing(after[name]))
+        for col in (pid, name):
+            assert after[col].filter(changed).equals(oracle[col + "_nv"].filter(changed))
+        for player, text, jersey_text, reference in zip(
+            after[name].filter(changed),
+            after["desc"].filter(changed),
+            after["desc_with_jersey_numbers"].filter(changed),
+            oracle["desc_nv"].filter(changed),
+            strict=True,
+        ):
+            assert text.count(player) == jersey_text.count(player) == reference.count(player) > 0
+
+
+def test_aliases_match_clean_pbp_without_cross_game_leakage(plays):
+    oracle, before, after = plays
+    for col in _PLAYER_ID_COLUMNS:
+        changed = before[col].ne_missing(after[col])
+        assert changed.sum() == {"passer": 176, "rusher": 107, "receiver": 142}[col.split("_")[0]]
+        assert after[col].filter(changed).equals(oracle[col + "_r"].filter(changed))
+    # Seven recovered rushing stats are scrambles. nflfastR #536 assigns the
+    # player to the passer alias, including the six charted after the fact.
+    scramble = after.filter(
+        pl.col("qb_scramble") == 1,
+        pl.col("rusher_player_id").is_not_null(),
+        before["desc"].ne_missing(after["desc"]),
+    )
+    assert scramble.height == 7
+    assert scramble["passer_id"].equals(scramble["rusher_player_id"])
+    assert scramble["rusher_id"].null_count() == 7
+    # Faulk's pass in STL at DET must not supply a passer on other carries.
+    runs = after.filter(pl.col("rusher_player_name") == "M.Faulk", pl.col("qb_scramble") == 1)
+    assert runs.height == runs["passer_id"].null_count() == 5
+    other = after.filter(pl.col("game_id") == "1999_10_DET_ARI", pl.col("play_id") == 787)
+    assert other["receiver_id"].to_list() == [None]
+
+
+def test_shared_jersey_and_scoring_roles(plays):
+    _, before, after = plays
+    game = before.filter(pl.col("game_id") == "1999_09_STL_DET")
+    subset = restore_1999_identities(game.reverse())
+    assert subset.equals(after.filter(pl.col("game_id") == "1999_09_STL_DET").reverse())
+    collisions = subset.filter(pl.col("play_id").is_in([1136, 1838, 2286, 3375, 3808]))
+    assert collisions.height == 5
+    for desc in collisions["desc"]:
+        assert desc.count("M.Faulk") == 1
+        assert "[28]" in desc.split("yards (")[-1]
+    td = after.filter(pl.col("game_id") == "1999_01_DAL_WAS", pl.col("play_id") == 465)
+    assert td.select("passer_player_name", "receiver_player_name", "td_player_name").row(0) == (
+        "T.Aikman",
+        "D.LaFleur",
+        "D.LaFleur",
+    )
+
+
+def test_reject_duplicate_or_already_reconciled_captures(plays):
+    _, before, after = plays
+    with pytest.raises(ValueError, match="Duplicate"):
+        restore_1999_identities(pl.concat([before, before]))
+    with pytest.raises(ValueError, match="play changed"):
+        restore_1999_identities(after)

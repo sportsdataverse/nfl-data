@@ -28,6 +28,7 @@ import polars as pl
 from nfl_espn_build.config import processing_version
 
 from native_pbp.build import build_season as _build_season
+from native_pbp.identities import restore_1999_identities
 from native_pbp.playstats import build_playstats_season as _build_playstats_season
 
 #: api.nfl.com weekly-game-details ships only drive summaries for these seasons:
@@ -532,6 +533,8 @@ def build_season(
     df = _backfill_thin_games(df, season, raw_dir)
     df = _add_sdv_extras(df)
     df = _add_player_ids(df)
+    if season == 1999:
+        df = restore_1999_identities(df)
 
     if enrich and df.height:
         from sportsdataverse.nfl.ep_wp import enrich_nfl_pbp

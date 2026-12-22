@@ -110,7 +110,18 @@ from importlib import metadata
 #:     The models are fetched at run time from a mutable release, so neither the lock nor this rev pins
 #:     them: rev 16 means fd_model.ubj sha256:a14f3e1e71fb... and wp_model.ubj sha256:912dacb9d8c1...
 #:     (nfl_model_artifacts, uploaded 2026-12-03 07:36Z). Replacing either asset needs a new rev.
-SCHEMA_REV = 16
+#: 17: the lock moves to sdv-py main 46439fa261 (0.2.0), the December 2026 rebuild. Measured on offline
+#:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16), before
+#:     the EP refit: every season keeps its rows and columns, except the two marker rows of the cancelled
+#:     2022_17_BUF_CIN, which nflverse does not have either. 1999-2025 move wp / vegas_wp on 4400-5400 rows a
+#:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to
+#:     nflverse on those rows halves, 0.0236 to 0.0118 in wp. ``rush`` / ``rush_epa`` move on 260-460 rows a
+#:     season (runs a penalty wiped out, ``native_pbp.cli._rush_from_rusher``), and jersey numbers, stadium
+#:     names and the 1999-2005 feed columns follow nflverse (#1782). ep, epa and cp do not move. The ESPN
+#:     family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage
+#:     tables settle yards against ESPN's own player lines (#1829, ``build.UsageCache.box``). Every 16 final
+#:     must rebuild, espn_nfl_* included (one rev covers both).
+SCHEMA_REV = 17
 
 
 @functools.lru_cache(maxsize=1)

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 import polars as pl
+from native_pbp.identities import identity_problems
 
 # Completed in the schedule but with no play data anywhere (CLAUDE.md "Shield thin games").
 KNOWN_ABSENT = frozenset({"2000_03_SD_KC", "2000_06_BUF_MIA"})
@@ -64,7 +65,7 @@ def check_dir(
     if schedule_fn is None:
         from sportsdataverse.nfl import load_nfl_schedule as schedule_fn
     schedule = schedule_fn(seasons=sorted(seasons))
-    problems = []
+    problems = identity_problems(parquet_dir)
     for season, f in seasons.items():
         problems += season_problems(
             season, pl.read_parquet(f, columns=["game_id", "week"]), schedule

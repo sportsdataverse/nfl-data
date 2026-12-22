@@ -268,6 +268,17 @@ def _add_player_ids(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _reread_jersey_numbers(df: pl.DataFrame) -> pl.DataFrame:
+    """Read the ``_JERSEY_COLUMNS`` again once a repair has put names into the numbered text.
+
+    :func:`_add_player_ids` ran while the text still said ``[83]``; it says ``83-A.Connell`` now. Only the
+    numbers are taken from the second pass, and a number the first pass read is kept where the second has
+    none ("27-A.al-Jabbar" does not match nflfastR's name pattern).
+    """
+    again = _add_player_ids(df)
+    return df.with_columns(again[c].fill_null(df[c]) for c in _JERSEY_COLUMNS)
+
+
 def _fill_old_feed_targets(df: pl.DataFrame) -> pl.DataFrame:
     """Name the target on the 2001-2002 passes whose Shield stats carry none.
 
@@ -651,6 +662,7 @@ def build_season(
     df = _add_player_ids(df)
     if season == 1999:
         df = restore_1999_identities(df)
+        df = _reread_jersey_numbers(df)
     elif season == 2012:
         df = restore_2012_miami_rushers(df)
     elif season in (2001, 2002) and df.height:

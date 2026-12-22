@@ -14,11 +14,24 @@ _KEYS = ["game_id", "play_id"]
 _PLACEHOLDER = ("XX-0000001", "K.Abdul-Jabbar")
 
 
+def _columns() -> list[str]:
+    columns = [*_KEYS, *_TEXT, "qb_scramble"]
+    for role in ("passer", "rusher", "receiver", "td"):
+        columns.extend((f"{role}_player_id", f"{role}_player_name"))
+        if role != "td":
+            columns.extend((role, f"{role}_id"))
+    return columns
+
+
 def context(row: dict) -> str:
     """Bind the reviewed token replacements to both unedited descriptions and scramble flag."""
     return hashlib.sha256(
         "\0".join([*(row[c] or "" for c in _TEXT), str(row["qb_scramble"])]).encode()
     ).hexdigest()
+
+
+def _alias(role: str, row: dict) -> str:
+    return "passer" if role == "rusher" and row["qb_scramble"] == 1 else role
 
 
 def _repair(row: dict, entry: dict, mentions: dict) -> None:
@@ -43,7 +56,7 @@ def _repair(row: dict, entry: dict, mentions: dict) -> None:
     if role == "td":
         return
     # nflfastR #536: a charted scramble has a rusher stat and a passer alias.
-    alias = "passer" if role == "rusher" and row["qb_scramble"] == 1 else role
+    alias = _alias(role, row)
     if (row[f"{alias}_id"], row[alias]) not in (old, (None, None), (pid, name)):
         raise ValueError(f"Conflicting {alias} alias on {row['game_id']} {row['play_id']}")
     row[f"{alias}_id"], row[alias] = pid, name
@@ -74,12 +87,7 @@ def restore_1999_identities(df: pl.DataFrame) -> pl.DataFrame:
         return df
     if selected.n_unique(_KEYS) != selected.height:
         raise ValueError("Duplicate 1999 Shield play key")
-    columns = [*_KEYS, *_TEXT, "qb_scramble"]
-    for role in ("passer", "rusher", "receiver", "td"):
-        columns.extend((f"{role}_player_id", f"{role}_player_name"))
-        if role != "td":
-            columns.extend((role, f"{role}_id"))
-    selected = selected.select(columns)
+    selected = selected.select(_columns())
     repairs = ledger.rows_by_key(_KEYS, named=True)
     rows = selected.to_dicts()
     for row in rows:
@@ -92,3 +100,36 @@ def restore_1999_identities(df: pl.DataFrame) -> pl.DataFrame:
                 raise ValueError(f"1999 Shield play changed, review {key} before rebuilding")
             _repair(row, entry, mentions)
     return df.update(pl.DataFrame(rows, schema=selected.schema), on=_KEYS)
+
+
+def identity_problems(parquet_dir: str | Path) -> list[str]:
+    """Require every reviewed play and role at publication, even for game-complete files."""
+    path = Path(parquet_dir) / "model_pbp_1999.parquet"
+    if not path.exists():
+        return []
+    ledger = pl.read_csv(_LEDGER)
+    if ledger.height != 444 or ledger.n_unique([*_KEYS, "role"]) != 444:
+        return ["1999: expected 444 distinct reviewed Shield roles"]
+    plays = pl.read_parquet(path, columns=_columns()).join(
+        ledger.select(_KEYS), on=_KEYS, how="semi"
+    )
+    expected = ledger.n_unique(_KEYS)
+    found = plays.n_unique(_KEYS)
+    if found != expected or plays.height != found:
+        return [
+            f"1999: expected {expected} reviewed Shield plays, found {found} distinct in {plays.height} rows"
+        ]
+    rows = plays.rows_by_key(_KEYS, named=True, unique=True)
+    problems = []
+    for entry in ledger.iter_rows(named=True):
+        game, play, role = entry["game_id"], entry["play_id"], entry["role"]
+        row = rows[game, play]
+        player = entry["player_id"], entry["player_name"]
+        alias = _alias(role, row)
+        if (
+            (row[f"{role}_player_id"], row[f"{role}_player_name"]) != player
+            or (role != "td" and (row[f"{alias}_id"], row[alias]) != player)
+            or any(entry["player_name"] not in (row[c] or "") for c in _TEXT)
+        ):
+            problems.append(f"1999: missing reviewed {role} identity on {game} {play}")
+    return problems

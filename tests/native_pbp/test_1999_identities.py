@@ -93,3 +93,30 @@ def test_reject_duplicate_or_already_reconciled_captures(plays):
         restore_1999_identities(pl.concat([before, before]))
     with pytest.raises(ValueError, match="play changed"):
         restore_1999_identities(after)
+
+
+def test_publication_requires_every_reviewed_play_and_role(plays, tmp_path):
+    from native_pbp.identities import identity_problems
+    from nfl_model_publish import cli
+
+    _, before, after = plays
+    path = tmp_path / "model_pbp_1999.parquet"
+    after.write_parquet(path)
+    assert identity_problems(tmp_path) == []
+    # Drop a real scoring play while retaining every game in the capture.
+    scoring = (pl.col("game_id") == "1999_01_DAL_WAS") & (pl.col("play_id") == 465)
+    subset = after.filter(~scoring)
+    assert set(subset["game_id"]) == set(after["game_id"])
+    subset.write_parquet(path)
+    assert "found 365 distinct" in identity_problems(tmp_path)[0]
+    for command in ("pbp", "seasons"):
+        assert cli.main([command, "--dry-run", "--parquet-dir", str(tmp_path)]) == 1
+
+    pl.concat([after, after.filter(scoring)]).write_parquet(path)
+    assert "366 distinct in 367 rows" in identity_problems(tmp_path)[0]
+    # The original play has the right key but lacks all three recovered roles.
+    pl.concat([subset, before.filter(scoring)]).write_parquet(path)
+    assert set(identity_problems(tmp_path)) == {
+        f"1999: missing reviewed {role} identity on 1999_01_DAL_WAS 465"
+        for role in ("passer", "receiver", "td")
+    }

@@ -225,7 +225,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     fr = sub.add_parser(
         "freshness",
-        help="Exit 1 if a built model_pbp season is behind its schedule's completed games "
+        help="Exit 1 if a season lacks completed games or reviewed 1999 player repairs "
         "(run before publishing).",
     )
     fr.add_argument(
@@ -359,6 +359,15 @@ def _print_result(res: dict, repo: str, dry_run: bool) -> None:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    # Direct uploads can bypass the workflow's separate schedule freshness step.
+    if args.cmd == "pbp" or (args.cmd == "seasons" and (args.publish or args.dry_run)):
+        from native_pbp.identities import identity_problems
+
+        problems = identity_problems(args.parquet_dir)
+        if problems:
+            for problem in problems[:5]:
+                print(f"refusing to publish: {problem}")
+            return 1
     if args.cmd == "artifacts":
         if args.tag == "nfl_model_artifacts":  # its uploads would not be in the bundle's MANIFEST.json
             print("artifacts: models publish to nfl_model_artifacts with `nfl_model_publish bundle`; "
@@ -417,7 +426,7 @@ def main(argv=None) -> int:
         for p in problems:
             print(f"freshness: STALE {p}")
         if problems:
-            print("freshness: refusing to publish a build behind the schedule")
+            print("freshness: refusing to publish an incomplete build")
             return 1
         print(f"freshness: {args.parquet_dir} covers every completed game")
     elif args.cmd == "playstats":

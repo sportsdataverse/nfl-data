@@ -11,6 +11,8 @@ From the repository root with the locked environment, set PYTHONPATH to python a
 
 Use [nfl-raw at e771dc54](https://github.com/sportsdataverse/nfl-raw/tree/e771dc54ad975511db29771e592f8181865baa65/nfl). The generator uses the final role-specific stat and a unique exact game, team and jersey match in the corresponding Shield box. Only pass attempts, rush attempts, completions and touchdowns qualify. The context digest covers the two original text fields and the scramble flag so a changed description requires review. The nightly build applies the extract after the team-season lookup and before enrichment. That keeps the recovery local while letting the usual derived player fields and roster numbers follow the recovered IDs.
 
+The freshness gate and the direct pbp and seasons upload paths check the actual 1999 parquet before release. All 366 reviewed plays must occur exactly once with all 444 expected identities, role aliases and name mentions. Partial local builds remain available without upload flags.
+
 ## Captured regression sample
 
 The 372 rows in shield_1999.parquet are keyed on game_id and integral play_id. Start with the 366 distinct ledger keys. Add the five M.Faulk runs (1999_03_ATL_STL 2187, 1999_06_STL_ATL 686 and 1999_10_CAR_STL 983, 1098 and 1143) and 1999_10_DET_ARI 787. These are the six plays that would change indirectly if the new identities entered season-wide resolution.

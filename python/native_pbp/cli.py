@@ -28,7 +28,7 @@ import polars as pl
 from nfl_espn_build.config import processing_version
 
 from native_pbp.build import build_season as _build_season
-from native_pbp.identities import restore_1999_identities
+from native_pbp.identities import restore_1999_identities, restore_2012_miami_rushers
 from native_pbp.playstats import build_playstats_season as _build_playstats_season
 from native_pbp.wp_inputs import repair_wp_inputs
 
@@ -567,6 +567,8 @@ def build_season(
     df = _add_player_ids(df)
     if season == 1999:
         df = restore_1999_identities(df)
+    elif season == 2012:
+        df = restore_2012_miami_rushers(df)
 
     if enrich and df.height:
         from sportsdataverse.nfl.ep_wp import enrich_nfl_pbp

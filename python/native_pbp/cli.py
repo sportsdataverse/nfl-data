@@ -268,6 +268,25 @@ def _add_player_ids(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _rush_from_rusher(df: pl.DataFrame) -> pl.DataFrame:
+    """Set ``rush`` as nflfastR ``clean_pbp`` does: a ``rusher``, no kneel, and ``pass == 0``.
+
+    The build's ``rush`` asks for ``rusher_player_name``, a stat credit, and a run a penalty wiped out has none, so
+    about 260 to 460 ``no_play`` runs a season read 0 where nflverse has 1. nflfastR asks for the ``rusher`` it reads off
+    ``desc`` (:func:`_add_player_ids`), which is there. This runs before the enrichment because ``pass_oe`` is null
+    when ``rush`` and ``pass`` are both 0. ``rush_attempt`` and ``play_type`` still say which runs counted. Against
+    nflverse over 1999-2026 the rows that differ go from about 8,900 to 90.
+    """
+    if not {"rusher", "pass", "qb_kneel", "rush"} <= set(df.columns):
+        return df
+    is_rush = (
+        pl.col("rusher").is_not_null()
+        & (pl.col("qb_kneel").fill_null(0) == 0)
+        & (pl.col("pass") == 0)
+    )
+    return df.with_columns(rush=is_rush.fill_null(False).cast(df.schema["rush"]))
+
+
 def _reread_jersey_numbers(df: pl.DataFrame) -> pl.DataFrame:
     """Read the ``_JERSEY_COLUMNS`` again once a repair has put names into the numbered text.
 
@@ -667,6 +686,8 @@ def build_season(
         df = restore_2012_miami_rushers(df)
     elif season in (2001, 2002) and df.height:
         df = _fill_old_feed_targets(df)
+    if df.height:
+        df = _rush_from_rusher(df)
 
     if enrich and df.height:
         from sportsdataverse.nfl.ep_wp import enrich_nfl_pbp

@@ -51,6 +51,7 @@ empty. Ours are filled from the schedule, the Shield feed and the rosters, and s
 
 ## Outside the 95
 
-- `rush` is 0 in ours and 1 in nflverse on about 300 to 460 runs a season wiped out by a penalty.
+- `rush` differs on about 90 rows over 1999-2026: aborted snaps, runs whose rusher the text gives only as a
+  number or not at all (mostly 1999), a two-point kneel, and three 1999 scrambles worded as a pass.
 - `posteam_score`, `defteam_score` and `score_differential` are 0 on the opening kickoffs of 1999-2000
   games taken from nflverse, where nflverse leaves them empty (#138).

@@ -190,8 +190,13 @@ def test_full_length_2002_game_is_untouched(tmp_path, nflverse):
     assert_frame_equal(
         after.filter(named).select(target), before.filter(named).select(target), check_dtypes=False
     )
+    # a run a penalty wiped out is a rush, as in nflverse: build_season does (test_wiped_runs.py)
+    moved = after.filter(after["rush"] != before["rush"])
+    assert moved.height > 0
+    assert set(moved.select("play_type", "rush").rows()) == {("no_play", 1)}
     # dtypes may widen where every game was null (Null -> the backfill's dtype); values may not move
-    assert_frame_equal(after.drop(target), before.drop(target), check_dtypes=False)
+    rebuilt = [*target, "rush"]
+    assert_frame_equal(after.drop(rebuilt), before.drop(rebuilt), check_dtypes=False)
 
 
 def test_2003_game_is_untouched_even_when_thin(tmp_path, nflverse):

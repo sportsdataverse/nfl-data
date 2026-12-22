@@ -458,6 +458,29 @@ def test_pro_bowl_is_excluded_from_usage_leaderboards(built):
     assert leaderboard.height == 2 and (leaderboard["games"] == 1).all()
 
 
+def test_preseason_is_excluded_from_every_leaderboard(built):
+    """nfl-raw holds the 2026 preseason: its per-game rows stay, its season numbers do not."""
+    cache, _ = built
+    finals = process.load_season_finals(cache, 2025)
+    preseason = json.loads(json.dumps(finals[0]))
+    preseason["season_type"] = 1
+    postseason = json.loads(json.dumps(finals[0]))
+    postseason["season_type"] = 3
+    assert build.is_counted(finals[0]) and build.is_counted(postseason)
+    assert not build.is_counted(preseason)
+    per_game = build.dataset_frame(REGISTRY["adv_team_usage"], finals + [preseason])
+    assert sorted(per_game["season_type"].to_list()) == [1, 1, 2, 2]
+    leaderboards = [spec for spec in REGISTRY.values() if spec.aggregate]
+    assert len(leaderboards) == 11
+    for spec in leaderboards:
+        alone = build.dataset_frame(spec, finals)
+        assert build.dataset_frame(spec, finals + [preseason]).equals(alone), spec.dataset
+        # August: nothing has counted yet, so there is no leaderboard to publish
+        assert build.dataset_frame(spec, [preseason]).height == 0, spec.dataset
+    both = build.dataset_frame(REGISTRY["usage_teams"], finals + [postseason])
+    assert (both["games"] == 2).all()
+
+
 def test_pro_bowl_is_excluded_from_tendencies():
     df = pl.DataFrame(
         {

@@ -163,6 +163,50 @@ def test_usage_cache_checks_official_lines_without_changing_counts():
             assert row["receiving_yards"] == line["receivingYards"]
 
 
+@pytest.mark.parametrize("reject_last_board", [False, True])
+def test_yard_credit_dispatch_gates_both_boards_before_any_upload(
+    built, tmp_path, monkeypatch, reject_last_board
+):
+    cache, _ = built
+    sent, checked = [], []
+    verify = build.verify_board
+
+    def guard(name, season, detail, board, exhibitions):
+        verify(name, season, detail, board, exhibitions)
+        checked.append(name)
+        if reject_last_board and name == "usage_position_groups":
+            raise ValueError("second board rejected")
+
+    def record(tag, files, **kwargs):
+        assert checked == ["usage_players", "usage_position_groups"]
+        assert kwargs["dry_run"]
+        sent.append((tag, files))
+
+    monkeypatch.setattr(build, "verify_board", guard)
+    monkeypatch.setattr("nfl_espn_build.cli.publish_files", record)
+    receipt = tmp_path / "completed"
+    args = [
+        "--dataset", "usage_yard_credits", "-s", "2025", "-e", "2025", "--no-process",
+        "--raw-dir", str(FIX), "--cache-dir", str(cache), "--out", str(tmp_path),
+        "--completed-pbp", str(receipt), "--publish", "--dry-run",
+    ]
+    rc = main(args)
+    assert checked == ["usage_players", "usage_position_groups"]
+    assert not receipt.read_bytes()
+    if reject_last_board:
+        assert rc != 0 and not sent
+    else:
+        assert rc == 0
+        names = ["adv_player_usage", "adv_position_group_usage", "usage_players", "usage_position_groups"]
+        assert sent == [
+            (
+                spec.tag,
+                [build.output_path(spec, 2025, tmp_path), build.manifest_path(spec, tmp_path)],
+            )
+            for spec in (REGISTRY[name] for name in names)
+        ]
+
+
 def test_usage_datasets_and_leaderboards(built):
     _, out = built
     for name in ("adv_player_usage", "adv_tackles", "adv_team_usage", "adv_drive_scripting"):

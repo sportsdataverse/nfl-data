@@ -40,6 +40,7 @@ from nfl_espn_build.tendencies import (
     season_plays,
     team_tendencies,
 )
+from nfl_espn_build.usage_guard import DETAIL_BY_BOARD, verify_board
 
 log = logging.getLogger(__name__)
 
@@ -402,11 +403,16 @@ def build_season(
     ``held``: collects the datasets this season could not build (``adv_passing`` without its native
     completion odds); they are not written, and the caller must fail the run.
     """
-    finals = load_season_finals(cache_dir, season)
+    boards = any(REGISTRY[name].aggregate for name in datasets)
+    if boards:
+        finals = load_season_finals(cache_dir, season, strict=True)
+    else:
+        finals = load_season_finals(cache_dir, season)
     attach_crosswalk(finals, store, season)
     log.info("season %s: %d cached finals", season, len(finals))
     written: dict[str, Path | None] = {}
     usage = UsageCache("nfl")
+    exhibitions = tuple(int(g["id"]) for g in finals if is_exhibition(g)) if boards else ()
     for name in datasets:
         spec = REGISTRY[name]
         if name == "adv_passing":
@@ -429,6 +435,19 @@ def build_season(
             df = dataset_frame(spec, finals, usage)
         if name == "adv_passing":
             df = typed(df)
+        if spec.aggregate:
+            source = DETAIL_BY_BOARD[name]
+            # Cron's 'all' reads the file cut in this run. A leaderboard-only dispatch
+            # recomputes the per-game rows from these finals, never from an older out/.
+            if source in written:
+                path = written[source]
+                detail = pl.read_parquet(path) if path is not None else pl.DataFrame()
+            else:
+                detail = dataset_frame(REGISTRY[source], finals, usage)
+            try:
+                verify_board(name, season, detail, df, exhibitions)
+            except ValueError as exc:
+                raise ValueError(f"season {season} {name}: {exc}") from exc
         path = write_dataset(df, spec, season, out)
         written[name] = path
         if name == "qa":

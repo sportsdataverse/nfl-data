@@ -419,17 +419,22 @@ def process_season(
     return tally
 
 
-def load_season_finals(cache_dir: str | Path, season: int) -> list[dict[str, Any]]:
+def load_season_finals(
+    cache_dir: str | Path, season: int, *, strict: bool = False
+) -> list[dict[str, Any]]:
     """Every CURRENT-version cached final of ``season``, oldest event id first.
 
     A final left behind by an older sdv-py (a game whose reprocess failed) is
-    skipped and counted, never mixed into a dataset cut.
+    skipped and counted, never mixed into a dataset cut. With strict=True, reject
+    partial caches before the season boards and their own inputs can both omit a game.
     """
     d = Path(cache_dir) / str(season)
     out, stale = [], 0
     for p in sorted(d.glob("*.json.gz")):
         final = read_final(p)
         if not final:
+            if strict:
+                raise ValueError(f"unreadable cached final {p.name}, reprocess {season}")
             continue
         # --no-process must never silently use or drop the old box-only
         # result. This game is required even for cuts without --gate-season.
@@ -439,6 +444,8 @@ def load_season_finals(cache_dir: str | Path, season: int) -> list[dict[str, Any
             stale += 1
             continue
         out.append(final)
+    if stale and strict:
+        raise ValueError(f"{stale} stale cached final(s), reprocess {season}")
     if stale:
         log.warning("season %s: %d stale cached final(s) skipped (reprocess them)", season, stale)
     return out

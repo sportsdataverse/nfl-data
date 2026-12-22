@@ -441,6 +441,31 @@ defense is measured the same way. Nothing is imputed.
 | rush_yards_per_carry_allowed_pct | Float64 | Percentile of `rush_yards_per_carry_allowed`; higher = allowed fewer yards per carry. RB rows only. |
 | yards_per_target_allowed_pct | Float64 | Percentile of `yards_per_target_allowed`, on targets naming a receiver; higher = allowed fewer yards per target. WR and TE rows only. |
 
+## ESPN usage leaderboards
+
+The daily `espn_nfl_cron.yml` runs `--dataset all`. The eleven `adv_*` usage tables keep
+preseason games. Their `usage_*` season boards count regular season and playoffs
+(ESPN types 2 and 3) and exclude exhibitions. Before any upload for that season,
+the builder checks the boards against this run's per-game rows. With
+`--dataset usage_leaderboards` it recomputes those rows from the same cached finals
+instead of trusting a previous build directory. Reprocess stale or unreadable
+finals before retrying. A matching processor stamp alone cannot establish parity
+after a change to season aggregation.
+
+To check already downloaded releases without a build or upload, use the builder's
+layout, for example `out/espn_nfl/adv_player_usage/adv_player_usage_2026.parquet`
+and `out/espn_nfl/usage_players/usage_players_2026.parquet` for the player pair.
+Provide the corresponding files for all eleven pairs in the registry.
+
+```sh
+PYTHONPATH=python uv run --frozen python -m nfl_espn_build.usage_guard -s 2026 --out out/espn_nfl
+```
+
+Use `--boards DIR` to compare a new board directory against the original per-game
+files. Review every failure and confirm the inputs cover the same completed games.
+Player touch share uses the team's touches in the player's games. Where ESPN has
+no player ID the name distinguishes credits on the same team.
+
 ## Paper Index: deserved wins and luck
 
 `nfl_paper_index_games` is one row per team per scored game: `paper_share`, the team's

@@ -481,6 +481,49 @@ def test_preseason_is_excluded_from_every_leaderboard(built):
     assert (both["games"] == 2).all()
 
 
+def test_leaderboards_only_ignore_stale_detail_and_reject_wrong_counts(built, tmp_path, monkeypatch):
+    cache, _ = built
+    source = build.output_path(REGISTRY["adv_team_usage"], 2025, tmp_path)
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"an older run, never read by a leaderboard-only dispatch")
+    sent = []
+    monkeypatch.setattr(
+        "nfl_espn_build.cli.publish_files", lambda tag, files, **kw: sent.append(tag)
+    )
+    args = [
+        "--dataset", "usage_leaderboards", "-s", "2025", "--no-process",
+        "--raw-dir", str(FIX), "--cache-dir", str(cache), "--out", str(tmp_path),
+        "--publish", "--dry-run",
+    ]
+    assert main(args) == 0
+    assert set(sent) == {
+        REGISTRY[k].tag for k in config.USAGE_LEADERBOARD_ORDER
+        if build.output_path(REGISTRY[k], 2025, tmp_path).exists()
+    }
+    sent.clear()
+    original = build.dataset_frame
+
+    def corrupted(spec, finals, usage):
+        df = original(spec, finals, usage)
+        return df.with_columns(pl.col("games") + 1) if spec.dataset == "usage_teams" else df
+
+    monkeypatch.setattr(build, "dataset_frame", corrupted)
+    with pytest.raises(ValueError, match="2025 usage_teams"):
+        main(args)
+    assert not sent  # the earlier player board could not escape before the later failure
+
+
+def test_partial_cache_cannot_validate_its_own_partial_board(built, tmp_path):
+    cache, _ = built
+    current = process.load_season_finals(cache, 2025)[0]
+    path = tmp_path / "cache" / "2025"
+    path.mkdir(parents=True)
+    process.write_final(path / f"{EVENT}.json.gz", current)
+    process.write_final(path / "old.json.gz", {**current, "processing_version": "old"})
+    with pytest.raises(ValueError, match="stale cached final"):
+        build.build_season(["usage_players"], 2025, cache_dir=path.parent, out=tmp_path)
+
+
 def test_pro_bowl_is_excluded_from_tendencies():
     df = pl.DataFrame(
         {

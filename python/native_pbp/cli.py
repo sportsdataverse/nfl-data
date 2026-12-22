@@ -30,7 +30,7 @@ from nfl_espn_build.config import processing_version
 from native_pbp.build import build_season as _build_season
 from native_pbp.identities import restore_1999_identities
 from native_pbp.playstats import build_playstats_season as _build_playstats_season
-from native_pbp.wp_1999 import repair_1999_wp_inputs
+from native_pbp.wp_inputs import repair_wp_inputs
 
 #: api.nfl.com weekly-game-details ships only drive summaries for these seasons:
 #: driveChart.plays is GAME_START/END_GAME plus a stray play for every 2000-2001 game,
@@ -532,8 +532,8 @@ def build_season(
 
     df = _build_season(season, raw_dir=raw_dir, schedule_lookup=schedule_lookup)
     df = _backfill_thin_games(df, season, raw_dir)
-    if season == 1999:
-        df = repair_1999_wp_inputs(df)
+    if season in (1999, 2006):
+        df = repair_wp_inputs(df)
     df = _add_sdv_extras(df)
     df = _add_player_ids(df)
     if season == 1999:

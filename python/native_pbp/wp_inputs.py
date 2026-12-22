@@ -1,4 +1,4 @@
-"""Reviewed 1999 kickoff and try inputs. See tests/fixtures/wp_1999.md."""
+"""Reviewed kickoff and try inputs. See tests/fixtures/wp_1999.md."""
 
 from __future__ import annotations
 
@@ -14,8 +14,12 @@ _OPENERS = {
     "1999_21_STL_TEN": 35,
 }
 _TRY = "1999_07_SF_MIN"
-_BLANK = "1999_11_NYG_WAS"
-_TARGETS = {**_OPENERS, _TRY: 913, _BLANK: 638}
+# Placeholder, subsequent live kickoff and receiving team.
+_BLANK_KICKS = {
+    "1999_11_NYG_WAS": (638, 648, "NYG"),
+    "2006_12_ARI_MIN": (1905, 1915, "ARI"),
+}
+_TARGETS = {**_OPENERS, _TRY: 913, **{game: ids[0] for game, ids in _BLANK_KICKS.items()}}
 _SCORES = ("posteam_score", "defteam_score", "score_differential")
 _CONTEXT = (
     "posteam",
@@ -30,7 +34,7 @@ _CONTEXT = (
 
 def _check(condition: bool, game: str) -> None:
     if not condition:
-        raise ValueError(f"Review changed 1999 WP inputs for {game} play {_TARGETS[game]}")
+        raise ValueError(f"Review changed WP inputs for {game} play {_TARGETS[game]}")
 
 
 def _repair(row: dict, following: dict, first: bool) -> None:
@@ -79,14 +83,15 @@ def _repair(row: dict, following: dict, first: bool) -> None:
         )
         row["yardline_100"] = 2  # Preserve the original spot, not the retry's.
     else:
+        _, kickoff_id, receiver = _BLANK_KICKS[game]
         _check(
             row["shield_play_type"] == "FREE_KICK"
             and row["kickoff_attempt"] == 0
             and row["desc"] is None
             and row["penalty"] == 0
-            and following["play_id"] == 648
+            and following["play_id"] == kickoff_id
             and following["kickoff_attempt"] == 1
-            and following["posteam"] == "NYG",
+            and following["posteam"] == receiver,
             game,
         )
         row["yardline_100"] = following["yardline_100"]
@@ -97,7 +102,7 @@ def _repair(row: dict, following: dict, first: bool) -> None:
         row[f"{column}_post"] = following[column]
 
 
-def repair_1999_wp_inputs(df: pl.DataFrame) -> pl.DataFrame:
+def repair_wp_inputs(df: pl.DataFrame) -> pl.DataFrame:
     """Repair only reviewed games present in this build, before enrichment."""
     if df.is_empty():
         return df

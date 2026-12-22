@@ -4,7 +4,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from native_pbp.wp_1999 import repair_1999_wp_inputs
+from native_pbp.wp_inputs import repair_wp_inputs
 from sportsdataverse.nfl import ep_wp
 
 _FIXTURE = Path(__file__).parents[1] / "fixtures" / "wp_1999.parquet"
@@ -13,7 +13,7 @@ _FIXTURE = Path(__file__).parents[1] / "fixtures" / "wp_1999.parquet"
 def test_repair_preserves_feed_rows_and_matches_r():
     captured = pl.read_parquet(_FIXTURE)
     before = captured.drop("r_wp", "r_wpa")
-    after = repair_1999_wp_inputs(before)
+    after = repair_wp_inputs(before)
     assert after.schema == before.schema
     kept = [
         "game_id",
@@ -56,9 +56,9 @@ def test_repair_preserves_feed_rows_and_matches_r():
 def test_partial_build_rejects_missing_retry_and_duplicate_kick():
     plays = pl.read_parquet(_FIXTURE)
     sf = plays.filter(pl.col("game_id") == "1999_07_SF_MIN")
-    assert repair_1999_wp_inputs(sf).height == sf.height
+    assert repair_wp_inputs(sf).height == sf.height
     with pytest.raises(ValueError, match="1999_07_SF_MIN"):
-        repair_1999_wp_inputs(plays.filter(pl.col("play_id") != 929))
+        repair_wp_inputs(plays.filter(pl.col("play_id") != 929))
     atl = plays.filter(pl.col("game_id") == "1999_15_ATL_TEN")
     with pytest.raises(ValueError, match="1999_15_ATL_TEN"):
-        repair_1999_wp_inputs(pl.concat([atl, atl.head(1)]))
+        repair_wp_inputs(pl.concat([atl, atl.head(1)]))

@@ -1,4 +1,4 @@
-"""Reviewed 1999 Shield identities. See scripts/capture_1999_identities.py."""
+"""Reviewed Shield identities. See scripts/capture_1999_identities.py and tests/fixtures/miami_2012.md."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def restore_1999_identities(df: pl.DataFrame) -> pl.DataFrame:
         key = row["game_id"], row["play_id"]
         entries = repairs[key]
         signature = context(row)
-        mentions = {}
+        mentions: dict[str, tuple[str, str]] = {}
         for entry in entries:
             if entry["context"] != signature:
                 raise ValueError(f"1999 Shield play changed, review {key} before rebuilding")
@@ -133,3 +133,60 @@ def identity_problems(parquet_dir: str | Path) -> list[str]:
         ):
             problems.append(f"1999: missing reviewed {role} identity on {game} {play}")
     return problems
+
+
+_MARLON_MOORE = "00-0027356"
+_MATT_MOORE = "00-0025708"
+
+
+def restore_2012_miami_rushers(df: pl.DataFrame) -> pl.DataFrame:
+    """Correct two #14 runs after the season vote, before aliases and jersey joins.
+
+    Four Matt Moore kneels outvote Marlon's one credited rush for M.Moore.
+    The other #14 run was nullified. Keep the source stat fields untouched.
+    """
+    if df.is_empty():
+        return df
+
+    # game, play, play type, credited rusher, attempt, rushing yards, penalty
+    reviewed = (
+        ("2012_06_STL_MIA", 1428, "no_play", None, 0, None, 1),
+        ("2012_12_SEA_MIA", 2798, "run", _MARLON_MOORE, 1, 9, 0),
+    )
+    for game, play, kind, player, attempt, yards, penalty in reviewed:
+        if game not in df["game_id"]:
+            continue
+        key = (pl.col("game_id") == game) & (pl.col("play_id") == play)
+        reason = "Defensive Offside" if penalty else None
+        alias = (pl.col("rusher") == "M.Moore") & pl.col("rusher_id").is_in(
+            [_MATT_MOORE, _MARLON_MOORE]
+        )
+        if player is None:
+            # A partial season containing only the nullified run has no stat ID
+            # to vote for. The cleaner drops both aliases in that case.
+            alias = alias | (pl.col("rusher").is_null() & pl.col("rusher_id").is_null())
+        valid = (
+            (pl.col("season") == 2012)
+            & (pl.col("posteam") == "MIA")
+            & alias
+            & pl.col("desc_with_jersey_numbers").str.contains(
+                r"^\(\d+:\d{2}\) 14-M\.Moore left end "
+            )
+            & (pl.col("play_type") == kind)
+            & pl.col("rusher_player_id").eq_missing(pl.lit(player))
+            & (pl.col("rush_attempt") == attempt)
+            & pl.col("rushing_yards").eq_missing(yards)
+            & (pl.col("penalty") == penalty)
+            & pl.col("penalty_type").eq_missing(pl.lit(reason))
+        )
+        target = df.filter(key)
+        if target.height != 1 or target.filter(valid).is_empty():
+            raise ValueError(f"Review changed Miami rusher evidence for {game} play {play}")
+        df = df.with_columns(
+            pl.when(key).then(pl.lit("M.Moore")).otherwise(pl.col("rusher")).alias("rusher"),
+            pl.when(key)
+            .then(pl.lit(_MARLON_MOORE))
+            .otherwise(pl.col("rusher_id"))
+            .alias("rusher_id"),
+        )
+    return df

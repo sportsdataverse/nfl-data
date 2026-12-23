@@ -51,6 +51,10 @@ empty. Ours are filled from the schedule, the Shield feed and the rosters, and s
 
 ## Outside the 95
 
+- `ep` is a different quantity since nflfastR 7.0.0 (nflfastR #618, #644). nflverse now subtracts the value of the
+  possession that follows a score; ours is the older next-score value, and its gate is the model nflfastR published
+  before the change (`models/oracles/README.md`). On plays with a down, nflverse sits 0.2 to 0.3 lower in 2005, 2012 and
+  2018, and 0.4 lower in 2024 and 2026. `epa` averages within 0.02 of nflverse in all five seasons (r 0.988 to 0.993).
 - `rush` differs on about 90 rows over 1999-2026: aborted snaps, runs whose rusher the text gives only as a
   number or not at all (mostly 1999), a two-point kneel, and three 1999 scrambles worded as a pass.
 - `posteam_score`, `defteam_score` and `score_differential` are 0 on the opening kickoffs of 1999-2000

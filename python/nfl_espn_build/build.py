@@ -166,7 +166,8 @@ class UsageCache:
                 pl.from_dicts(parts, infer_schema_length=None) if parts else None,
                 league=self.league,
                 # a cached final is a finished game, so ESPN's own player lines may settle mixed-foul,
-                # aborted-snap and lateral yards (sdv-py #1829); a truncated feed's never add up, so stay
+                # aborted-snap and lateral yards (sdv-py #1829); a truncated feed's
+                # plays never add up to those lines, so its yards are left alone
                 official_players=(game.get("advBoxScore") or {}).get("espn_players"),
             )
         return self._box[key]

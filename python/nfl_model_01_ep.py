@@ -18,9 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     from model_training._stage import parse_seasons, play_level_parser, run_stage
     from model_training.play_level.pipeline import _ep_training_seasons
 
-    parser = play_level_parser("nfl_model_01_ep")
-    parser.set_defaults(source="sdv")  # the owner chose the fit on our own model_pbp (2026-12-23)
-    args = parser.parse_args(argv)
+    args = play_level_parser("nfl_model_01_ep").parse_args(argv)
     seasons = parse_seasons(args.seasons)
 
     def train():

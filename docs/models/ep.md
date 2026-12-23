@@ -47,10 +47,8 @@ EP:
 
 (class order
 `0=TD, 1=Opp_TD, 2=FG, 3=Opp_FG, 4=Safety, 5=Opp_Safety, 6=No_Score`).
-The published model was trained on the **full 1999–2025 history
-(1,195,636 plays)** reshaped from `nfl-raw` to nflfastR parity, and this
-page describes it. The December 2026 rebuild replaces it with a fit on
-1999–2019 (790,619 plays); see [Parity](parity.md).
+Retrained on the **full 1999–2025 history (1,195,636 plays)** reshaped
+from `nfl-raw` to nflfastR parity.
 
 **Evaluation.** Two lenses — see [Parity](parity.md) for the
 nflfastR-parity gate and the LOSO calibration below.

@@ -72,7 +72,7 @@ the model domain, against the pre-#618 `ep` pin and live nflverse `epa`, `wp`,
 | `cp` / `cpoe` | scale-correct | CPOE on the percentage-point scale `100·(complete_pass − cp)` |
 | `wpa` | **r ≈ 0.89** | first-difference of WP — see ceiling note below |
 
-## The 1999–2019 EP refit
+## The 1999–2019 EP refit (not shipped)
 
 The EP gate scores each held-out season, not only the pool, against nflfastR's
 pre-#618 EP model itself: the booster fastrmodels published on 2025-05-12
@@ -81,16 +81,16 @@ pre-#618 EP model itself: the booster fastrmodels published on 2025-05-12
 play by play (`models/oracles/README.md`). The 1999–2025 booster (sdv-py #1027)
 sat about +0.05 above the pinned `ep` in every season from 2018 on: nflfastR
 trained on 1999–2019, and adding 2020–2021 shifts the whole `era4` bucket. The
-refit trains on 1999–2019 of our own `model_pbp`. The refit columns below come
-from the gate stage 01 stamped into its card, `models/ep/ep_refit_r3.gate.json`;
+refit trains on 1999–2019. The refit columns below come from
+`models/ep/ep_oracle_r2.gate.json` (`python -m model_training.play_level.ep_oracle_record`);
 the 1999–2025 column is its bias against the pin, from
 `models/ep/ep_refit_r1.gate.json`. Every held-out season is `era4`, so the gate
 also scores one season per earlier era inside the training window, to its own
 ceilings. 2020 and 2021 are neither trained on nor gated: the pin, exported
-once, has no rows for them. The worst held-out MAE (0.0455) sits 0.0045 under its
+once, has no rows for them. The worst held-out MAE (0.0450) sits 0.005 under its
 ceiling, so a retrain on another xgboost version can land close to it. The refit passes
-its gate and ships with the December 2026 rebuild. Until that rebuild is
-published, the tables on the rest of this page describe the 1999–2025 booster.
+its gate but is not shipped (next section): the 1999–2025 booster stays in use, so
+the tables on the rest of this page describe that one.
 
 ```{python}
 import sys
@@ -99,7 +99,7 @@ from model_training.play_level.validate import (
     EP_BIAS_THRESHOLD, EP_ERA_BIAS_THRESHOLD, EP_ERA_MAE_THRESHOLD, EP_MAE_THRESHOLD,
 )
 
-refit = json.loads((ROOT / "models" / "ep" / "ep_refit_r3.gate.json").read_text())["card"]
+refit = json.loads((ROOT / "models" / "ep" / "ep_oracle_r2.gate.json").read_text())
 before = json.loads((ROOT / "models" / "ep" / "ep_refit_r1.gate.json").read_text())["diagnosis"]["reference_on_gate_frame"]
 seasons = {**refit["gate"]["seasons"], "pooled": refit["gate"]["pooled"],
            **{f"{s} (era)": r for s, r in refit["gate"]["era_seasons"].items()}}
@@ -112,7 +112,7 @@ gt_show(
     .tab_header(title="EP vs the published pre-#618 nflfastR EP model",
                 subtitle=f"held out: r ≥ 0.98, MAE ≤ {EP_MAE_THRESHOLD}, |bias| ≤ {EP_BIAS_THRESHOLD} in each season "
                          f"and pooled; era seasons (in-sample): MAE ≤ {EP_ERA_MAE_THRESHOLD}, |bias| ≤ "
-                         f"{EP_ERA_BIAS_THRESHOLD}; refit trained on {refit['training_seasons']}")
+                         f"{EP_ERA_BIAS_THRESHOLD}; refit trained on {refit['candidate']['card']['training_seasons']}")
     .fmt_number(columns=["before_bias", "r", "mae", "bias"], decimals=4)
     .fmt_number(columns="plays", sep_mark=",", decimals=0)
     .cols_label(season="Season", plays="Plays", before_bias="1999–2025 booster bias vs pin",
@@ -125,14 +125,13 @@ gt_show(
 Every model was retrained in December 2026 on the rebuilt `model_pbp` and scored
 against the one in use on the season's played games, which neither copy trained
 on. A negative difference favors the retrained model, and the interval resamples
-whole games. **Expected points ships**, the owner's choice on 2026-12-23: it
-follows the training seasons of nflfastR's model before 7.0 and passes the gate
-the current model misses. Its scoring probabilities are about 0.4% worse on these plays, its error
-in points is not measurably different, and average expected points drop about
-0.06 a play from 2018 on. The four stage-gate failures keep their current
-models, and the rest show no gain that holds on both versions of the plays. The
-punt table lands closer, but moves `punt_wp` further from nfl4th and past
-sdv-py's limits (`models/REGISTRY.md`), so it waits for the owner.
+whole games. **Only the punt table ships** (the owner's choice on 2026-12-23): its
+average landing spot is closer to the real 2026 punts, at the cost of two of
+sdv-py's nfl4th limits by a hair (`models/REGISTRY.md`). The expected points
+model in use stays, also the owner's choice: the refit matches nflfastR's model
+from before 7.0, not the current one, and its scoring probabilities are about
+0.4% worse on these plays. The four stage-gate failures keep their current
+models, and the rest show no gain that holds on both versions of the plays.
 
 ```{python}
 rec = json.loads((ROOT / "models" / "retrain" / "2026-12-23.json").read_text())

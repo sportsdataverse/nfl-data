@@ -117,9 +117,9 @@ from importlib import metadata
 #:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to
 #:     nflverse on those rows halves, 0.0236 to 0.0118 in wp. ``rush`` / ``rush_epa`` move on 260-460 rows a
 #:     season (runs a penalty wiped out, ``native_pbp.cli._rush_from_rusher``), and jersey numbers, stadium
-#:     names and the 1999-2005 feed columns follow nflverse (#1782). ep, epa and everything built on them move: the EP booster is
-#:     94ff43d0acee (1999-2019 of our own plays), ep 0.06 to 0.07 lower a play from 2018 on and within 0.01 before; cp does
-#:     not move. ``yards_gained`` is 0 instead of null on 422,000 rows with no gain, which fixes 31,000
+#:     names and the 1999-2005 feed columns follow nflverse (#1782). ep, epa and cp do not move but on a few rows: the EP
+#:     booster stays 5fa5abcbc4cd (the 1999-2019 refit is not shipped, owner decision 2026-12-23). The punt table is the
+#:     2010-2025 fit 1325157d4002, so ``punt_wp`` and what follows from it move. ``yards_gained`` is 0 instead of null on 422,000 rows with no gain, which fixes 31,000
 #:     ``fixed_drive_result`` and 15,500 ``series_result`` values, and a row with no team no longer carries a score
 #:     margin or timeouts (sdv-py #1837), except 37 rows of 2000 that come from nflverse with one.
 #:     The ESPN family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage

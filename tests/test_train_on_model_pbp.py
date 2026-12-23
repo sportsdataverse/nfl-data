@@ -68,8 +68,8 @@ def test_every_stage_takes_the_source_and_defaults_to_nflverse():
         assert parser.parse_args(["--source", "sdv"]).source == "sdv"
 
 
-@pytest.mark.parametrize("argv,trains_on", [([], "sdv"), (["--source", "nflverse"], "nflverse")])
-def test_stage_01_defaults_to_our_plays_and_downloads_every_season_its_gate_reads(argv, trains_on, monkeypatch):
+@pytest.mark.parametrize("argv,trains_on", [(["--source", "sdv"], "sdv"), ([], "nflverse")])
+def test_stage_01_downloads_every_season_its_gate_reads(argv, trains_on, monkeypatch):
     import nfl_model_01_ep
     from model_training import _stage
     from model_training.play_level import constants, pipeline, validate

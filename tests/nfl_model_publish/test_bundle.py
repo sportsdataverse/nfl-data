@@ -334,9 +334,9 @@ def test_the_decision_wp_and_ep_ship_only_as_their_registered_boosters():
     reg = bundle._registered()
     assert reg == {
         "wp_model.ubj": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
-        "ep_model.ubj": "94ff43d0aceee0d39d5bb4535fc9f862dee35a8cda4609b827f80e3dc2ec07c6",
+        "ep_model.ubj": "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521",  # kept over the refit
     }
-    with pytest.raises(ValueError, match="only through a registration"):  # the same window on nflverse's plays
+    with pytest.raises(ValueError, match="only through a registration"):  # the December refit
         bundle.check_registered("ep_model.ubj", "93d409a1221989363538e1908dfc4a87d25ae857d7c5a9d6cc06ab7b900854a9", reg)
     bundle.check_registered("wp_model.ubj", reg["wp_model.ubj"], reg)
     bundle.check_registered("fd_model.ubj", "anything", reg)  # not registered: not checked here

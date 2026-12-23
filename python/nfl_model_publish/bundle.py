@@ -249,6 +249,7 @@ def stage_bundle(
                     f"[bundle] WARNING: {f} is not the registered {name} "
                     f"({registered[name][:12]}): not staged; the published entry is kept"
                 )
+                missing.append(name)  # with no published entry to keep, the bundle would lose the model
                 continue
             dst = out / name
             shutil.copyfile(f, dst)

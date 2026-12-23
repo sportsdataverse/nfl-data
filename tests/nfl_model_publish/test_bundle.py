@@ -361,3 +361,12 @@ def test_an_unregistered_decision_wp_not_trained_this_run_is_left_out(full_sourc
     manifest = json.loads((out / "MANIFEST.json").read_text(encoding="utf-8"))
     assert manifest["assets"]["wp_model.ubj"] == prior_wp  # the published entry is kept
     assert "not the registered wp_model.ubj" in capsys.readouterr().out
+
+
+def test_an_unregistered_model_with_no_published_entry_fails_the_bundle(full_sources, monkeypatch):
+    """Rebuilding a lost MANIFEST must not drop a model whose release copy is not the registered one."""
+    play, decision, out = full_sources
+    monkeypatch.setattr(bundle, "_registered", lambda: {"wp_model.ubj": "0" * 64})
+    with pytest.raises(FileNotFoundError, match="wp_model.ubj"):
+        bundle.stage_bundle(play, decision, out)
+    assert not (out / "MANIFEST.json").exists()

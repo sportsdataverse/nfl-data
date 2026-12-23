@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       stages:
-        description: 'Stage selectors, space-separated (numbers 01-12 or model names, e.g. "01 05 fg"); empty = all stages'
+        description: 'Stage selectors, space-separated (numbers 01-12 or model names, e.g. "01 05 fg"); empty = all stages. To publish, list stages without 01: a new expected points fit needs a registration first'
         required: false
         default: ''
       publish:

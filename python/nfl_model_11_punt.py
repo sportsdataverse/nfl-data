@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         punt_df = build_punt_data(raw, output_path=out_dir / "punt_data.parquet")
         weights = {
             float(r["yardline_100"]): float(r["n"])
-            for r in raw.filter(pl.col("play_type_nfl") == "PUNT")
+            for r in raw.filter(pl.col("play_type_nfl") == "PUNT", pl.col("yardline_100").is_not_null())
             .group_by(pl.col("yardline_100").cast(pl.Float64))
             .agg(pl.len().alias("n"))
             .iter_rows(named=True)

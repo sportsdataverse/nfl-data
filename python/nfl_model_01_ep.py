@@ -31,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
         from model_training.play_level.validate import run_ep_gate, stamp_ep_card
 
         ep = run_ep_pipeline(seasons, data_dir=Path(args.data_dir),
-             models_dir=Path(args.models_dir), download=args.download)
+             models_dir=Path(args.models_dir), download=args.download, source=args.source)
         lo, hi = EP_TRAINING_SEASONS
         trained = _ep_training_seasons(seasons)
         if args.download:  # the held-out and era seasons this run did not already download to train on
@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
 
     return run_stage(
         name="ep", suite="play_level", force=args.force,
-        config={"model": "ep", "seasons": _ep_training_seasons(seasons), "source": "nflverse"},
+        config={"model": "ep", "seasons": _ep_training_seasons(seasons), "source": args.source},
         artifacts=[Path(args.models_dir) / "ep_model.ubj"],
         train=train,
     )

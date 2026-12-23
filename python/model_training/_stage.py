@@ -50,8 +50,8 @@ def play_level_parser(name: str, *, xyac: bool = False) -> argparse.ArgumentPars
     p.add_argument(
         "--force", action="store_true", help="retrain even when the fingerprint is unchanged"
     )
+    p.add_argument("--source", choices=["nflverse", "native", "sdv"], default="nflverse")
     if xyac:
-        p.add_argument("--source", choices=["nflverse", "native"], default="nflverse")
         p.add_argument("--xyac-model", default="models/xyac_model.ubj", metavar="PATH")
     return p
 
@@ -66,7 +66,7 @@ def decision_parser(name: str) -> argparse.ArgumentParser:
         metavar="N",
         help="override nrounds (smoke runs; gates become informational)",
     )
-    p.add_argument("--source", default="nflverse")
+    p.add_argument("--source", choices=["nflverse", "sdv"], default="nflverse")
     p.add_argument(
         "--force", action="store_true", help="retrain even when the fingerprint is unchanged"
     )

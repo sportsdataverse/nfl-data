@@ -6,6 +6,7 @@ Usage:
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import List
 
@@ -209,6 +210,26 @@ def load_native_pbp(
 _NFLVERSE_INT32 = ("season", "week", "home_score", "away_score", "result")
 
 
+def to_nflverse_nulls(d: pl.DataFrame) -> pl.DataFrame:
+    """An ``nfl_model_pbp`` frame with nflverse's meaning of null in the two columns where ours differs.
+
+    - ``score_differential`` is the possession team's margin, so it is null without a ``posteam``. Ours is
+      filled on END QUARTER / END GAME rows; ``compute_winner`` labels a row with no ``posteam`` 0, so the
+      WP trainers learned that a lead with no time left loses.
+    - ``yards_gained`` is 0, not null, on a snap that gained nothing (an incompletion, a penalty): the
+      fourth-down label is built from it.
+    """
+    # a frame cut down to a few columns has nothing to restate
+    if {"score_differential", "posteam"} <= set(d.columns):
+        d = d.with_columns(pl.when(pl.col("posteam").is_not_null()).then(pl.col("score_differential"))
+                           .alias("score_differential"))
+    if {"yards_gained", "down", "play_type"} <= set(d.columns):
+        snap = pl.col("down").is_not_null() & pl.col("play_type").is_not_null()
+        d = d.with_columns(pl.when(snap).then(pl.col("yards_gained").fill_null(0))
+                           .otherwise(pl.col("yards_gained")).alias("yards_gained"))
+    return d
+
+
 def to_nflverse_dtypes(d: pl.DataFrame) -> pl.DataFrame:
     """An ``nfl_model_pbp`` frame in nflverse dtypes: integer / boolean columns to Float64
     (:data:`_NFLVERSE_INT32` to Int32), so every source reaches the builders with one dtype per column."""
@@ -219,8 +240,15 @@ def to_nflverse_dtypes(d: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+#: A directory of ``model_pbp_{season}.parquet`` files that ``source="sdv"`` reads instead of the
+#: release, so a rebuild can be trained on and gated before it is published.
+SDV_PBP_DIR_ENV = "NFL_SDV_PBP_DIR"
+
+
 def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
-    """The published ``nfl_model_pbp`` release, cast to nflverse dtypes at the boundary.
+    """Our own ``nfl_model_pbp``, in nflverse dtypes and null conventions at the boundary.
+
+    Reads the published release, or the files in ``NFL_SDV_PBP_DIR`` when that is set.
 
     ``nfl_model_pbp`` writes Int64 (``play_id``, ``down``, the 0/1 flags) where nflverse writes
     Float64, so integer and boolean columns become Float64 here (:data:`_NFLVERSE_INT32` Int32),
@@ -234,19 +262,27 @@ def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
         Concatenated polars DataFrame in nflverse dtypes.
 
     Raises:
-        ValueError: If no season returns rows.
+        ValueError: If any requested season returns no rows.
+        FileNotFoundError: If ``NFL_SDV_PBP_DIR`` is set and lacks a requested season.
     """
     from sportsdataverse.nfl import load_nfl_pbp
 
+    local = os.environ.get(SDV_PBP_DIR_ENV, "").strip()
     frames: list[pl.DataFrame] = []
+    empty: list[int] = []
     for season in seasons:
-        d = load_nfl_pbp([season], source="sdv")
+        if local:
+            d = pl.read_parquet(Path(local) / f"model_pbp_{season}.parquet")
+        else:
+            d = load_nfl_pbp([season], source="sdv")
         if not isinstance(d, pl.DataFrame):
             d = pl.from_pandas(d)
         if d.height:
-            frames.append(to_nflverse_dtypes(d))
-    if not frames:
-        raise ValueError(f"No nfl_model_pbp returned for seasons {seasons}.")
+            frames.append(to_nflverse_dtypes(to_nflverse_nulls(d)))
+        else:
+            empty.append(season)
+    if empty:  # a fit on fewer seasons than asked is a silent defect, and its card would list them
+        raise ValueError(f"No nfl_model_pbp returned for season(s) {empty} of {seasons}.")
     out = pl.concat(frames, how="diagonal_relaxed")
     assert out.schema["play_id"] == pl.Float64 and out.schema["season"] == pl.Int32
     if validate:

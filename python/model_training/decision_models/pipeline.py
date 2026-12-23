@@ -184,7 +184,7 @@ def fit_punt(out_dir: Path, *, source: str = "nflverse") -> Dict[str, Any]:
     punt_df = build_punt_data(punt_raw, output_path=out_dir / "punt_data.parquet")
     punt_w = {
         float(r["yardline_100"]): float(r["n"])
-        for r in punt_raw.filter(pl.col("play_type_nfl") == "PUNT")
+        for r in punt_raw.filter(pl.col("play_type_nfl") == "PUNT", pl.col("yardline_100").is_not_null())
         .group_by(pl.col("yardline_100").cast(pl.Float64))
         .agg(pl.len().alias("n"))
         .iter_rows(named=True)

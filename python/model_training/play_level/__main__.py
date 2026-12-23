@@ -213,7 +213,7 @@ def _build_parser() -> argparse.ArgumentParser:
                          help="Directory where .ubj model files are written")
     p_train.add_argument("--download", action="store_true",
                          help="Download PBP from nflverse before training")
-    p_train.add_argument("--source", choices=["nflverse", "native"], default="nflverse",
+    p_train.add_argument("--source", choices=["nflverse", "native", "sdv"], default="nflverse",
                          help="PBP source: nflverse parquet or native nfl/raw reconstruction")
     p_train.add_argument("--xyac-model", default="models/xyac_model.ubj", metavar="PATH",
                          help="Path for the trained 76-class xYAC model (default models/xyac_model.ubj)")
@@ -226,7 +226,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_report = sub.add_parser("report", help="LOSO calibration report (tables + figures + metrics)")
     p_report.add_argument("--seasons", nargs="+", required=True, metavar="YEAR",
                           help="One season, two as a range, or an explicit list")
-    p_report.add_argument("--source", choices=["nflverse", "native"], default="native",
+    p_report.add_argument("--source", choices=["nflverse", "native", "sdv"], default="native",
                           help="PBP source (default native)")
     p_report.add_argument("--out-dir", default="reports", metavar="DIR",
                           help="Directory for figures, calibration tables, metrics.json, report.md")

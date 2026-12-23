@@ -68,7 +68,29 @@ def test_every_stage_takes_the_source_and_defaults_to_nflverse():
         assert parser.parse_args(["--source", "sdv"]).source == "sdv"
 
 
-@pytest.mark.parametrize("n", ["01_ep", "02_wp_spread", "03_wp_naive", "04_cp", "06_xpass", "07_fd", "11_punt"])
+@pytest.mark.parametrize("argv,trains_on", [([], "sdv"), (["--source", "nflverse"], "nflverse")])
+def test_stage_01_defaults_to_our_plays_and_downloads_every_season_its_gate_reads(argv, trains_on, monkeypatch):
+    import nfl_model_01_ep
+    from model_training import _stage
+    from model_training.play_level import constants, pipeline, validate
+
+    fit, got = {}, set()
+
+    def run_ep_pipeline(seasons, *, source, **_):
+        fit["source"] = source
+        got.update(pipeline._ep_training_seasons(seasons) if source == "nflverse" else ())
+
+    monkeypatch.setattr(_stage, "run_stage", lambda *, train, **_: train() and 0)
+    monkeypatch.setattr(pipeline, "run_ep_pipeline", run_ep_pipeline)
+    monkeypatch.setattr(pipeline, "_download_pbp", lambda seasons, _: got.update(seasons))
+    monkeypatch.setattr(validate, "run_ep_gate", lambda *_, **__: {"gate_pass": True})
+    monkeypatch.setattr(validate, "stamp_ep_card", lambda *_: {"verdict": "PASS"})
+    nfl_model_01_ep.main(["--download", *argv])
+    assert fit["source"] == trains_on
+    assert got >= {*constants.EP_GATE_SEASONS, *constants.EP_ERA_SEASONS}
+
+
+@pytest.mark.parametrize("n", ["01_ep", "02_wp_spread", "03_wp_naive", "04_cp", "06_xpass", "07_fd", "08_two_pt", "09_fg", "10_wp", "11_punt"])
 def test_each_stage_hands_its_source_on(n):
     code = (Path(__file__).parents[1] / "python" / f"nfl_model_{n}.py").read_text(encoding="utf-8")
     assert code.count("args.source") >= 2  # the fit and the fingerprint
@@ -92,10 +114,9 @@ def test_other_staged_files_are_another_fingerprint(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(_stage.fp, "compute", lambda suite, config: seen.append(config) or "x")
     monkeypatch.setattr(_stage.fp, "should_skip", lambda *a: True)
-    for name in ("a", "b"):
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "model_pbp_2024.parquet").write_bytes(name.encode() * (1 if name == "a" else 2))
-        monkeypatch.setenv(ingest.SDV_PBP_DIR_ENV, str(tmp_path / name))
+    monkeypatch.setenv(ingest.SDV_PBP_DIR_ENV, str(tmp_path))
+    for content in (b"a", b"bb"):  # the same folder, rebuilt
+        (tmp_path / "model_pbp_2024.parquet").write_bytes(content)
         for source in ("sdv", "nflverse"):
             _stage.run_stage(name="m", suite="play_level", config={"source": source}, artifacts=[tmp_path / "m"], train=dict)
     assert seen[0] != seen[2] and seen[1] == seen[3] == {"source": "nflverse"}

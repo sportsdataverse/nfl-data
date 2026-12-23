@@ -1,7 +1,9 @@
 """The scorer behind models/retrain/*.json: direction, clustering by game, and the gate lines it reads."""
 
 import numpy as np
+import polars as pl
 import pytest
+from model_training import retrain_compare as rc
 from model_training.retrain_compare import by_game, compare, gate_verdicts
 
 
@@ -23,3 +25,17 @@ def test_gate_verdicts_come_from_the_stage_logs(tmp_path):
     (tmp_path / "08_two_pt.log").write_text("[two_pt] parity gate: SOFT FAIL  (soft gate)\n", encoding="utf-8")
     (tmp_path / "10_wp.log").write_text("[wp] parity gate: PASS\n", encoding="utf-8")
     assert gate_verdicts(tmp_path) == {"xpass": "FAIL", "two_pt": "SOFT FAIL", "wp_decision": "PASS"}
+
+
+def test_win_probability_is_scored_on_rows_with_a_team_only(monkeypatch):
+    same = lambda d, *_, **__: d  # noqa: E731
+    for mod, names in (
+        (rc.F, ("make_model_mutations", "prepare_xpass_data", "prepare_fg_data", "prepare_two_pt_data")),
+        (rc.L, ("build_ep_training_set", "build_wp_training_set", "build_cp_training_set", "build_xyac_training_set")),
+        (rc.R, ("wp_rows", "fd_rows")),
+    ):
+        for name in names:
+            monkeypatch.setattr(mod, name, same)
+    done = pl.DataFrame({"game_id": ["g"] * 3, "posteam": ["TB", None, ""], "two_point_attempt": 1, "label": 0})
+    rows = rc.evaluation_rows(done)
+    assert [rows[k][0].height for k in ("wp_spread", "wp_naive", "cp")] == [1, 1, 3]

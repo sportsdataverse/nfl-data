@@ -133,7 +133,7 @@ def run_stage(
     if config.get("source") == "sdv" and staged:  # other staged files are another training set
         # ponytail: size + mtime, not content; a same-size file with a kept mtime would need --force
         files = [(p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in sorted(Path(staged).glob("*.parquet"))]
-        config = {**config, "sdv_pbp_dir": staged, "sdv_pbp_files": hashlib.sha256(repr(files).encode()).hexdigest()}
+        config = {**config, "sdv_pbp_files": hashlib.sha256(repr(files).encode()).hexdigest()}
     digest = fp.compute(suite_dir, config)
     if fp.should_skip(store, name, digest, artifacts, force):
         print(f"[{name}] fingerprint unchanged + artifacts present -> skip (--force to retrain)")

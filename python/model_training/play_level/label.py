@@ -261,10 +261,9 @@ def _add_ep_sample_weights(df: pl.DataFrame) -> pl.DataFrame:
 
 
 #: Revision of :func:`build_training_frame`, stamped into every published ``nfl_pbp_train`` parquet.
-#: Bump it with any change to the labels or ``make_model_mutations``, or to what
-#: ``seasons.training_frame`` hands it (2: nflverse nulls in ``score_differential`` / ``yards_gained``):
-#: neither moves sdv-py's version nor ``SCHEMA_REV``, so without it a republished frame would carry the old stamp.
-TRAINING_FRAME_REV = 2
+#: Bump it with any change to the labels or ``make_model_mutations``: neither moves sdv-py's version
+#: nor ``SCHEMA_REV``, so without it a republished frame would carry the old stamp.
+TRAINING_FRAME_REV = 1
 
 
 def build_training_frame(df: pl.DataFrame) -> pl.DataFrame:

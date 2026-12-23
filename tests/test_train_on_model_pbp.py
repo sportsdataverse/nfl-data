@@ -68,17 +68,34 @@ def test_every_stage_takes_the_source_and_defaults_to_nflverse():
         assert parser.parse_args(["--source", "sdv"]).source == "sdv"
 
 
-def test_our_nulls_are_restated_the_way_nflverse_writes_them():
-    d = pl.DataFrame(
-        {
-            "desc": ["END GAME", "incomplete", "run", "kickoff"],
-            "posteam": [None, "PHI", "PHI", "PHI"],
-            "score_differential": [8, 8, -3, 0],
-            "down": [None, 3, 1, None],
-            "play_type": [None, "pass", "run", "kickoff"],
-            "yards_gained": [None, None, 4, None],
-        }
-    )
-    out = ingest.to_nflverse_nulls(d)
-    assert out["score_differential"].to_list() == [None, 8, -3, 0]
-    assert out["yards_gained"].to_list() == [None, 0, 4, None]
+@pytest.mark.parametrize("n", ["01_ep", "02_wp_spread", "03_wp_naive", "04_cp", "06_xpass", "07_fd", "11_punt"])
+def test_each_stage_hands_its_source_on(n):
+    code = (Path(__file__).parents[1] / "python" / f"nfl_model_{n}.py").read_text(encoding="utf-8")
+    assert code.count("args.source") >= 2  # the fit and the fingerprint
+
+
+def test_a_build_from_before_the_parser_fix_is_refused(tmp_path, monkeypatch):
+    d = pl.DataFrame({"season": [2024, 2024], "incomplete_pass": [1, 0], "yards_gained": [None, 4]})
+    with pytest.raises(ValueError, match="predates sportsdataverse-py#1837"):
+        ingest.check_parser_nulls(d, 2024)
+    # an untimed row or a no_play keeps the null nflverse writes there
+    ingest.check_parser_nulls(d.with_columns(incomplete_pass=pl.lit(0)), 2024)
+    d.write_parquet(tmp_path / "model_pbp_2024.parquet")
+    monkeypatch.setenv(ingest.SDV_PBP_DIR_ENV, str(tmp_path))
+    with pytest.raises(ValueError, match="predates"):
+        ingest.load_sdv_pbp([2024], validate=False)
+
+
+def test_other_staged_files_are_another_fingerprint(tmp_path, monkeypatch):
+    from model_training import _stage
+
+    seen = []
+    monkeypatch.setattr(_stage.fp, "compute", lambda suite, config: seen.append(config) or "x")
+    monkeypatch.setattr(_stage.fp, "should_skip", lambda *a: True)
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "model_pbp_2024.parquet").write_bytes(name.encode() * (1 if name == "a" else 2))
+        monkeypatch.setenv(ingest.SDV_PBP_DIR_ENV, str(tmp_path / name))
+        for source in ("sdv", "nflverse"):
+            _stage.run_stage(name="m", suite="play_level", config={"source": source}, artifacts=[tmp_path / "m"], train=dict)
+    assert seen[0] != seen[2] and seen[1] == seen[3] == {"source": "nflverse"}

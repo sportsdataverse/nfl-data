@@ -56,17 +56,6 @@ def test_training_frame_carries_the_build_stamp(built):
     )
 
 
-def test_training_frame_writes_nflverse_nulls(built):
-    src, out = built
-    t = pl.read_parquet(out["pbp_train"][-1])
-    # the fixture's own model_pbp has both, or this would pass without the restatement
-    raw, snap = pl.read_parquet(src), pl.col("down").is_not_null() & pl.col("play_type").is_not_null()
-    assert raw.filter(snap)["yards_gained"].null_count() > 0
-    assert raw.filter(pl.col("posteam").is_null())["score_differential"].drop_nulls().len() > 0
-    assert t.filter(snap)["yards_gained"].null_count() == 0
-    assert t.filter(pl.col("posteam").is_null())["score_differential"].drop_nulls().len() == 0
-
-
 def test_json_cells_flattens_nested_columns():
     df = pl.DataFrame({"a": [1, 2], "b": [[{"x": 1}], None]})
     got = seasons.json_cells(df)

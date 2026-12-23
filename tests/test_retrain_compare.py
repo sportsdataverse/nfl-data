@@ -10,8 +10,9 @@ def test_a_better_new_model_scores_negative_and_the_interval_resamples_games():
     games = np.repeat(np.arange(10), 10)
     r = compare(y, np.full(100, 0.5), np.where(y == 1, 0.8, 0.2), games)
     assert r["metric"] == "brier" and r["diff"] == pytest.approx(0.04 - 0.25) and r["hi"] < 0
-    classes = np.tile([0.5, 0.5], (100, 1))
-    assert compare(y, classes, classes, games)["metric"] == "log_loss"
+    even, good = np.tile([0.5, 0.5], (100, 1)), np.where(y[:, None] == [0, 1], 0.8, 0.2)
+    r = compare(y, even, good, games)
+    assert r["metric"] == "log_loss" and r["diff"] == pytest.approx(np.log(0.5) - np.log(0.8)) and r["new"] < r["current"]
     # one game carries the whole difference: resampling plays would call it certain, resampling games must not
     d = np.where(games == 0, 1.0, 0.0)
     assert by_game(d, games)["lo"] == 0.0

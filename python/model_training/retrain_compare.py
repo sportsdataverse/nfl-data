@@ -26,7 +26,7 @@ from model_training.decision_models import refit_gate as R
 from model_training.decision_models.validate import validate_punt_holdout
 from model_training.play_level import label as L
 from model_training.play_level.constants import EP_CLASS_ORDER, EP_FEATURES
-from model_training.play_level.ingest import to_nflverse_dtypes, to_nflverse_nulls
+from model_training.play_level.ingest import to_nflverse_dtypes
 
 N_BOOT = 2000
 POINTS = {
@@ -93,6 +93,8 @@ def _per_game(df: pl.DataFrame, build: Callable[[pl.DataFrame], pl.DataFrame]) -
 def evaluation_rows(done: pl.DataFrame) -> dict[str, tuple[pl.DataFrame, str]]:
     """Each model's own training-row builder, run on the played games: ``{model: (rows, label column)}``."""
     keep = ("game_id",)
+    # rows with no team (timeouts, quarter ends) all carry a loss label and would only dilute the WP scores
+    snaps = done.filter(pl.col("posteam").fill_null("") != "")
     muts = F.make_model_mutations(done)
     tag = lambda d: d.with_columns(pl.col("game_id").alias("_g"))  # noqa: E731
     label = lambda d, *names: next(n for n in names if n in d.columns)  # noqa: E731
@@ -110,11 +112,11 @@ def evaluation_rows(done: pl.DataFrame) -> dict[str, tuple[pl.DataFrame, str]]:
     return {
         "ep": (_per_game(done, L.build_ep_training_set), "next_score_class"),
         "wp_spread": (
-            _per_game(done, lambda d: L.build_wp_training_set(d, variant="spread")),
+            _per_game(snaps, lambda d: L.build_wp_training_set(d, variant="spread")),
             "label",
         ),
         "wp_naive": (
-            _per_game(done, lambda d: L.build_wp_training_set(d, variant="naive")),
+            _per_game(snaps, lambda d: L.build_wp_training_set(d, variant="naive")),
             "label",
         ),
         "cp": (_per_game(done, L.build_cp_training_set), "complete_pass"),
@@ -200,7 +202,7 @@ def main(argv: list[str] | None = None) -> None:
         "models": {k: {"current_sha256": _sha(current[k]), "new_sha256": _sha(new[k])} for k in FILES}, "scores": {},
     }  # fmt: skip
     for source, path in a.pbp:
-        df = to_nflverse_dtypes(to_nflverse_nulls(pl.read_parquet(path)))
+        df = to_nflverse_dtypes(pl.read_parquet(path))
         if df["season"].unique().to_list() != [a.season]:
             raise ValueError(f"{path} is not season {a.season}")
         done = df.filter(pl.col("result").is_not_null())

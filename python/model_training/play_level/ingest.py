@@ -210,24 +210,21 @@ def load_native_pbp(
 _NFLVERSE_INT32 = ("season", "week", "home_score", "away_score", "result")
 
 
-def to_nflverse_nulls(d: pl.DataFrame) -> pl.DataFrame:
-    """An ``nfl_model_pbp`` frame with nflverse's meaning of null in the two columns where ours differs.
+def check_parser_nulls(d: pl.DataFrame, season: int) -> None:
+    """Refuse an ``nfl_model_pbp`` season built before sportsdataverse-py#1837.
 
-    - ``score_differential`` is the possession team's margin, so it is null without a ``posteam``. Ours is
-      filled on END QUARTER / END GAME rows; ``compute_winner`` labels a row with no ``posteam`` 0, so the
-      WP trainers learned that a lead with no time left loses.
-    - ``yards_gained`` is 0, not null, on a snap that gained nothing (an incompletion, a penalty): the
-      fourth-down label is built from it.
+    Those builds wrote null yards on an incompletion, which drops it from the fourth-down labels, and a score
+    margin on rows with no team, which :func:`label.compute_winner` labels a loss: a WP model fit on them
+    learned that a lead with no time left loses.
+
+    Raises:
+        ValueError: an incompletion with null ``yards_gained``.
     """
-    # a frame cut down to a few columns has nothing to restate
-    if {"score_differential", "posteam"} <= set(d.columns):
-        d = d.with_columns(pl.when(pl.col("posteam").is_not_null()).then(pl.col("score_differential"))
-                           .alias("score_differential"))
-    if {"yards_gained", "down", "play_type"} <= set(d.columns):
-        snap = pl.col("down").is_not_null() & pl.col("play_type").is_not_null()
-        d = d.with_columns(pl.when(snap).then(pl.col("yards_gained").fill_null(0))
-                           .otherwise(pl.col("yards_gained")).alias("yards_gained"))
-    return d
+    if {"incomplete_pass", "yards_gained"} <= set(d.columns):
+        n = d.filter((pl.col("incomplete_pass") == 1) & pl.col("yards_gained").is_null()).height
+        if n:
+            raise ValueError(f"nfl_model_pbp {season} predates sportsdataverse-py#1837 ({n} incompletions with null "
+                             "yards_gained): rebuild it before training on it")
 
 
 def to_nflverse_dtypes(d: pl.DataFrame) -> pl.DataFrame:
@@ -246,7 +243,7 @@ SDV_PBP_DIR_ENV = "NFL_SDV_PBP_DIR"
 
 
 def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
-    """Our own ``nfl_model_pbp``, in nflverse dtypes and null conventions at the boundary.
+    """Our own ``nfl_model_pbp``, in nflverse dtypes at the boundary.
 
     Reads the published release, or the files in ``NFL_SDV_PBP_DIR`` when that is set.
 
@@ -262,7 +259,7 @@ def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
         Concatenated polars DataFrame in nflverse dtypes.
 
     Raises:
-        ValueError: If any requested season returns no rows.
+        ValueError: If any requested season returns no rows, or predates :func:`check_parser_nulls`.
         FileNotFoundError: If ``NFL_SDV_PBP_DIR`` is set and lacks a requested season.
     """
     from sportsdataverse.nfl import load_nfl_pbp
@@ -278,7 +275,8 @@ def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
         if not isinstance(d, pl.DataFrame):
             d = pl.from_pandas(d)
         if d.height:
-            frames.append(to_nflverse_dtypes(to_nflverse_nulls(d)))
+            check_parser_nulls(d, season)
+            frames.append(to_nflverse_dtypes(d))
         else:
             empty.append(season)
     if empty:  # a fit on fewer seasons than asked is a silent defect, and its card would list them

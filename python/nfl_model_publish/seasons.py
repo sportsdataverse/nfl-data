@@ -67,10 +67,10 @@ def _frame_rev() -> int:
 
 def training_frame(model_pbp: pl.DataFrame) -> pl.DataFrame:
     """``nfl_pbp_train`` for one season: the play-level training frame over the season's model PBP."""
-    from model_training.play_level.ingest import to_nflverse_dtypes, validate_pbp
+    from model_training.play_level.ingest import to_nflverse_dtypes, to_nflverse_nulls, validate_pbp
     from model_training.play_level.label import build_training_frame
 
-    df = to_nflverse_dtypes(model_pbp)
+    df = to_nflverse_dtypes(to_nflverse_nulls(model_pbp))
     validate_pbp(df)
     # the fit sees nflverse dtypes, but a published join key keeps model_pbp's: play_id and every
     # *_id stay Int64, so (game_id, play_id) joins the two datasets without a cast

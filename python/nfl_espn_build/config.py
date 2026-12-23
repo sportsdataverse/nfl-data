@@ -112,8 +112,7 @@ from importlib import metadata
 #:     (nfl_model_artifacts, uploaded 2026-12-03 07:36Z). Replacing either asset needs a new rev.
 #: 17: the lock moves to sdv-py main 46439fa261 (0.2.0), the December 2026 rebuild. Measured on offline
 #:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16):
-#:     every season keeps its rows and columns, except the two marker rows of the cancelled
-#:     2022_17_BUF_CIN, which nflverse does not have either. 1999-2025 move wp / vegas_wp on 4400-5400 rows a
+#:     every season keeps its rows, columns and types (1,264,845 rows). 1999-2025 move wp / vegas_wp on 4400-5400 rows a
 #:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to
 #:     nflverse on those rows halves, 0.0236 to 0.0118 in wp. ``rush`` / ``rush_epa`` move on 260-460 rows a
 #:     season (runs a penalty wiped out, ``native_pbp.cli._rush_from_rusher``), and jersey numbers, stadium

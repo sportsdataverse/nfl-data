@@ -165,7 +165,6 @@ class UsageCache:
                 pl.from_dicts(plays, infer_schema_length=None) if plays else pl.DataFrame(),
                 pl.from_dicts(parts, infer_schema_length=None) if parts else None,
                 league=self.league,
-                official_players=(game.get("advBoxScore") or {}).get("espn_players"),
             )
         return self._box[key]
 

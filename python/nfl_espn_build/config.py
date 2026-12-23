@@ -111,17 +111,17 @@ from importlib import metadata
 #:     them: rev 16 means fd_model.ubj sha256:a14f3e1e71fb... and wp_model.ubj sha256:912dacb9d8c1...
 #:     (nfl_model_artifacts, uploaded 2026-12-03 07:36Z). Replacing either asset needs a new rev.
 #: 17: the lock moves to sdv-py main 46439fa261 (0.2.0), the December 2026 rebuild. Measured on offline
-#:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16), before
-#:     the EP refit: every season keeps its rows and columns, except the two marker rows of the cancelled
+#:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16):
+#:     every season keeps its rows and columns, except the two marker rows of the cancelled
 #:     2022_17_BUF_CIN, which nflverse does not have either. 1999-2025 move wp / vegas_wp on 4400-5400 rows a
 #:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to
 #:     nflverse on those rows halves, 0.0236 to 0.0118 in wp. ``rush`` / ``rush_epa`` move on 260-460 rows a
 #:     season (runs a penalty wiped out, ``native_pbp.cli._rush_from_rusher``), and jersey numbers, stadium
-#:     names and the 1999-2005 feed columns follow nflverse (#1782). cp does not move. ep and epa move only
-#:     with the EP booster, 5fa5abcbc4cd to 93d409a12219 (the 1999-2019 refit, sdv-py #1837): measured with a
-#:     refit of the same recipe, ep falls 0.07 a play in 2018, 2024 and 2026 and under 0.005 in 2005 and 2012,
-#:     epa moves 0.06 a play either way (0.04 in the older two), and wp, wpa and cp stay. The ESPN
-#:     family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage
+#:     names and the 1999-2005 feed columns follow nflverse (#1782). ep, epa and cp do not move: the EP booster
+#:     stays 5fa5abcbc4cd (the 1999-2019 refit is not shipped, owner decision 2026-12-23). ``yards_gained`` is 0
+#:     instead of null on 422,000 rows with no gain, which fixes 31,000 ``fixed_drive_result`` and 15,500
+#:     ``series_result`` values, and a row with no team no longer carries a score margin (sdv-py #1837).
+#:     The ESPN family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage
 #:     tables settle yards against ESPN's own player lines (#1829, ``build.UsageCache.box``). Every 16 final
 #:     must rebuild, espn_nfl_* included (one rev covers both).
 SCHEMA_REV = 17

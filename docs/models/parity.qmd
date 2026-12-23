@@ -72,7 +72,7 @@ the model domain, against the pre-#618 `ep` pin and live nflverse `epa`, `wp`,
 | `cp` / `cpoe` | scale-correct | CPOE on the percentage-point scale `100·(complete_pass − cp)` |
 | `wpa` | **r ≈ 0.89** | first-difference of WP — see ceiling note below |
 
-## EP after the 1999–2019 refit
+## The 1999–2019 EP refit (not shipped)
 
 The EP gate scores each held-out season, not only the pool, against nflfastR's
 pre-#618 EP model itself: the booster fastrmodels published on 2025-05-12
@@ -88,9 +88,9 @@ the 1999–2025 column is its bias against the pin, from
 also scores one season per earlier era inside the training window, to its own
 ceilings. 2020 and 2021 are neither trained on nor gated: the pin, exported
 once, has no rows for them. The worst held-out MAE (0.0450) sits 0.005 under its
-ceiling, so a retrain on another xgboost version can land close to it. The published
-`model_pbp` was built with the earlier booster, so the tables on the rest of
-this page do not move until `nfl_model_pbp` is republished.
+ceiling, so a retrain on another xgboost version can land close to it. The refit passes
+its gate but is not shipped (next section): the 1999–2025 booster stays in use, so
+the tables on the rest of this page describe that one.
 
 ```{python}
 import sys
@@ -117,6 +117,54 @@ gt_show(
     .fmt_number(columns="plays", sep_mark=",", decimals=0)
     .cols_label(season="Season", plays="Plays", before_bias="1999–2025 booster bias vs pin",
                 r="refit r", mae="refit MAE", bias="refit bias", gate="Gate")
+)
+```
+
+## Retrained models on the 2026 plays
+
+Every model was retrained in December 2026 on the rebuilt `model_pbp` and scored
+against the one in use on the season's played games, which neither copy trained
+on. A negative difference favors the retrained model, and the interval resamples
+whole games. **None ships.** Expected points was the owner's call on 2026-12-23,
+the four stage-gate failures keep their current models, and the rest show no
+gain that holds on both versions of the plays. The punt table lands closer, but
+misses two of sdv-py's nfl4th limits on the 606-play sample its CI runs.
+
+```{python}
+rec = json.loads((ROOT / "models" / "retrain" / "2026-12-23.json").read_text())
+ours, nflv = rec["scores"]["sdv"], rec["scores"]["nflverse"]
+gt_show(
+    GT(pl.DataFrame([
+        {"model": k, "measure": v["metric"].replace("_", " "), "n": v.get("plays") or v["punts"], "current": v["current"],
+         "new": v["new"], "diff": v.get("diff"), "lo": v.get("lo"), "hi": v.get("hi"), "nflverse": nflv[k].get("diff"),
+         "gate": rec["gates"].get(k, "no gate").lower()}
+        for k, v in ours.items()
+    ]).to_pandas())
+    .tab_header(title=f"Current vs retrained models, {rec['season']} plays",
+                subtitle="models/retrain/2026-12-23.json (python -m model_training.retrain_compare)")
+    .fmt_number(columns=["current", "new", "diff", "lo", "hi", "nflverse"], decimals=5)
+    .fmt_number(columns="n", sep_mark=",", decimals=0)
+    .sub_missing(missing_text="")
+    .cols_label(model="Model", measure="Measure", n="Plays", current="Current", new="Retrained", diff="Difference",
+                lo="95% low", hi="95% high", nflverse="Difference on nflverse plays", gate="Stage gate")
+)
+```
+
+```{python}
+pts = rec["ep_points"]["sdv"]
+gt_show(
+    GT(pl.DataFrame([
+        {"model": {"current": "In use (1999–2025)", "new": "Refit on our data (1999–2019)",
+                   "refit_1999_2019": "Refit on nflverse data (1999–2019)"}[k],
+         "bias": v["bias"]["diff"], "ll": v["log_loss_vs_current"]["diff"], "sq": v["sq_error_vs_current"]["diff"],
+         "sq_lo": v["sq_error_vs_current"]["lo"], "sq_hi": v["sq_error_vs_current"]["hi"], "gap": v["mean_ep_vs_current"]}
+        for k, v in pts.items()
+    ]).to_pandas())
+    .tab_header(title=f"Expected points against the next score, {rec['season']}",
+                subtitle="bias in points; log loss and squared error are differences from the model in use")
+    .fmt_number(columns=["bias", "ll", "sq", "sq_lo", "sq_hi", "gap"], decimals=4)
+    .cols_label(model="Model", bias="Bias", ll="Log loss", sq="Squared error", sq_lo="95% low", sq_hi="95% high",
+                gap="Mean EP vs in use")
 )
 ```
 

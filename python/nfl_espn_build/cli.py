@@ -1,5 +1,6 @@
 """CLI for ``nfl_espn_build`` -- ``-s/-e`` seasons, one or every dataset.
 
+    python -m nfl_espn_build --dataset usage_yard_credits -s 2026 -e 2026
     python -m nfl_espn_build --dataset pbp -s 2025 -e 2025
     python -m nfl_espn_build --dataset all -s 2002 -e 2026 --workers 4
     python -m nfl_espn_build --dataset adv_box -s 2025 -e 2025 --publish
@@ -45,6 +46,14 @@ from nfl_espn_build.qa import QAGateError
 GROUPS = {
     "all": ALL_ORDER,
     "adv_box": ADV_ORDER,
+    # A single cut of both yard-credit products. Detail must precede its
+    # board so verification reads the actual files destined for upload.
+    "usage_yard_credits": [
+        "adv_player_usage",
+        "adv_position_group_usage",
+        "usage_players",
+        "usage_position_groups",
+    ],
     "usage_box": USAGE_ADV_ORDER,
     "usage_leaderboards": USAGE_LEADERBOARD_ORDER,
     "tendencies": TENDENCIES_ORDER,

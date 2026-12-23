@@ -1,0 +1,150 @@
+{
+ "what": "the 1999-2019 expected points fit on our own rebuilt nfl_model_pbp, chosen by the owner on 2026-12-23; the card stage 01 stamped, gate included, unedited",
+ "command": "NFL_SDV_PBP_DIR=<staged model_pbp> python -m nfl_model_01_ep --source sdv --force",
+ "reproduced": "two fits, before and after sportsdataverse-py #1837's yards and margin fix, gave the same bytes",
+ "card": {
+  "model_type": "ep",
+  "xgboost_version": "3.2.0",
+  "objective": "multi:softprob",
+  "features": [
+   "half_seconds_remaining",
+   "yardline_100",
+   "home",
+   "retractable",
+   "dome",
+   "outdoors",
+   "ydstogo",
+   "era0",
+   "era1",
+   "era2",
+   "era3",
+   "era4",
+   "down1",
+   "down2",
+   "down3",
+   "down4",
+   "posteam_timeouts_remaining",
+   "defteam_timeouts_remaining"
+  ],
+  "n_features": 18,
+  "label": "next_score_class",
+  "training_seasons": [
+   1999,
+   2019
+  ],
+  "n_training_rows": 790619,
+  "hyperparameters": {
+   "objective": "multi:softprob",
+   "num_class": 7,
+   "eval_metric": "mlogloss",
+   "eta": 0.025,
+   "gamma": 1.0,
+   "subsample": 0.8,
+   "colsample_bytree": 0.8,
+   "max_depth": 5,
+   "min_child_weight": 1,
+   "nrounds": 525,
+   "seed": 2013
+  },
+  "source": "sdv",
+  "xgb_device": "cpu",
+  "trained_date": "2026-12-23",
+  "booster_sha256": "94ff43d0aceee0d39d5bb4535fc9f862dee35a8cda4609b827f80e3dc2ec07c6",
+  "roof_mapping": "nflfastr",
+  "gate_seasons": [
+   2022,
+   2023,
+   2024,
+   2025
+  ],
+  "gate": {
+   "verdict": "PASS",
+   "ceilings": {
+    "r_min": 0.98,
+    "mae": 0.05,
+    "bias": 0.02,
+    "era_mae": 0.06,
+    "era_bias": 0.03,
+    "min_plays": 50000,
+    "min_season_plays": 35000
+   },
+   "pooled": {
+    "plays": 165790,
+    "r": 0.9994,
+    "mae": 0.045,
+    "bias": -0.0157,
+    "pass": true
+   },
+   "seasons": {
+    "2022": {
+     "plays": 41604,
+     "r": 0.9994,
+     "mae": 0.0447,
+     "bias": -0.0151,
+     "pass": true
+    },
+    "2023": {
+     "plays": 41925,
+     "r": 0.9994,
+     "mae": 0.0446,
+     "bias": -0.0157,
+     "pass": true
+    },
+    "2024": {
+     "plays": 41483,
+     "r": 0.9994,
+     "mae": 0.0455,
+     "bias": -0.0165,
+     "pass": true
+    },
+    "2025": {
+     "plays": 40778,
+     "r": 0.9994,
+     "mae": 0.0454,
+     "bias": -0.0152,
+     "pass": true
+    }
+   },
+   "era_seasons": {
+    "1999": {
+     "plays": 39099,
+     "r": 0.9994,
+     "mae": 0.0435,
+     "bias": -0.0126,
+     "pass": true
+    },
+    "2005": {
+     "plays": 39780,
+     "r": 0.9994,
+     "mae": 0.0421,
+     "bias": -0.0107,
+     "pass": true
+    },
+    "2012": {
+     "plays": 40426,
+     "r": 0.9995,
+     "mae": 0.0413,
+     "bias": -0.014,
+     "pass": true
+    },
+    "2016": {
+     "plays": 40241,
+     "r": 0.9994,
+     "mae": 0.0426,
+     "bias": -0.0106,
+     "pass": true
+    },
+    "2019": {
+     "plays": 39832,
+     "r": 0.9994,
+     "mae": 0.0444,
+     "bias": -0.0156,
+     "pass": true
+    }
+   },
+   "oracle_sha256": "6ad9af10bd5335b4d379b9f5c034e4dfc812f03e9c02c608708e1e1cc3ae0c2e",
+   "oracle_published": "2025-05-12T12:21:46Z",
+   "oracle_pin_sha256": "ad6ba793242f9893ec9fd81496f2b3a728dea5d4e654b37722593851db3eb9dc"
+  }
+ }
+}

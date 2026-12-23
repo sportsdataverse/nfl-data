@@ -89,8 +89,7 @@ def test_check_gated_wants_a_pass_of_todays_gate():
             bundle.check_gated("ep_model.ubj", card, spec)
 
 
-def test_ep_ships_only_with_a_passing_gate_stamp(tmp_path, monkeypatch):
-    monkeypatch.setattr(bundle, "_registered", dict)  # the stamp alone: registration is tested below
+def test_ep_ships_only_with_a_passing_gate_stamp(tmp_path):
     assert set(bundle._gated()) == {"ep_model.ubj"}
     spec = bundle._gated()["ep_model.ubj"]
     play, decision = tmp_path / "models", tmp_path / "out"
@@ -330,18 +329,13 @@ def test_the_publish_job_requires_the_selected_stages():
     assert '--stages "${STAGES}"' in publish["run"]
 
 
-def test_the_decision_wp_and_ep_ship_only_as_their_registered_boosters():
+def test_the_decision_wp_ships_only_as_its_registered_booster():
     reg = bundle._registered()
-    assert reg == {
-        "wp_model.ubj": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
-        "ep_model.ubj": "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521",  # kept over the refit
-    }
+    assert reg == {"wp_model.ubj": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c"}
     bundle.check_registered("wp_model.ubj", reg["wp_model.ubj"], reg)
     bundle.check_registered("fd_model.ubj", "anything", reg)  # not registered: not checked here
     with pytest.raises(ValueError, match="only through a registration"):
         bundle.check_registered("wp_model.ubj", "0" * 64, reg)
-    with pytest.raises(ValueError, match="only through a registration"):
-        bundle.check_registered("ep_model.ubj", "93d409a1221989363538e1908dfc4a87d25ae857d7c5a9d6cc06ab7b900854a9", reg)
 
 
 def test_stage_bundle_refuses_a_decision_wp_that_is_not_the_registered_booster(full_sources, monkeypatch):

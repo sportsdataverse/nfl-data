@@ -28,6 +28,8 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from polars.exceptions import PanicException
+
 from nfl_espn_build import phi_was
 from nfl_espn_build.config import processing_version
 from nfl_espn_build.ingest import EspnStore
@@ -365,7 +367,8 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
             )
             return event_id, "partial"
         return event_id, "processed"
-    except Exception as exc:  # noqa: BLE001 -- one bad game must not sink the season
+    # one bad game must not sink the season; a polars panic is a BaseException, so it needs its own name
+    except (Exception, PanicException) as exc:  # noqa: BLE001
         log.error("season %s event %s failed: %r", season, event_id, exc)
         return event_id, "failed"
 

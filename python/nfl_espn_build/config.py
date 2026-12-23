@@ -117,7 +117,10 @@ from importlib import metadata
 #:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to
 #:     nflverse on those rows halves, 0.0236 to 0.0118 in wp. ``rush`` / ``rush_epa`` move on 260-460 rows a
 #:     season (runs a penalty wiped out, ``native_pbp.cli._rush_from_rusher``), and jersey numbers, stadium
-#:     names and the 1999-2005 feed columns follow nflverse (#1782). ep, epa and cp do not move. The ESPN
+#:     names and the 1999-2005 feed columns follow nflverse (#1782). cp does not move. ep and epa move only
+#:     with the EP booster, 5fa5abcbc4cd to 93d409a12219 (the 1999-2019 refit, sdv-py #1837): measured with a
+#:     refit of the same recipe, ep falls 0.07 a play in 2018, 2024 and 2026 and under 0.005 in 2005 and 2012,
+#:     epa moves 0.06 a play either way (0.04 in the older two), and wp, wpa and cp stay. The ESPN
 #:     family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage
 #:     tables settle yards against ESPN's own player lines (#1829, ``build.UsageCache.box``). Every 16 final
 #:     must rebuild, espn_nfl_* included (one rev covers both).

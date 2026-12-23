@@ -104,12 +104,13 @@ deletes it first), the tag has no MANIFEST and all 11 artifacts must be staged: 
 tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which carry no
 `booster_sha256`), and publish (see the `bundle.py` docstring). The tag's `ep_model.ubj` is not the
 registered booster, so today that stops with `FileNotFoundError` rather than publish a bundle without
-EP: restore the last MANIFEST.json instead. **Publish with a `stages` list that leaves out 01.** Stage 01
+EP: put back the last published MANIFEST.json (save a copy before every publish), then re-run the failed
+publish job. **Publish with a `stages` list that leaves out 01.** Stage 01
 refits EP, the registration refuses the refit, and that stops the whole publish, `stages` empty included.
 
 | model | artifact(s) | release tag | training data (seasons/source) | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|
-| EP (18-feat, 7-class softprob) | `ep_model.ubj` + card `.json` | `nfl_model_artifacts` (also bundled in sdv-py) | sdv-py's copy, the one in use (`5fa5abcb`): 1999–2025 `nfl_model_pbp`, era0..4 one-hot. The release copy (`c26a0677`) is an earlier 1999–2024 fit that no SDV code reads | `python/model_training/play_level/` | parity r≥0.98 vs nflfastR `ep` (r 0.996) + LOSO calibration; the 1999–2019 refit (2026-12-15) is not shipped, owner decision 2026-12-23 (`models/REGISTRY.md`), and `registered_sha256` keeps the bundle from publishing it | in use: 2026-10; release copy: 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
+| EP (18-feat, 7-class softprob) | `ep_model.ubj` + card `.json` | `nfl_model_artifacts` (also bundled in sdv-py) | sdv-py's copy, the one in use (`5fa5abcb`): 1999–2025 `nfl_model_pbp`, era0..4 one-hot. The release copy (`c26a0677`) is the June 2026 1999–2025 fit (#14), from before that refit; sdv-py does not read it, and the tag's `ep_model.json` is older still | `python/model_training/play_level/` | parity r≥0.98 vs nflfastR `ep` (r 0.996) + LOSO calibration; the 1999–2019 refit (2026-12-15) is not shipped, owner decision 2026-12-23 (`models/REGISTRY.md`), and `registered_sha256` keeps the bundle from publishing it | in use: 2026-10; release copy: 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | WP spread (12-feat) | `wp_spread.ubj` + card | `nfl_model_artifacts` (also bundled) | 1999–2025, 1,268,220 plays | play_level | Brier ≤0.20; `vegas_wp` r 0.998 | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | WP naive (11-feat) | `wp_naive.ubj` + card | `nfl_model_artifacts` (also bundled) | 1999–2025 (spread set minus spread) | play_level | Brier ≤0.20; `wp` r 0.997 | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | CP (18-feat) | `cp_model.ubj` + card | `nfl_model_artifacts` (also bundled) | 339,706 charted passes, air-yards era 2006+ | play_level | `cpoe` scale-correct (percentage points) | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |

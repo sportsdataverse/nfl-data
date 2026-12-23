@@ -30,7 +30,9 @@ ones already up are skipped, and MANIFEST.json lands last and matches the tag. L
 set (every artifact the failed run had) with ``bundle --models ... --decision-out ... --publish``. Do
 not delete an uploaded model from the tag: a kept entry whose asset is gone is refused as well. If the
 run died while replacing MANIFEST.json itself (``--clobber`` deletes the old asset first), the tag has
-no MANIFEST and every model must be staged: download the tag's ``<model>.ubj`` (into ``--models`` for
+no MANIFEST: put back the last published one (save a copy before every publish) and re-run the failed
+job. With no copy, every model must be staged, which works only while each registered model on the tag
+is the registered booster (``registered_sha256``): download the tag's ``<model>.ubj`` (into ``--models`` for
 play_level, ``--decision-out`` for decision models, with ``punt_data.parquet``) and each
 ``<model>.card.json`` beside it renamed ``<model>.json`` (leave out a card with no ``booster_sha256``:
 the bundle derived it, and derives it again), then publish. A card refused as stale there was left
@@ -247,7 +249,7 @@ def stage_bundle(
                     check_registered(name, sha256(f).removeprefix("sha256:"), registered)
                 print(
                     f"[bundle] WARNING: {f} is not the registered {name} "
-                    f"({registered[name][:12]}): not staged; the published entry is kept"
+                    f"({registered[name][:12]}): not staged; its published entry, if any, is kept"
                 )
                 missing.append(name)  # with no published entry to keep, the bundle would lose the model
                 continue
@@ -301,7 +303,8 @@ def stage_bundle(
     absent = [n for n in missing if n not in assets]
     if absent:
         raise FileNotFoundError(
-            f"not in this run and not in the published MANIFEST, so the bundle would lack them: {absent}"
+            "not staged (absent, or not the registered booster) and not in the published MANIFEST, so the "
+            f"bundle would lack them: {absent}"
         )
     manifest = {**_BASE, **{k: prior[k] for k in ("generated", "model_version") if k in prior}}
     if assets != prior.get("assets") or "generated" not in manifest:
@@ -402,7 +405,7 @@ def main(args) -> int:
     prior = fetch_manifest(args.tag, args.repo) if (args.publish or args.dry_run) else None
     files, missing = stage_bundle(args.models, args.decision_out, args.stage_dir, prior, required)
     for name in missing:
-        print(f"  missing {name} (not trained in this run; its MANIFEST entry, if any, is kept)")
+        print(f"  missing {name} (absent from this run or not the registered booster; its MANIFEST entry, if any, is kept)")
     print(f"bundle: {len(files)} file(s) staged in {args.stage_dir}")
     if args.publish or args.dry_run:
         moved = publish_bundle(files, tag=args.tag, repo=args.repo, dry_run=args.dry_run)

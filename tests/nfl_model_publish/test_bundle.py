@@ -304,7 +304,7 @@ def test_the_bundle_command_requires_the_stages_it_is_given(sources):
         main([*argv, "--stages", "01 fg"])
     with pytest.raises(FileNotFoundError, match="produced no .*ep_model.ubj"):
         main([*argv, "--stages", " "])  # blank = every stage, as the pipeline's selector reads it
-    with pytest.raises(FileNotFoundError, match="not in this run"):  # omitted: only the bundle-wide check
+    with pytest.raises(FileNotFoundError, match="not staged"):  # omitted: only the bundle-wide check
         main(argv)
 
 

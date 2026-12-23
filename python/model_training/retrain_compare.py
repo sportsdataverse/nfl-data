@@ -206,6 +206,7 @@ def main(argv: list[str] | None = None) -> None:
         if df["season"].unique().to_list() != [a.season]:
             raise ValueError(f"{path} is not season {a.season}")
         done = df.filter(pl.col("result").is_not_null())
+        record.setdefault("inputs", {})[source] = _sha(path)
         rows = evaluation_rows(done)
         scores = {}
         for k, (r, label) in rows.items():

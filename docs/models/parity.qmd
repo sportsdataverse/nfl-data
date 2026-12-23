@@ -126,13 +126,13 @@ Every model was retrained in December 2026 on the rebuilt `model_pbp` and scored
 against the one in use on the season's played games, which neither copy trained
 on. A negative difference favors the retrained model, and the interval resamples
 whole games. **Expected points ships**, the owner's choice on 2026-12-23: it
-follows nflfastR's training seasons and passes the gate the current model
-misses. Its scoring probabilities are about 0.4% worse on these plays, its error
+follows the training seasons of nflfastR's model before 7.0 and passes the gate
+the current model misses. Its scoring probabilities are about 0.4% worse on these plays, its error
 in points is not measurably different, and average expected points drop about
 0.06 a play from 2018 on. The four stage-gate failures keep their current
 models, and the rest show no gain that holds on both versions of the plays. The
-punt table lands closer, but misses sdv-py's nfl4th limits for `punt_wp`, so it
-waits for the owner.
+punt table lands closer, but moves `punt_wp` further from nfl4th and past
+sdv-py's limits (`models/REGISTRY.md`), so it waits for the owner.
 
 ```{python}
 rec = json.loads((ROOT / "models" / "retrain" / "2026-12-23.json").read_text())

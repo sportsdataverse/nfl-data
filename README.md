@@ -615,7 +615,7 @@ figure), so each row records its `site` and there is no home term.
 | game_influence | Float64 | `net_adj_epa - loo_net_adj_epa`: how far this game moved the team's season value. |
 
 In-sample and descriptive, like the season figure: the fit uses the whole season. The `epa`
-it adjusts comes from EP models trained on 1999–2025, so those seasons sit inside the EP
+it adjusts comes from an EP model trained on 1999–2025 (1999–2019 from the December 2026 rebuild on), so those seasons sit inside the EP
 model's training data.
 
 ## Consumers

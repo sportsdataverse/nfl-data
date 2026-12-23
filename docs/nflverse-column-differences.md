@@ -53,7 +53,7 @@ empty. Ours are filled from the schedule, the Shield feed and the rosters, and s
 
 - `ep` is a different quantity since nflfastR 7.0.0 (nflfastR #618, #644). nflverse now subtracts the value of the
   possession that follows a score; ours is the older next-score value, trained on the seasons nflfastR's older model
-  used (1999-2019) and within 0.02 of it. On plays with a down, nflverse is 0.2 to 0.3 lower in 2005, 2012 and 2018, and
+  used (1999-2019) and within 0.02 of it on average in each of 2022-2025 (0.045 on a typical play). On plays with a down, nflverse is 0.2 to 0.3 lower in 2005, 2012 and 2018, and
   0.4 lower in 2024 and 2026. `epa` averages within 0.02 of nflverse in all five seasons (r 0.984 to 0.991).
 - `rush` differs on about 90 rows over 1999-2026: aborted snaps, runs whose rusher the text gives only as a
   number or not at all (mostly 1999), a two-point kneel, and three 1999 scrambles worded as a pass.

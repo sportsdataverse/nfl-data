@@ -124,7 +124,7 @@ def punt_counts(seasons):
          .group_by(pl.col("yardline_100").cast(pl.Float64)).agg(pl.len().alias("n")))
     return {float(r["yardline_100"]): float(r["n"]) for r in n.iter_rows(named=True)}
 
-tv = validate_punt(punt, punt_weights=punt_counts(range(1999, 2026)))
+tv = validate_punt(punt, punt_weights=punt_counts(range(2010, 2026)))
 win = json.loads((ROOT / "models" / "fourth_down" / "punt_window.json").read_text(encoding="utf-8"))
 _W = win["windows"]  # decision_models.punt_window: oracle TV per window, and each window cut at 2022 vs 2023-2025
 w_full, w_2010, w_nfl4th = ({"oracle": _W[k]["oracle_own_weights"]} for k in ("1999_2025", "2010_2025", "nfl4th_2010_2019"))
@@ -141,15 +141,15 @@ yardline, each yardline weighted by how often punts are snapped there. Two
 surfaces are in play, and the numbers below say which one they describe:
 
 - **Shipped (this page's plots and checks).** The bundled `punt_data.parquet`
-  is the full-history 1999–2025 build, which `nfl_model_artifacts` carries
-  until it is republished: **freq-weighted TV
+  is the 2010–2025 build, which replaced the 1999–2025 one on 2026-12-23
+  (`nfl_model_artifacts` carries the old one until it is republished): **freq-weighted TV
   `{python} f"{tv['weighted_mean_total_variation']:.4f}"`**, `{python} "within" if tv['gate_pass'] else "above"`
-  stage 11's ≤0.10 gate (weights: the 1999–2025 `model_pbp` punts), mean TV
+  stage 11's ≤0.10 gate (weights: the 2010–2025 `model_pbp` punts), mean TV
   `{python} f"{tv['mean_total_variation']:.4f}"`, median
   `{python} f"{tv['median_total_variation']:.4f}"`.
-- **This branch's training window.** `PUNT_SEASONS` in
-  `python/model_training/decision_models/pipeline.py` now builds the surface
-  from 2010–2025. The window comparison in `models/fourth_down/punt_window.json`
+- **Why the 2010 window.** `PUNT_SEASONS` in
+  `python/model_training/decision_models/pipeline.py` builds the surface
+  from 2010–2025. The table is thinnest at the 31: three punts in those seasons. The window comparison in `models/fourth_down/punt_window.json`
   (scored on nflverse pbp) puts that build at TV
   `{python} f"{w_2010['oracle']['weighted_mean_total_variation']:.4f}"` against
   `{python} f"{w_full['oracle']['weighted_mean_total_variation']:.4f}"` for
@@ -259,12 +259,13 @@ surface whose *CDF* tracks reality to `{python} f"{_pool['weighted_ks']:.2f}"`
 there. KS compares CDFs and is not fooled by where a sparse sample falls inside
 a bin, so KS is the gate and TV is reported alongside.
 
-**The finding the gate exposes.** The shipped surface is systematically
-optimistic about where the returning team ends up, and the gap is growing:
+**The finding the gate exposes.** The shipped surface drifts across
+its window: it is too pessimistic about where the returning team ends up in the
+early seasons and too optimistic in recent ones:
 `{python} f"{_early['gap_yards']:.2f}"` yards on 2010–2014,
 `{python} f"{_pool['gap_yards']:.2f}"` pooled over 2020–2025,
 `{python} f"{_one['gap_yards']:.2f}"` in 2024 alone. Recent punts land
-deeper than the shipped full-history surface predicts; nothing here identifies *why*, and
+deeper than the shipped surface predicts; nothing here identifies *why*, and
 no coverage variable enters this comparison — returner behavior and coverage
 scheme are plausible explanations discussed below, not measured ones. That is
 inside the band and
@@ -278,8 +279,8 @@ a recency-weighted rebuild, not a wider band.
 It is a **league-average empirical surface** — no punter identity, hang time, or
 coverage. KDE smoothing slightly blurs the per-yardline landing spread (the TV
 residual). Snap positions inside the 30 are excluded (where a punt is rarely the
-decision). The shipped artifact is fitted on 1999–2025 and this branch's
-window is 2010–2025; both contain the gate window's seasons, so the reality
+decision). The shipped artifact is fitted on 2010–2025,
+which contains the gate window's seasons, so the reality
 check above is a *recency* check rather than out-of-sample generalization: it
 detects "the surface no longer describes recent punting", which is the failure
 that matters here. The held-out comparison in `punt_window.json` (trained
@@ -293,7 +294,7 @@ through 2022) is the out-of-sample one.
 | `columns` | yardline_100, yardline_after, pct, muff |
 | `build` | 2-D Gaussian KDE over punt landings, per snap yardline |
 | `lineage` | nfl4th punt model |
-| `parity` | freq-weighted TV `{python} f"{tv['weighted_mean_total_variation']:.4f}"` vs the nfl4th oracle (shipped 1999–2025 build; stage 11 gate ≤0.10); `{python} f"{w_2010['oracle']['weighted_mean_total_variation']:.4f}"` for this branch's 2010–2025 window (`models/fourth_down/punt_window.json`) |
+| `parity` | freq-weighted TV `{python} f"{tv['weighted_mean_total_variation']:.4f}"` vs the nfl4th oracle (shipped 2010–2025 build; stage 11 gate ≤0.10); `{python} f"{w_2010['oracle']['weighted_mean_total_variation']:.4f}"` for the same window on nflverse pbp (`models/fourth_down/punt_window.json`) |
 | `distribution` | bundled in sportsdataverse (`punt_data.parquet`) |
 | `rebuild this doc` | `scripts/render_model_docs.sh` (Quarto → GFM; `uv sync --group docs`) |
 

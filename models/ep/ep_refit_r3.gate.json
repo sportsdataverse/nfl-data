@@ -1,5 +1,5 @@
 {
- "what": "the 1999-2019 expected points fit on our own rebuilt nfl_model_pbp, chosen by the owner on 2026-12-23; the card stage 01 stamped, gate included, unedited",
+ "what": "the 1999-2019 expected points fit on our own rebuilt nfl_model_pbp, tried and not shipped (owner decision 2026-12-23); the card stage 01 stamped, gate included, unedited",
  "command": "NFL_SDV_PBP_DIR=<staged model_pbp> python -m nfl_model_01_ep --source sdv --force",
  "reproduced": "two fits, before and after sportsdataverse-py #1837's yards and margin fix, gave the same bytes",
  "card": {

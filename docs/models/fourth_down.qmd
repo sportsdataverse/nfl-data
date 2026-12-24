@@ -476,7 +476,8 @@ _cf90, _cf80 = _cf[0.10], _cf[0.20]
 ```
 
 **The recommendation is a point estimate with no interval, and the interval is
-wide.** The shipped booster never trained on 2022 or 2023, so split-conformal
+wide.** The shipped booster never trained on 2022 or 2023 (it did train on 2024
+and 2025), so split-conformal
 prediction sets were calibrated on one of those seasons and tested on the other,
 over `{python} f"{len(_cf_games):,}"` go attempts in
 `{python} f"{len(np.unique(_cf_games)):,}"` regular-season games (weeks 1–17). At 90% the sets hold the real
@@ -490,9 +491,11 @@ it scores. At 80% confidence it is `{python} f"{_cf80['both']:.1%}"`. The two
 directions differ (tested on 2023: coverage `{python} f"{_cf90['cov23']:.1%}"`,
 `{python} f"{_cf90['both23']:.1%}"` uncallable; on 2022:
 `{python} f"{_cf90['cov22']:.1%}"` and `{python} f"{_cf90['both22']:.1%}"`), and the
-intervals do not include that season-to-season swing. Earlier versions of this
+intervals do not include that season-to-season swing. On 2022 alone the sets fell
+short of 90%, so two seasons do not show that the 90% level holds in a new one. Earlier versions of this
 card quoted 64.3% and credited it to the previous booster; it came from a separate
-logistic model fit on 2014–2021 and tested on 2024–2025.
+logistic model fit on 2014–2021, calibrated on 2022–2023 and tested on 2024–2025
+(ClaudeCowork `notes/2026-09-02-odds-dispersion-and-postgame-we/FINDINGS.md`).
 Treat `fourth_down_recommendation` as a decision rule under uncertainty, not as a
 claim about what will happen on the play. This does not impugn the EV comparison
 — an EV rule is still correct on average when each individual call is uncertain —

@@ -110,7 +110,7 @@ from importlib import metadata
 #:     The models are fetched at run time from a mutable release, so neither the lock nor this rev pins
 #:     them: rev 16 means fd_model.ubj sha256:a14f3e1e71fb... and wp_model.ubj sha256:912dacb9d8c1...
 #:     (nfl_model_artifacts, uploaded 2026-12-03 07:36Z). Replacing either asset needs a new rev.
-#: 17: the lock moves to sdv-py main 46439fa261 (0.2.0), the December 2026 rebuild. Measured on offline
+#: 17: the lock moves to sdv-py main 035fc894d5 (0.2.0), the December 2026 rebuild. Measured on offline
 #:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16):
 #:     every nfl_model_pbp season keeps its rows, columns and types (1,264,845 rows).
 #:     espn_nfl_pbp: yardsAfterCatch and penalty.yards (2025 on) and pointAfterAttempt.id / .value (2021 on)

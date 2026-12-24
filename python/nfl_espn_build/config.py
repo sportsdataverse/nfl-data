@@ -126,6 +126,8 @@ from importlib import metadata
 #:     The ESPN family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage
 #:     tables settle yards against ESPN's own player lines (#1829, ``build.UsageCache.box``). Every 16 final
 #:     must rebuild, espn_nfl_* included (one rev covers both).
+#:     The rows of 1999-2002 taken from nflverse also carry #147: ``kick_distance`` is null on 3,222 extra points and
+#:     4 nullified kickoffs, player names in 2001-2002 use the spacing their play text uses, and 2 passers of 2001 are filled in.
 SCHEMA_REV = 17
 
 

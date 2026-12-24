@@ -1,14 +1,22 @@
-"""Under SDV_PY_MODELS_STRICT (both reprocess scripts) a schedule or roster that cannot be read fails the season."""
+"""What an unattended reprocess must not do: publish a season built without an input it could not read
+(SDV_PY_MODELS_STRICT), read a network error as "no such release", or leave a finished season unpushed."""
 
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
+import polars as pl
 import pytest
 import sportsdataverse.nfl as sdv_nfl
 from native_pbp import cli
-from nfl_espn_build import process
+from nfl_espn_build import process, tendencies
+from nfl_team_summaries import __main__ as summaries
+from nfl_team_summaries.input import _schedule
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ["reprocess_espn_nfl.sh", "reprocess_nfl_model_pbp.sh"]
 
 
 def _offline(*args, **kwargs):
@@ -19,26 +27,155 @@ def _offline(*args, **kwargs):
 def _no_network(monkeypatch):
     for name in ("load_nfl_schedule", "load_nfl_rosters", "load_nfl_weekly_rosters"):
         monkeypatch.setattr(sdv_nfl, name, _offline)
+    monkeypatch.delenv("SDV_PY_MODELS_STRICT", raising=False)
     process.schedule_lines.cache_clear()
     yield
     process.schedule_lines.cache_clear()
 
 
+def _empty(got) -> bool:
+    return got is None or len(got) == 0
+
+
 @pytest.mark.parametrize(
-    "lookup", [cli._build_schedule_lookup, cli._build_jersey_lookup, process.schedule_lines]
+    "lookup",
+    [
+        cli._build_schedule_lookup,
+        cli._build_jersey_lookup,
+        process.schedule_lines,
+        tendencies.coach_games,
+        lambda season: _schedule(season, None),
+    ],
+    ids=["native schedule", "jerseys", "espn lines", "coaches", "neutral site"],
 )
 def test_a_failed_lookup_raises_only_when_strict(monkeypatch, recwarn, lookup):
-    monkeypatch.delenv("SDV_PY_MODELS_STRICT", raising=False)
-    assert not lookup(2024)
+    assert _empty(lookup(2024))
     process.schedule_lines.cache_clear()
     monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
     with pytest.raises(ConnectionError):
         lookup(2024)
 
 
-@pytest.mark.parametrize("script", ["reprocess_espn_nfl.sh", "reprocess_nfl_model_pbp.sh"])
+@pytest.mark.parametrize("lookup", [process.schedule_lines, tendencies.coach_games])
+def test_a_schedule_without_its_columns_raises_only_when_strict(monkeypatch, lookup):
+    monkeypatch.setattr(
+        sdv_nfl, "load_nfl_schedule", lambda *a, **k: pl.DataFrame({"game_id": ["2024_01_A_B"]})
+    )
+    assert _empty(lookup(2024))
+    process.schedule_lines.cache_clear()
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    with pytest.raises(ValueError, match="2024"):
+        lookup(2024)
+
+
+def test_a_failed_paper_index_stops_a_strict_run_before_any_upload(monkeypatch, tmp_path):
+    from nfl_model_publish import artifacts
+
+    uploads = []
+    frame = pl.DataFrame({"game_id": ["g"]})
+    monkeypatch.setattr(artifacts, "upload_artifacts", lambda *a, **k: uploads.append(a) or {})
+    monkeypatch.setattr(summaries, "load_model_pbp", lambda *a, **k: frame)
+    monkeypatch.setattr(summaries, "prepare_plays", lambda *a, **k: frame)
+    monkeypatch.setattr(summaries, "filter_season_types", lambda *a, **k: frame)
+    monkeypatch.setattr(summaries, "load_rosters", lambda *a, **k: None)
+    monkeypatch.setattr(summaries, "build_team_summaries", lambda *a, **k: {})
+    monkeypatch.setattr(summaries, "season_games", _offline)
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    with pytest.raises(ConnectionError):
+        summaries.main(["--seasons", "2024", "--out", str(tmp_path), "--publish"])
+    assert uploads == []
+
+
+def _gh(monkeypatch, *answers):
+    from nfl_model_publish import artifacts
+
+    left = list(answers)
+    monkeypatch.setattr(artifacts.time, "sleep", lambda s: None)
+
+    def run(args, **kwargs):
+        code, err = left.pop(0)
+        return subprocess.CompletedProcess(args, code, "{}" if code == 0 else "", err)
+
+    monkeypatch.setattr(artifacts.subprocess, "run", run)
+    return artifacts._gh_release_exists, left
+
+
+def test_only_release_not_found_means_the_release_is_missing(monkeypatch):
+    exists, _ = _gh(monkeypatch, (1, "release not found"))
+    assert exists("t", "o/r") is False
+    exists, _ = _gh(monkeypatch, (1, "HTTP 401: Bad credentials"))
+    with pytest.raises(subprocess.CalledProcessError):
+        exists("t", "o/r")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "error connecting to api.github.com\ncheck your internet connection",
+        "dial tcp: lookup api.github.com: no such host",
+        "HTTP 502: Bad Gateway",
+    ],
+)
+def test_the_release_check_retries_a_dropped_connection(monkeypatch, error):
+    exists, left = _gh(monkeypatch, (1, error), (0, ""))
+    assert exists("t", "o/r") is True and left == []
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
 def test_the_reprocess_scripts_are_strict_and_run_from_main(script):
     text = (ROOT / "scripts" / script).read_text(encoding="utf-8")
     guard = text.index('[ "$(git branch --show-current)" = main ] || fail')
     assert re.search(r"^export .*SDV_PY_MODELS_STRICT=1", text, re.M)
     assert text.index("fail() {") < guard < text.index("git push -q origin HEAD")
+
+
+def _bash() -> str | None:
+    """Git's bash on Windows, where a bare ``bash`` may be the WSL launcher."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    git = shutil.which("git")
+    roots = Path(git).resolve().parents if git else ()
+    return next((str(p / "bin/bash.exe") for p in roots if (p / "bin/bash.exe").is_file()), None)
+
+
+@pytest.mark.skipif(_bash() is None, reason="needs bash")
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_rerun_pushes_the_commit_a_rejected_push_left_behind(tmp_path, script):
+    """The rerun builds the same data, so it stages nothing: the earlier commit must still go out."""
+
+    def git(*args, cwd):
+        who = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ]
+        return subprocess.run(
+            ["git", *who, *args], cwd=cwd, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q", "--bare", "-b", "main", "origin.git", cwd=tmp_path)
+    git("clone", "-q", "origin.git", "work", cwd=tmp_path)
+    work = tmp_path / "work"
+    git("checkout", "-q", "-B", "main", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "base", cwd=work)
+    git("push", "-q", "origin", "HEAD:main", cwd=work)
+    git("commit", "-q", "--allow-empty", "-m", "season left behind", cwd=work)
+
+    text = (ROOT / "scripts" / script).read_text(encoding="utf-8")
+    start = text.index("  if git diff --cached --quiet 9>&-; then")
+    end = text.index('fail "$Y push rejected 3 times"\n  fi\n') + len(
+        'fail "$Y push rejected 3 times"\n  fi\n'
+    )
+    block = (
+        'Y=2026; ts() { date; }; fail() { echo "FAIL: $*"; exit 1; }\nexec 9>lock\n'
+        + text[start:end]
+    )
+    run = subprocess.run([_bash(), "-c", block], cwd=work, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "no tracked change" in run.stdout
+    assert git("rev-parse", "main", cwd=tmp_path / "origin.git") == git(
+        "rev-parse", "HEAD", cwd=work
+    )

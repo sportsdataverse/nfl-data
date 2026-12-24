@@ -23,7 +23,6 @@ import gzip
 import json
 import logging
 import multiprocessing as mp
-import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -32,7 +31,7 @@ from typing import Any
 from polars.exceptions import PanicException
 
 from nfl_espn_build import phi_was
-from nfl_espn_build.config import processing_version
+from nfl_espn_build.config import processing_version, strict_inputs
 from nfl_espn_build.ingest import EspnStore
 from nfl_espn_build.nfl_feed import FEED_REV, FEED_TEXT_SEASONS, TEXT_SOURCE, apply_feed_text
 from nfl_espn_build.qa import NO_PLAYS_FRAME, qa_row
@@ -101,13 +100,15 @@ def schedule_lines(season: int) -> dict[str, tuple[float | None, float | None]]:
 
         sched = load_nfl_schedule(seasons=[int(season)])
     except Exception as exc:  # noqa: BLE001 -- network / release availability
-        if os.environ.get("SDV_PY_MODELS_STRICT", "").strip().lower() in ("1", "true", "yes"):
+        if strict_inputs():
             raise
         log.warning("season %s: nflverse schedule unavailable (%r); no odds override", season, exc)
         return {}
     out: dict[str, tuple[float | None, float | None]] = {}
     cols = [c for c in ("game_id", "espn", "spread_line", "total_line") if c in sched.columns]
     if {"spread_line", "total_line"} - set(cols):
+        if strict_inputs():
+            raise ValueError(f"nflverse schedule for {season} has no spread_line / total_line")
         return {}
     for row in sched.select(cols).iter_rows(named=True):
         val = (row.get("spread_line"), row.get("total_line"))

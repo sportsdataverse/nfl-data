@@ -311,7 +311,7 @@ def stage_bundle(
     absent = [n for n in missing if n not in assets]
     if absent:
         raise FileNotFoundError(
-            "not staged (absent, or not the registered booster) and not in the published MANIFEST, so the "
+            "not staged (absent, not the registered booster, or not from a selected stage) and not in the published MANIFEST, so the "
             f"bundle would lack them: {absent}"
         )
     manifest = {**_BASE, **{k: prior[k] for k in ("generated", "model_version") if k in prior}}

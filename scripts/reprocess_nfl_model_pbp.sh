@@ -127,6 +127,9 @@ for Y in $LIST; do
   else
     git commit -q -m "chore(data): NFL model_pbp + season summaries rebuild (Start: $Y End: $Y) [skip ci]" 9>&- \
       || fail "$Y commit"
+  fi
+  # also when nothing changed: a run whose push was rejected left its commit here, already identical
+  if [ -n "$(git rev-list origin/main..HEAD 9>&-)" ]; then
     pushed=0
     for _ in 1 2 3; do
       git pull -q --no-rebase --no-edit origin main 9>&- && git push -q origin HEAD 9>&- && { pushed=1; break; }

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from dataclasses import dataclass
 from importlib import metadata
 
@@ -114,13 +115,13 @@ from importlib import metadata
 #:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16):
 #:     every nfl_model_pbp season keeps its rows, columns and types (1,264,845 rows).
 #:     espn_nfl_pbp: yardsAfterCatch and penalty.yards (2025 on) and pointAfterAttempt.id / .value (2021 on)
-#:     become Int64, they were Float64 (sdv-py #1880); values do not change. In nfl_model_pbp, 1999-2025 move wp / vegas_wp on 4400-5400 rows a
+#:     become Int64, they were Float64 (sdv-py #1880); values do not change. In nfl_model_pbp, 1999-2025 move wp / vegas_wp on 4200-5400 rows a
 #:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to
 #:     nflverse on those rows halves, 0.0236 to 0.0118 in wp. ``rush`` / ``rush_epa`` move on 260-460 rows a
 #:     season (3 to 54 in 2000-2002; runs a penalty wiped out, ``native_pbp.cli._rush_from_rusher``), and jersey numbers, stadium
 #:     names and the 1999-2005 feed columns follow nflverse (#1782). ep, epa and cp do not move but on a few rows: the EP
 #:     booster stays 5fa5abcbc4cd (the 1999-2019 refit is not shipped, owner decision 2026-12-23). The punt table is the
-#:     2010-2025 fit 1325157d4002, so ``punt_wp`` and what follows from it move. ``yards_gained`` is 0 instead of null on 422,000 rows with no gain, which fixes 31,000
+#:     2010-2025 fit 1325157d4002, so ``punt_wp`` and what follows from it move. ``yards_gained`` is 0 instead of null on 422,000 rows with no gain (and 2 on 1,114 good two-point tries), which fixes 31,000
 #:     ``fixed_drive_result`` and 15,500 ``series_result`` values, and a row with no team no longer carries a score
 #:     margin or timeouts (sdv-py #1837), except 37 rows of 2000 that come from nflverse with one.
 #:     The ESPN family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage
@@ -136,6 +137,12 @@ from importlib import metadata
 #:     points, not 6. ``xp_pct`` of espn_nfl_adv_st_kickers has values in 2002-2004, where it was empty. Known fault: two
 #:     plays whose text ESPN cut off before "No Play" now count as passes (320909005 play 448, 331229004 play 3543).
 SCHEMA_REV = 17
+
+
+def strict_inputs() -> bool:
+    """``SDV_PY_MODELS_STRICT`` is on, as in the reprocess scripts: an input that cannot be read fails the
+    season. The daily jobs leave it off and publish without the columns that input feeds."""
+    return os.environ.get("SDV_PY_MODELS_STRICT", "").strip().lower() in ("1", "true", "yes")
 
 
 @functools.lru_cache(maxsize=1)

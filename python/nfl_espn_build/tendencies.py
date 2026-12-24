@@ -43,6 +43,7 @@ from typing import Any
 
 import polars as pl
 
+from nfl_espn_build.config import strict_inputs
 from nfl_espn_build.reshape import bind_games
 from nfl_espn_build.reshapers import RESHAPERS
 
@@ -116,19 +117,24 @@ def coach_games(season: int) -> pl.DataFrame:
     Empty (with the schema) when the schedule cannot be read, so the coach
     datasets come out empty for the season and neither tendencies dataset
     carries context splits, rather than either being wrong. A schedule
-    lacking only the context inputs still attributes the coaches.
+    lacking only the context inputs still attributes the coaches. With
+    ``SDV_PY_MODELS_STRICT`` set (the reprocess script) each of these raises.
     """
     try:
         from sportsdataverse.nfl import load_nfl_schedule
 
         sched = load_nfl_schedule(seasons=[int(season)])
     except Exception as exc:  # noqa: BLE001 -- network / release availability
+        if strict_inputs():
+            raise
         log.warning(
             "season %s: nflverse schedule unavailable (%r); no coach attribution or game context",
             season,
             exc,
         )
         return pl.DataFrame(schema=COACH_SCHEMA)
+    if strict_inputs() and (gone := sorted((COACH_COLS | CONTEXT_COLS) - set(sched.columns))):
+        raise ValueError(f"nflverse schedule for {season} lacks {gone}")
     missing = sorted(COACH_COLS - set(sched.columns))
     if missing:
         log.warning(

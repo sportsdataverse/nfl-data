@@ -93,6 +93,10 @@ def test_thin_2002_game_is_replaced_by_nflverse_rows_minus_markers(tmp_path, nfl
     # (null timeout) the Shield build keeps too
     assert {1763, 1083, 2143, 3067, 4083} <= set(g["play_id"].to_list())
     assert nflverse == [[2002]]
+    # The published stat names adopt the spelling in this play's text.
+    assert g.filter(pl.col("play_id") == 251).select(
+        "passer_player_name", "receiver_player_name"
+    ).row(0) == ("K.Warner", "I.Bruce")
 
 
 # --------------------------------------------------------------------------- 1999-2000 shape

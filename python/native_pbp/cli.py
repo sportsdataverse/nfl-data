@@ -115,11 +115,13 @@ def _restore_2000_opening_scores(nv: pl.DataFrame) -> pl.DataFrame:
 
 
 def _align_backfill_roles(nv: pl.DataFrame) -> pl.DataFrame:
-    """Use the written initial spacing only when the compact form occurs in this play.
+    """Use the written initial spacing only when the alternative occurs in this play.
 
     nflverse's 2001-02 backfill sometimes spells K.Warner as K. Warner in
-    the stat fields. Preserve the source text, IDs, surname spacing and all
-    other spellings. Limit the conversion to the rows replacing Shield stubs.
+    the stat fields. Filled old-feed targets can have the reverse discrepancy.
+    Preserve the source text, IDs, surname spacing and all
+    other spellings. Apply after aliases so the corrected spelling cannot
+    influence unrelated plays in the team-season name lookup.
     """
     desc = pl.col("desc")
     changes = []
@@ -127,8 +129,12 @@ def _align_backfill_roles(nv: pl.DataFrame) -> pl.DataFrame:
         column = f"{role}_player_name"
         name = pl.col(column)
         compact = name.str.replace(r"^([A-Z]\.) +", "$1")
-        written = desc.str.contains(compact, literal=True) & ~desc.str.contains(name, literal=True)
-        changes.append(pl.when(written).then(compact).otherwise(name).alias(column))
+        spaced = name.str.replace(r"^([A-Z]\.)([^ ])", "$1 $2")
+        alternative = pl.when(name == compact).then(spaced).otherwise(compact)
+        written = desc.str.contains(alternative, literal=True) & ~desc.str.contains(
+            name, literal=True
+        )
+        changes.append(pl.when(written).then(alternative).otherwise(name).alias(column))
     return nv.with_columns(changes)
 
 
@@ -229,8 +235,6 @@ def _backfill_thin_games(df: pl.DataFrame, season: int, raw_dir: str | Path) -> 
     ]
     nv = nv.with_columns(pl.col(team_cols).replace({"": None}))
     nv = _align_backfill_kicks(nv)
-    if season in (2001, 2002):
-        nv = _align_backfill_roles(nv)
     if season == 2000:
         nv = _restore_2000_opening_scores(nv)
     target = {c: pl.Int64 if c in _INT64_YARDS else dt for c, dt in df.schema.items()}
@@ -747,6 +751,9 @@ def build_season(
         df = restore_2012_miami_rushers(df)
     elif season in (2001, 2002) and df.height:
         df = _fill_old_feed_targets(df)
+        # Spacing before _add_player_ids gave a 2002_01_KC_CLE charted
+        # run (3767) a passer alias from T.Green's unrelated throws.
+        df = _align_backfill_roles(df)
         if season == 2001:
             df = _restore_backfill_passers(df)
 

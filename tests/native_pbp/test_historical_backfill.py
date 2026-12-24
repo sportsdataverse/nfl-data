@@ -13,6 +13,7 @@ import polars as pl
 from native_pbp.cli import (
     _align_backfill_kicks,
     _align_backfill_roles,
+    _fill_old_feed_targets,
     _restore_backfill_passers,
 )
 from polars.testing import assert_frame_equal
@@ -63,3 +64,17 @@ def test_two_2001_passers_require_an_independent_credit_in_the_game():
     )
     partial = throws.filter(pl.col("passer_player_id").is_null())
     assert_frame_equal(_restore_backfill_passers(partial), partial)
+
+
+def test_filled_targets_keep_the_alias_but_render_the_source_spacing():
+    # Project all 2001_18_NYJ_OAK pass attempts from the 2001 nfl_model_pbp release.
+    throws = pl.read_parquet(FIX / "targets_2001_18_NYJ_OAK.parquet")
+    filled = _fill_old_feed_targets(throws)
+    result = _align_backfill_roles(filled)
+    assert result.filter(pl.col("play_id") == 620).select(
+        "receiver", "receiver_id", "receiver_player_name", "receiver_player_id"
+    ).row(0) == ("J.Rice", "00-0013639", "J. Rice", "00-0013639")
+    assert_frame_equal(
+        result.select("receiver", "receiver_id"), throws.select("receiver", "receiver_id")
+    )
+    assert_frame_equal(result, _align_backfill_roles(result))

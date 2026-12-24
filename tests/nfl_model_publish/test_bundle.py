@@ -38,6 +38,12 @@ def _published():
     return {"assets": {n: {"sha256": "p", "bytes": 1} for n in names}}
 
 
+def _all_published():
+    """A published MANIFEST covering every model."""
+    names = [n for ns in bundle.bundle_models().values() for n in ns]
+    return {"assets": {n: {"sha256": "p", "bytes": 1} for n in names}}
+
+
 def _tag(staged, *, stale=()):
     """The release's digests: the published (kept) assets as they are, plus ``staged`` files."""
     remote = {n: "sha256:p" for n in _published()["assets"]}
@@ -278,9 +284,21 @@ def test_stage_selectors_resolve_as_the_pipeline_matrix_matches_them():
 def test_a_selected_stage_without_its_artifact_fails(sources):
     """ep_model.ubj is in the published MANIFEST, so without the requirement its old entry is kept."""
     play, decision, stage = sources
-    bundle.stage_bundle(play, decision, stage, _published(), required=["fg_model.ubj"])
+    bundle.stage_bundle(play, decision, stage, _all_published(), required=["fg_model.ubj"])
     with pytest.raises(FileNotFoundError, match="ep_model.ubj"):
-        bundle.stage_bundle(play, decision, stage, _published(), required=bundle.stage_artifacts(["01", "fg"]))
+        bundle.stage_bundle(
+            play, decision, stage, _all_published(), required=bundle.stage_artifacts(["01", "fg"])
+        )
+
+
+def test_only_the_selected_stages_are_staged(sources):
+    """The December retrain left refits that were not chosen in the same folder: --stages 01 must not ship them."""
+    play, decision, stage = sources
+    files, missing = bundle.stage_bundle(
+        play, decision, stage, _all_published(), required=["fg_model.ubj"]
+    )
+    assert {f.name for f in files if f.suffix in (".ubj", ".parquet")} == {"fg_model.ubj"}
+    assert "wp_naive.ubj" in missing and (play / "wp_naive.ubj").is_file()
 
 
 def test_a_card_written_for_another_booster_is_refused(sources):

@@ -91,7 +91,7 @@ framework: `docs/models/parity.md`. Retrains run from `.github/workflows/nfl_mod
 (`721fa97`, merged 2026-06-24).
 
 The publish job passes its `stages` selection to `bundle --stages` (empty = all): a selected stage
-with no artifact fails the publish. Every trainer's card records `booster_sha256`, and the bundle
+with no artifact fails the publish, and a file of a stage that is not selected is never shipped. Every trainer's card records `booster_sha256`, and the bundle
 refuses a card without it or whose hash (or feature list) is not the booster's. **Recovering a bundle
 publish that died part way:** changed models upload before MANIFEST.json, so a run that stopped after
 some uploads leaves the tag with the new models and the old MANIFEST entries, and every later publish

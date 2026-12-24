@@ -39,3 +39,17 @@ def test_win_probability_is_scored_on_rows_with_a_team_only(monkeypatch):
     done = pl.DataFrame({"game_id": ["g"] * 3, "posteam": ["TB", None, ""], "two_point_attempt": 1, "label": 0})
     rows = rc.evaluation_rows(done)
     assert [rows[k][0].height for k in ("wp_spread", "wp_naive", "cp")] == [1, 1, 3]
+
+
+def test_a_season_with_no_two_point_try_still_scores_the_other_models(monkeypatch):
+    same = lambda d, *_, **__: d  # noqa: E731
+    for mod, names in (
+        (rc.F, ("make_model_mutations", "prepare_xpass_data", "prepare_fg_data", "prepare_two_pt_data")),
+        (rc.L, ("build_ep_training_set", "build_wp_training_set", "build_cp_training_set", "build_xyac_training_set")),
+        (rc.R, ("wp_rows", "fd_rows")),
+    ):
+        for name in names:
+            monkeypatch.setattr(mod, name, same)
+    done = pl.DataFrame({"game_id": ["g"] * 2, "posteam": "TB", "two_point_attempt": 0, "label": 0})
+    rows = rc.evaluation_rows(done)
+    assert "two_pt" not in rows and rows["ep"][0].height == 2

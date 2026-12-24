@@ -320,6 +320,6 @@ through 2022) is the out-of-sample one.
   direction is not published anywhere. This matters more than it looks -- some of
   the drift above is plausibly returner/coverage era, and separating them would
   say whether the surface needs a rebuild or a covariate.
-- **Known issue:** the gate window sits inside the training span (the shipped
-  artifact is 1999–2025, this branch's window 2010–2025), so it is a recency
+- **Known issue:** the gate window sits inside the training span (the bundled
+  table is 2010–2025; the one it replaced was 1999–2025), so it is a recency
   check, not out-of-sample generalization.

@@ -295,5 +295,5 @@ out-of-sample one.
   returner/coverage era, and separating them would say whether the
   surface needs a rebuild or a covariate.
 - **Known issue:** the gate window sits inside the training span (the
-  shipped artifact is 1999–2025, this branch’s window 2010–2025), so it
-  is a recency check, not out-of-sample generalization.
+  bundled table is 2010–2025; the one it replaced was 1999–2025), so it is
+  a recency check, not out-of-sample generalization.

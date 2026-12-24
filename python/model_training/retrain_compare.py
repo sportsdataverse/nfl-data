@@ -84,10 +84,8 @@ def compare(y: np.ndarray, current: np.ndarray, new: np.ndarray, games: np.ndarr
 
 def _per_game(df: pl.DataFrame, build: Callable[[pl.DataFrame], pl.DataFrame]) -> pl.DataFrame:
     parts = [(g, build(d)) for (g,), d in df.partition_by("game_id", as_dict=True).items()]
-    return pl.concat(
-        [b.with_columns(pl.lit(g).alias("_g")) for g, b in parts if b.height],
-        how="diagonal_relaxed",
-    )
+    rows = [b.with_columns(pl.lit(g).alias("_g")) for g, b in parts if b.height]
+    return pl.concat(rows, how="diagonal_relaxed") if rows else pl.DataFrame()
 
 
 def evaluation_rows(done: pl.DataFrame) -> dict[str, tuple[pl.DataFrame, str]]:
@@ -123,7 +121,8 @@ def evaluation_rows(done: pl.DataFrame) -> dict[str, tuple[pl.DataFrame, str]]:
         "xyac": (_per_game(done, L.build_xyac_training_set), "label"),
         "xpass": (xpass, label(xpass, "label", "pass")),
         "fd": (tag(R.fd_rows(done, keep=keep)), "label"),
-        "two_pt": (two, label(two, "label", "success", "two_pt_success")),
+        # early in a season no game may have a two-point try: leave that model out
+        **({"two_pt": (two, label(two, "label", "success", "two_pt_success"))} if two.height else {}),
         "fg": (fg, label(fg, "label", "made", "fg_made")),
         "wp_decision": (wp, label(wp, "label", "home_win", "wp_label")),
     }

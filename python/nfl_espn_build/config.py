@@ -128,6 +128,13 @@ from importlib import metadata
 #:     must rebuild, espn_nfl_* included (one rev covers both).
 #:     The rows of 1999-2002 taken from nflverse also carry #147: ``kick_distance`` is null on 3,222 extra points and
 #:     4 nullified kickoffs, player names in 2001-2002 use the spacing their play text uses, and 2 passers of 2001 are filled in.
+#:     Three plays of 2004-2005 with an illegal forward pass past the line are runs, not passes (#1898).
+#:     ESPN play text is read again (#1896 #1898 #1899). On 495 games of 2002-2026, 479 player lines (rushing, receiving,
+#:     passing) match ESPN's box that did not, 4 no longer do, and QA errors go from 210 to 192. A pass or pick typed by the
+#:     fumble after it is a pass, a fumbled snap is a run for no yards, and an extra point on its own row counts as a try.
+#:     An extra point with a foul after it has EPA 0.08 (most had -5.92), and a touchdown whose try reads "is Good" ends at 7
+#:     points, not 6. ``xp_pct`` of espn_nfl_adv_st_kickers has values in 2002-2004, where it was empty. Known fault: two
+#:     plays whose text ESPN cut off before "No Play" now count as passes (320909005 play 448, 331229004 play 3543).
 SCHEMA_REV = 17
 
 

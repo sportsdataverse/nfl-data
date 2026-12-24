@@ -58,5 +58,9 @@ empty. Ours are filled from the schedule, the Shield feed and the rosters, and s
   all five seasons (r 0.984 to 0.991).
 - `rush` differs on about 90 rows over 1999-2026: aborted snaps, runs whose rusher the text gives only as a
   number or not at all (mostly 1999), a two-point kneel, and three 1999 scrambles worded as a pass.
+- Three plays of 2004-2005 are runs in ours and passes in nflverse: `2004_08_NYG_MIN` 3977, `2004_10_PHI_DAL` 3457
+  and `2005_08_GB_CIN` 3633. The quarterback ran past the line, then threw, and was flagged for an illegal forward
+  pass. The official box score counts no pass, so ours has no attempt or passer; on the 2005 play nflverse also
+  counts the catch and 11 yards, where ours has the 4-yard run (sdv-py #1898). `pass` is 1 in both.
 - `posteam_score`, `defteam_score` and `score_differential` are 0 on the opening kickoffs of 1999-2000
   games taken from nflverse, where nflverse leaves them empty (#138).

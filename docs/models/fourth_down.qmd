@@ -450,7 +450,7 @@ def _conformal(cal, test, alpha):
     """(set holds the outcome, set holds both outcomes) for each attempt of ``test``."""
     p, y, _ = cal
     score = np.where(y, 1 - p, p)
-    q = np.quantile(score, np.ceil((len(score) + 1) * (1 - alpha)) / len(score), method="higher")
+    q = np.sort(score)[int(np.ceil((len(score) + 1) * (1 - alpha))) - 1]
     p, y, _ = test
     has_yes, has_no = 1 - p <= q, p <= q
     return np.where(y, has_yes, has_no), has_yes & has_no
@@ -479,7 +479,7 @@ _cf90, _cf80 = _cf[0.10], _cf[0.20]
 wide.** The shipped booster never trained on 2022 or 2023, so split-conformal
 prediction sets were calibrated on one of those seasons and tested on the other,
 over `{python} f"{len(_cf_games):,}"` go attempts in
-`{python} f"{len(np.unique(_cf_games)):,}"` games. At 90% the sets hold the real
+`{python} f"{len(np.unique(_cf_games)):,}"` regular-season games (weeks 1–17). At 90% the sets hold the real
 outcome `{python} f"{_cf90['cov']:.1%}"` of the time (CI
 [`{python} f"{_cf90['cov_ci'][0]:.1%}"`, `{python} f"{_cf90['cov_ci'][1]:.1%}"`],
 clustered by game), but **`{python} f"{_cf90['both']:.1%}"` of go attempts are

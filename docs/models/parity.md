@@ -879,7 +879,7 @@ nflverse’s 3.4%.
 
 Split by `down` — real overtime plays 0.0000 (n = 262) against 0.0000 (n
 = 62) on `down`-null rows (PATs, two-point tries, markers) — so the
-error is not larger on the down-null rows, the rows the still-unported
+error is not larger on the down-null rows, the rows the
 PAT overlay described below covers.
 
 What PR \#435 measured and gated, against nflverse’s values before its
@@ -889,8 +889,8 @@ falls from a 0.097-0.173 band to 0.014-0.052 and r rises from
 0.0145 -\> 0.0135) and regulation rows stay byte-identical. The residual
 there concentrated on `down`-null rows because nflfastR’s PAT fix
 carries no `qtr` guard and overwrites the overtime value on exactly
-those rows with a spread-model number — that overlay is **not** ported,
-and it is the open issue recorded below. The re-score above compares
+those rows with a spread-model number — that overlay was **not** ported
+then; it is now, see the note below. The re-score above compares
 against today’s nflverse values, so it is not the comparison PR \#435
 gated.
 
@@ -925,19 +925,17 @@ gated.
   each failing when the overlay is stubbed out). The branch table above
   no longer isolates this bug: live nflverse changed its overtime `wp`
   in nflfastR \#644 (see the note under “Why overtime diverged”).
-- **Open issue (found 2026-09-02, PR \#32): the PAT / kickoff WP
-  overlays are still unported.** `add_wp_variables` applies two more
-  post-prediction fixes sdv-py’s nflverse path does not: a PAT /
-  two-point fix (L932-1041, no `qtr` guard) and a regulation-only
+- **Closed (found 2026-09-02, PR \#32): the PAT / kickoff WP
+  overlays.** `add_wp_variables` applies two more post-prediction
+  fixes, which sdv-py’s nflverse path lacked then and applies now: a
+  PAT / two-point fix (L932-1041, no `qtr` guard) and a regulation-only
   kickoff-touchback re-score (L1043-1069). Against nflverse’s values
   before its republish, the overtime residual localized to exactly the
   rows the first one covers (2026-09-02). Re-scored against today’s
   values, 2025 overtime `wp` MAE is 0.0000 on `down`-non-null rows vs
   0.0000 on `down`-null rows, so the error on the rows that overlay
-  covers is not larger than elsewhere. Quantifying and porting them
-  touches every PAT and kickoff in the dataset, so it is its own change
-  with its own before/after — deliberately not folded into the overtime
-  fix.
+  covers is not larger than elsewhere. The December 2026 rebuild carries
+  the ported overlays to every published PAT and kickoff.
 - **Avenue:** the same PIT/CRPS treatment for `fd_model`’s 76-class
   head. It is the same machinery, but the label is a
   *decision-conditioned* gain (teams choose which 4th downs to attempt),

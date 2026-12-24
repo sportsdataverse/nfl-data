@@ -750,10 +750,10 @@ if not _has_overlay:
     _expect = ("which is not yet meaningful: with the overlay off every overtime row is wrong for "
                "the same reason, so the split carries no information")
 elif _live_null["mae"] > _live_real["mae"]:
-    _expect = ("so the error is larger on the down-null rows, the rows the still-unported "
+    _expect = ("so the error is larger on the down-null rows, the rows the "
                "PAT overlay described below covers")
 else:
-    _expect = ("so the error is not larger on the down-null rows, the rows the still-unported "
+    _expect = ("so the error is not larger on the down-null rows, the rows the "
                "PAT overlay described below covers")
 _loc = "larger" if _live_null["mae"] > _live_real["mae"] else "not larger"
 ```
@@ -777,7 +777,7 @@ from a 0.097-0.173 band to 0.014-0.052 and r rises from 0.379-0.885 to >=
 regulation rows stay byte-identical. The residual there concentrated on
 `down`-null rows because nflfastR's PAT fix carries no `qtr` guard and
 overwrites the overtime value on exactly those rows with a spread-model number
-— that overlay is **not** ported, and it is the open issue recorded below. The
+— that overlay was **not** ported then; it is now, see the note below. The
 re-score above compares against today's nflverse values, so it is not the
 comparison PR #435 gated.
 
@@ -810,18 +810,17 @@ comparison PR #435 gated.
   0.0209 / -0.0149 / 0.9945 and each failing when the overlay is stubbed out).
   The branch table above no longer isolates this bug: live nflverse changed its
   overtime `wp` in nflfastR #644 (see the note under "Why overtime diverged").
-- **Open issue (found 2026-09-02, PR #32): the PAT / kickoff WP overlays are
-  still unported.** `add_wp_variables` applies two more post-prediction fixes
-  sdv-py's nflverse path does not: a PAT / two-point fix (L932-1041, no `qtr`
+- **Closed (found 2026-09-02, PR #32): the PAT / kickoff WP overlays.**
+  `add_wp_variables` applies two more post-prediction fixes, which sdv-py's
+  nflverse path lacked then and applies now: a PAT / two-point fix (L932-1041, no `qtr`
   guard) and a regulation-only kickoff-touchback re-score (L1043-1069). Against
   nflverse's values before its republish, the overtime residual localized to
   exactly the rows the first one covers (2026-09-02). Re-scored against today's
   values, 2025 overtime `wp` MAE is `{python} f"{_live_real['mae']:.4f}"` on
   `down`-non-null rows vs `{python} f"{_live_null['mae']:.4f}"` on `down`-null
   rows, so the error on the rows that overlay covers is `{python} _loc` than
-  elsewhere. Quantifying and porting them touches every PAT and kickoff in the
-  dataset, so it is its own change with its own before/after — deliberately not
-  folded into the overtime fix.
+  elsewhere. The December 2026 rebuild carries the ported overlays to every
+  published PAT and kickoff.
 - **Avenue:** the same PIT/CRPS treatment for `fd_model`'s 76-class head. It is
   the same machinery, but the label is a *decision-conditioned* gain (teams
   choose which 4th downs to attempt), so the realized sample is selected and a

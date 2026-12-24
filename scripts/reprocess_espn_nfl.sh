@@ -75,6 +75,8 @@ for Y in $LIST; do
   echo "[$(ts)Z] === $Y commit"
   exec 9>/tmp/git_pull_sdv.lock
   flock -w 3600 9 || fail "$Y: git_pull sweep held its lock for 1h"
+  # again: this checkout may have changed branch during the season, and HEAD is what gets pushed
+  [ "$(git branch --show-current 9>&-)" = main ] || fail "$Y: nfl-data left main; its release is ahead of the repo"
   # A held passing file may still exist from an interrupted earlier build.
   git diff --cached --quiet 9>&- || fail "$Y: pre-existing staged changes"
   files=()
@@ -93,7 +95,8 @@ for Y in $LIST; do
     git commit -q -m "chore(data): espn_nfl family rebuild (Start: $Y End: $Y) [skip ci]" 9>&- || fail "$Y commit"
   fi
   # also when nothing changed: a run whose push was rejected left its commit here, already identical
-  if [ -n "$(git rev-list origin/main..HEAD 9>&-)" ]; then
+  ahead=$(git rev-list origin/main..HEAD 9>&-) || fail "$Y: cannot compare with origin/main"
+  if [ -n "$ahead" ]; then
     pushed=0
     for _ in 1 2 3; do
       git pull -q --no-rebase --no-edit origin main 9>&- && git push -q origin HEAD 9>&- && { pushed=1; break; }

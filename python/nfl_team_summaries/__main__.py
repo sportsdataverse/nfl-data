@@ -148,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             splits = build_team_opponent_splits(plays, raw, season, load_espn_game_ids())
         except Exception:
+            if strict_inputs():
+                raise
             logging.exception(
                 "season %s: team_opponent_splits failed; %s skipped", season, SPLITS[0]
             )

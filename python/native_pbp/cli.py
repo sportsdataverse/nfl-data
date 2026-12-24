@@ -480,9 +480,10 @@ def _build_schedule_lookup(season: int) -> dict[str, dict]:
             *_SCHEDULE_GAME_COLUMNS,
         )
         keep = [c for c in want if c in sched.columns]
-        if "game_id" not in keep:
-            if strict_inputs():
-                raise ValueError(f"nflverse schedule for {season} has no game_id")
+        gone = sorted({"game_id", "spread_line", "total_line"} - set(keep))
+        if strict_inputs() and (gone or sched.height == 0):
+            raise ValueError(f"nflverse schedule for {season} is empty or lacks {gone}")
+        if "game_id" in gone:
             return {}
         # `keep` drops any column absent from the schedule, so a reader's .get(...)
         # returns None for a missing field (the intended null-degrade).

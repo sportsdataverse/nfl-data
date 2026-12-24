@@ -108,6 +108,8 @@ for Y in $LIST; do
   echo "[$(ts)Z] === $Y commit"
   exec 9>/tmp/git_pull_sdv.lock
   flock -w 3600 9 || fail "$Y: git_pull sweep held its lock for 1h"
+  # again: this checkout may have changed branch during the season, and HEAD is what gets pushed
+  [ "$(git branch --show-current 9>&-)" = main ] || fail "$Y: nfl-data left main; its release is ahead of the repo"
   for f in "$W"/summaries/nfl_*/*_"$Y".parquet; do       # nfl_passing/passing_Y -> nfl/passing/
     [ -f "$f" ] || continue
     d=nfl/$(basename "$(dirname "$f")" | sed 's/^nfl_//'); mkdir -p "$d"; cp "$f" "$d/"
@@ -121,7 +123,7 @@ for Y in $LIST; do
     same_data "$f" "$d/$(basename "$f")" && continue
     { mkdir -p "$d" && cp "$f" "$d/"; } || fail "$Y: copying $f"
   done
-  git add -- nfl/*/*_"$Y".parquet ':!nfl/espn' 9>&-
+  git add -- nfl/*/*_"$Y".parquet ':!nfl/espn' 9>&- || fail "$Y: staging season files"
   if git diff --cached --quiet 9>&-; then
     echo "[$(ts)Z] $Y: no tracked change"
   else
@@ -129,7 +131,8 @@ for Y in $LIST; do
       || fail "$Y commit"
   fi
   # also when nothing changed: a run whose push was rejected left its commit here, already identical
-  if [ -n "$(git rev-list origin/main..HEAD 9>&-)" ]; then
+  ahead=$(git rev-list origin/main..HEAD 9>&-) || fail "$Y: cannot compare with origin/main"
+  if [ -n "$ahead" ]; then
     pushed=0
     for _ in 1 2 3; do
       git pull -q --no-rebase --no-edit origin main 9>&- && git push -q origin HEAD 9>&- && { pushed=1; break; }

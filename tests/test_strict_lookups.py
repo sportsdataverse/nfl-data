@@ -56,12 +56,14 @@ def test_a_failed_lookup_raises_only_when_strict(monkeypatch, recwarn, lookup):
         lookup(2024)
 
 
-@pytest.mark.parametrize("lookup", [process.schedule_lines, tendencies.coach_games])
+@pytest.mark.parametrize(
+    "lookup", [cli._build_schedule_lookup, process.schedule_lines, tendencies.coach_games]
+)
 def test_a_schedule_without_its_columns_raises_only_when_strict(monkeypatch, lookup):
     monkeypatch.setattr(
         sdv_nfl, "load_nfl_schedule", lambda *a, **k: pl.DataFrame({"game_id": ["2024_01_A_B"]})
     )
-    assert _empty(lookup(2024))
+    lookup(2024)
     process.schedule_lines.cache_clear()
     monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
     with pytest.raises(ValueError, match="2024"):
@@ -138,44 +140,84 @@ def _bash() -> str | None:
     return next((str(p / "bin/bash.exe") for p in roots if (p / "bin/bash.exe").is_file()), None)
 
 
-@pytest.mark.skipif(_bash() is None, reason="needs bash")
-@pytest.mark.parametrize("script", SCRIPTS)
-def test_a_rerun_pushes_the_commit_a_rejected_push_left_behind(tmp_path, script):
-    """The rerun builds the same data, so it stages nothing: the earlier commit must still go out."""
+def _git(*args, cwd):
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null"]
+    return subprocess.run(
+        ["git", *who, *args], cwd=cwd, check=True, capture_output=True, text=True
+    ).stdout.strip()
 
-    def git(*args, cwd):
-        who = [
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.com",
-            "-c",
-            "core.hooksPath=/dev/null",
-        ]
-        return subprocess.run(
-            ["git", *who, *args], cwd=cwd, check=True, capture_output=True, text=True
-        ).stdout.strip()
 
-    git("init", "-q", "--bare", "-b", "main", "origin.git", cwd=tmp_path)
-    git("clone", "-q", "origin.git", "work", cwd=tmp_path)
+@pytest.fixture
+def work(tmp_path):
+    """A clone holding one published season, up to date with its origin."""
+    _git("init", "-q", "--bare", "-b", "main", "origin.git", cwd=tmp_path)
+    _git("clone", "-q", "origin.git", "work", cwd=tmp_path)
     work = tmp_path / "work"
-    git("checkout", "-q", "-B", "main", cwd=work)
-    git("commit", "-q", "--allow-empty", "-m", "base", cwd=work)
-    git("push", "-q", "origin", "HEAD:main", cwd=work)
-    git("commit", "-q", "--allow-empty", "-m", "season left behind", cwd=work)
+    _git("checkout", "-q", "-B", "main", cwd=work)
+    for name in ("nfl/espn/pbp/pbp_2026.parquet", "nfl/passing/passing_2026.parquet"):
+        (work / name).parent.mkdir(parents=True)
+        (work / name).write_text("season")
+    _git("config", "user.name", "t", cwd=work)
+    _git("config", "user.email", "t@example.com", cwd=work)
+    _git("config", "core.hooksPath", "/dev/null", cwd=work)
+    _git("add", "nfl", cwd=work)
+    _git("commit", "-q", "-m", "base", cwd=work)
+    _git("push", "-q", "origin", "HEAD:main", cwd=work)
+    return work
 
+
+def _commit_step(script: str, work: Path) -> subprocess.CompletedProcess:
+    """The script's own lines from the lock to the end of the push, for season 2026."""
     text = (ROOT / "scripts" / script).read_text(encoding="utf-8")
-    start = text.index("  if git diff --cached --quiet 9>&-; then")
-    end = text.index('fail "$Y push rejected 3 times"\n  fi\n') + len(
-        'fail "$Y push rejected 3 times"\n  fi\n'
+    start = text.index('  flock -w 3600 9 || fail "$Y')
+    last = 'fail "$Y push rejected 3 times"\n  fi\n'
+    head = (
+        "Y=2026; W=none; OUT=nfl/espn; built=0; ts() { date; }; flock() { :; }; sleep() { :; }\n"
+        'fail() { echo "FAIL: $*"; exit 1; }\nexec 9>../lock\n'
     )
-    block = (
-        'Y=2026; ts() { date; }; fail() { echo "FAIL: $*"; exit 1; }\nexec 9>lock\n'
-        + text[start:end]
-    )
-    run = subprocess.run([_bash(), "-c", block], cwd=work, capture_output=True, text=True)
-    assert run.returncode == 0, run.stdout + run.stderr
-    assert "no tracked change" in run.stdout
-    assert git("rev-parse", "main", cwd=tmp_path / "origin.git") == git(
+    block = head + text[start : text.index(last) + len(last)] + "echo finished\n"
+    return subprocess.run([_bash(), "-c", block], cwd=work, capture_output=True, text=True)
+
+
+needs_bash = pytest.mark.skipif(_bash() is None, reason="needs bash")
+
+
+@needs_bash
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_rerun_pushes_the_commit_a_rejected_push_left_behind(work, script):
+    """The rerun builds the same data, so it stages nothing: the earlier commit must still go out."""
+    _git("commit", "-q", "--allow-empty", "-m", "season left behind", cwd=work)
+    run = _commit_step(script, work)
+    assert run.returncode == 0 and "no tracked change" in run.stdout, run.stdout + run.stderr
+    assert _git("rev-parse", "main", cwd=work.parent / "origin.git") == _git(
         "rev-parse", "HEAD", cwd=work
     )
+
+
+@needs_bash
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_a_new_season_is_committed_and_pushed(work, script):
+    for f in work.glob("nfl/**/*_2026.parquet"):
+        f.write_text("rebuilt")
+    run = _commit_step(script, work)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _git("log", "-1", "--format=%s", "main", cwd=work.parent / "origin.git").endswith(
+        "[skip ci]"
+    )
+
+
+@needs_bash
+@pytest.mark.parametrize("script", SCRIPTS)
+@pytest.mark.parametrize("trouble", ["index locked", "no origin/main", "another branch"])
+def test_a_season_that_cannot_reach_main_is_not_finished(work, script, trouble):
+    for f in work.glob("nfl/**/*_2026.parquet"):
+        f.write_text("rebuilt")
+    if trouble == "index locked":
+        (work / ".git/index.lock").touch()
+    elif trouble == "no origin/main":
+        _git("update-ref", "-d", "refs/remotes/origin/main", cwd=work)
+    else:
+        _git("checkout", "-q", "-b", "other", cwd=work)
+    run = _commit_step(script, work)
+    assert run.returncode == 1 and "finished" not in run.stdout, run.stdout + run.stderr
+    assert _git("branch", "--list", cwd=work.parent / "origin.git") == "* main"

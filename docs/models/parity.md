@@ -934,8 +934,8 @@ gated.
   rows the first one covers (2026-09-02). Re-scored against today’s
   values, 2025 overtime `wp` MAE is 0.0000 on `down`-non-null rows vs
   0.0000 on `down`-null rows, so the error on the rows that overlay
-  covers is not larger than elsewhere. The December 2026 rebuild carries
-  the ported overlays to every published PAT and kickoff.
+  covers is not larger than elsewhere. Published files get the
+  ported overlays with the December 2026 rebuild.
 - **Avenue:** the same PIT/CRPS treatment for `fd_model`’s 76-class
   head. It is the same machinery, but the label is a
   *decision-conditioned* gain (teams choose which 4th downs to attempt),

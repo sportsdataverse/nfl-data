@@ -23,6 +23,7 @@ import gzip
 import json
 import logging
 import multiprocessing as mp
+import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -92,13 +93,16 @@ def schedule_lines(season: int) -> dict[str, tuple[float | None, float | None]]:
     the nflverse schedule carries the closing line back to 1999 (and the ESPN
     event id since 2001). Cached per process (workers are spawned processes).
     ``{}`` when the schedule cannot be read, so a game falls back to its
-    summary's pickcenter and then the processor defaults.
+    summary's pickcenter and then the processor defaults. With ``SDV_PY_MODELS_STRICT``
+    set (the reprocess script) the error is raised and the game fails instead.
     """
     try:
         from sportsdataverse.nfl import load_nfl_schedule
 
         sched = load_nfl_schedule(seasons=[int(season)])
     except Exception as exc:  # noqa: BLE001 -- network / release availability
+        if os.environ.get("SDV_PY_MODELS_STRICT", "").strip().lower() in ("1", "true", "yes"):
+            raise
         log.warning("season %s: nflverse schedule unavailable (%r); no odds override", season, exc)
         return {}
     out: dict[str, tuple[float | None, float | None]] = {}

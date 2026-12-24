@@ -42,6 +42,7 @@ fail() { echo "[$(ts)Z] FAIL: $*"; echo "EXIT=1"; exit 1; }
 stamp=$("$PY" -c 'from nfl_espn_build.config import processing_version; print(processing_version())') \
   || fail "cannot read processing_version"
 
+[ "$(git branch --show-current)" = main ] || fail "nfl-data is not on main: the season would be uploaded, then its push would fail"
 # Data relies on raw being done: nfl-raw (the ESPN library + crosswalk/games.json this reads) must be on
 # origin/main with no local changes, pulled under the sweep lock so no scrape is mid-commit.
 exec 9>/tmp/git_pull_sdv.lock

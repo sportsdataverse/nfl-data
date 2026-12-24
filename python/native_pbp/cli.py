@@ -20,6 +20,7 @@ Pass ``--enrich`` to run the EP/WP/CP/xYAC enrichment (the canonical
 from __future__ import annotations
 
 import argparse
+import os
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
@@ -453,6 +454,12 @@ _STADIUM_ALIAS_SEASONS = range(2003, 2026)
 _SCHEDULED_GAME_LAST_SEASON = 2002
 
 
+def _strict() -> bool:
+    """``SDV_PY_MODELS_STRICT`` is on, as in the reprocess scripts: a lookup that cannot be read fails
+    the season, so a network error never publishes one without its betting lines or jersey numbers."""
+    return os.environ.get("SDV_PY_MODELS_STRICT", "").strip().lower() in ("1", "true", "yes")
+
+
 def _build_schedule_lookup(season: int) -> dict[str, dict]:
     """Build a ``{game_id: {roof, spread_line, total_line, <game columns>}}`` map for *season*.
 
@@ -462,8 +469,8 @@ def _build_schedule_lookup(season: int) -> dict[str, dict]:
     default spread (the 4th-down decision step is also skipped). The
     ``_SCHEDULE_GAME_COLUMNS`` ride along for :func:`_add_game_columns`. Degrades to an
     empty map — leaving the fields null, the prior behavior — with a
-    ``RuntimeWarning`` if the schedule can't be loaded; a betting-line lookup must
-    never fail the build.
+    ``RuntimeWarning`` if the schedule can't be loaded, unless ``SDV_PY_MODELS_STRICT``
+    is set (:func:`_strict`): then the season fails instead of losing its lines.
     """
     try:
         from sportsdataverse.nfl import load_nfl_schedule
@@ -481,11 +488,15 @@ def _build_schedule_lookup(season: int) -> dict[str, dict]:
         )
         keep = [c for c in want if c in sched.columns]
         if "game_id" not in keep:
+            if _strict():
+                raise ValueError(f"nflverse schedule for {season} has no game_id")
             return {}
         # `keep` drops any column absent from the schedule, so a reader's .get(...)
         # returns None for a missing field (the intended null-degrade).
         return {row.pop("game_id"): row for row in sched.select(keep).iter_rows(named=True)}
-    except Exception as exc:  # network / schema / loader failure → degrade, never fail the build
+    except Exception as exc:  # network / schema / loader failure → degrade, unless strict
+        if _strict():
+            raise
         warnings.warn(
             f"native_pbp build: schedule lookup failed for {season} "
             f"({type(exc).__name__}: {exc}); spread_line/total_line will be null",
@@ -509,7 +520,7 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
     player-week the weekly roster lacks. A key with conflicting numbers or a malformed
     number retains a null entry, blocking an incorrect season fallback.
     Degrades to ``None`` (null jersey columns) with a ``RuntimeWarning`` if a roster
-    can't be loaded.
+    can't be loaded, unless :func:`_strict`.
     """
 
     def _one_number(r: pl.DataFrame, key: list[str]) -> pl.DataFrame:
@@ -538,7 +549,9 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
             )
             out = pl.concat([_one_number(weekly, ["gsis_id", "week"]), out])
         return out
-    except Exception as exc:  # network / schema / loader failure → degrade, never fail the build
+    except Exception as exc:  # network / schema / loader failure → degrade, unless strict
+        if _strict():
+            raise
         warnings.warn(
             f"native_pbp build: roster lookup failed for {season} "
             f"({type(exc).__name__}: {exc}); jersey numbers will be null",

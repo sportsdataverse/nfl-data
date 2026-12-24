@@ -59,6 +59,7 @@ same_data() {
   [ -f "$2" ] && "$PY" -c 'import sys, polars as pl; a, b = (pl.read_parquet(p) for p in sys.argv[1:3]); sys.exit(0 if a.schema == b.schema and a.equals(b) else 1)' "$1" "$2"
 }
 REPO=sportsdataverse/sportsdataverse-data
+[ "$(git branch --show-current)" = main ] || fail "nfl-data is not on main: the season would be uploaded, then its push would fail"
 CUR=$(date -u +%Y); [ "$((10#$(date -u +%m)))" -lt 3 ] && CUR=$((CUR - 1))
 
 echo "[$(ts)Z] reprocess_nfl_model_pbp start: seasons $(echo $LIST | tr '\n' ' ')"

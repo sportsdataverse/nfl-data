@@ -114,6 +114,83 @@ def _restore_2000_opening_scores(nv: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _align_backfill_roles(nv: pl.DataFrame) -> pl.DataFrame:
+    """Use the written initial spacing only when the compact form occurs in this play.
+
+    nflverse's 2001-02 backfill sometimes spells K.Warner as K. Warner in
+    the stat fields. Preserve the source text, IDs, surname spacing and all
+    other spellings. Limit the conversion to the rows replacing Shield stubs.
+    """
+    desc = pl.col("desc")
+    changes = []
+    for role in ("passer", "receiver", "rusher", "td"):
+        column = f"{role}_player_name"
+        name = pl.col(column)
+        compact = name.str.replace(r"^([A-Z]\.) +", "$1")
+        written = desc.str.contains(compact, literal=True) & ~desc.str.contains(name, literal=True)
+        changes.append(pl.when(written).then(compact).otherwise(name).alias(column))
+    return nv.with_columns(changes)
+
+
+def _align_backfill_kicks(nv: pl.DataFrame) -> pl.DataFrame:
+    """Follow Shield's kick_distance scope on the historical nflverse rows.
+
+    Stat IDs 72-74 credit the PAT attempt and result without distance. On
+    four nullified kickoffs the feed also retains 70 despite no attempt.
+    Never erase a credited kick, a missing flag or an unexplained distance.
+    """
+    no_kick = pl.all_horizontal(
+        pl.col(flag) == 0 for flag in ("punt_attempt", "kickoff_attempt", "field_goal_attempt")
+    )
+    void = (
+        (pl.col("play_type") == "kickoff")
+        & (pl.col("penalty") == 1)
+        & pl.col("desc").str.ends_with(" - No Play.")
+    )
+    return nv.with_columns(
+        kick_distance=pl.when(no_kick & ((pl.col("extra_point_attempt") == 1) | void))
+        .then(None)
+        .otherwise(pl.col("kick_distance"))
+    )
+
+
+def _restore_backfill_passers(df: pl.DataFrame) -> pl.DataFrame:
+    """Confirm the 2001 alias with a named throw by the same offense in this game."""
+    group = ["game_id", "posteam", "passer"]
+    credited = (
+        df.filter(
+            (pl.col("pass_attempt") == 1)
+            & pl.col("passer_player_id").is_not_null()
+            & pl.col("passer_player_name").is_not_null()
+        )
+        .select("game_id", "posteam", passer="passer_player_name", _credit="passer_player_id")
+        .unique()
+        .filter(pl.len().over(group) == 1)
+    )
+    if credited.is_empty():
+        return df
+    df = df.join(credited, on=group, how="left", maintain_order="left", validate="m:1")
+    candidate = (
+        (pl.col("season") == 2001)
+        & (pl.col("pass_attempt") == 1)
+        & pl.col("passer_player_id").is_null()
+        & pl.col("passer_player_name").is_null()
+        & (pl.col("_credit") == pl.col("passer_id"))
+        & pl.col("passer_id").str.contains(r"^00-\d{7}$")
+        & (
+            pl.col("desc").str.contains(pl.col("passer") + " pass ", literal=True)
+            | pl.col("desc").str.contains(pl.col("passer") + " sacked ", literal=True)
+        )
+    )
+    return df.with_columns(
+        pl.when(candidate).then(new).otherwise(old).alias(old)
+        for old, new in (
+            ("passer_player_name", "passer"),
+            ("passer_player_id", "passer_id"),
+        )
+    ).drop("_credit")
+
+
 def _backfill_thin_games(df: pl.DataFrame, season: int, raw_dir: str | Path) -> pl.DataFrame:
     """Swap Shield stub games for nflverse pbp rows conformed to the build schema.
 
@@ -151,6 +228,9 @@ def _backfill_thin_games(df: pl.DataFrame, season: int, raw_dir: str | Path) -> 
         if dt == pl.String and (c in ("posteam", "defteam") or c.endswith("_team"))
     ]
     nv = nv.with_columns(pl.col(team_cols).replace({"": None}))
+    nv = _align_backfill_kicks(nv)
+    if season in (2001, 2002):
+        nv = _align_backfill_roles(nv)
     if season == 2000:
         nv = _restore_2000_opening_scores(nv)
     target = {c: pl.Int64 if c in _INT64_YARDS else dt for c, dt in df.schema.items()}
@@ -667,6 +747,8 @@ def build_season(
         df = restore_2012_miami_rushers(df)
     elif season in (2001, 2002) and df.height:
         df = _fill_old_feed_targets(df)
+        if season == 2001:
+            df = _restore_backfill_passers(df)
 
     if enrich and df.height:
         from sportsdataverse.nfl.ep_wp import enrich_nfl_pbp

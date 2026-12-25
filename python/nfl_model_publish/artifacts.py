@@ -20,7 +20,7 @@ GH_ATTEMPTS, GH_BACKOFF_S = 4, 15.0
 #: retry only what a repeat can fix: a 5xx, a dropped connection or one never made (DNS, dial), never a 4xx
 _TRANSIENT = re.compile(
     r"HTTP 5\d\d|connection (reset|refused)|timed? ?out|unexpected EOF|TLS handshake"
-    r"|error connecting to|dial tcp|no such host",
+    r"|error connecting to|dial tcp|no such host|the release exists",
     re.IGNORECASE,
 )
 #: the token's hourly API budget is spent (a 403 a repeat CAN fix, after the reset GitHub names)
@@ -248,6 +248,30 @@ def _wait_for_reset(below: int, *, fallback: float = 0.0) -> None:
         time.sleep(wait)
 
 
+def _why_not_found(args: list[str]) -> str:
+    """The real reason behind a ``gh release`` command's "release not found".
+
+    gh looks a tag up twice at once, REST for a published release and GraphQL for a draft, and says
+    "release not found" when either one does. A spent REST budget (GraphQL has its own) or a 5xx is
+    hidden that way for a release that exists, so ask REST alone: only its 404 means missing.
+    """
+    flag = next((f for f in ("--repo", "-R") if f in args), None)
+    repo = args[args.index(flag) + 1] if flag else "{owner}/{repo}"  # gh fills in the checkout's repo
+    try:
+        p = subprocess.run(
+            ["gh", "api", f"repos/{repo}/releases/tags/{args[2]}", "--silent"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return "release lookup timed out"
+    if p.returncode == 0:
+        return "gh missed the tag, but the release exists"
+    why = (p.stderr or "").strip()
+    return "release not found" if "HTTP 404" in why else why
+
+
 def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
     """Run ``gh``; retry a transient failure with backoff, raise anything else at once.
 
@@ -255,7 +279,8 @@ def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
     stderr, and the last one raises ``CalledProcessError`` (or ``TimeoutExpired``). The token's
     API budget is shared with the other publishers: an upload first waits for the reset when
     fewer than :data:`GH_RESERVE` calls are left, and a rate-limit 403 waits for it (up to
-    :data:`GH_RATE_PAUSES` times, not counted as tries) instead of failing.
+    :data:`GH_RATE_PAUSES` times, not counted as tries) instead of failing. "release not found"
+    is checked first (:func:`_why_not_found`), so the error raised never says it of a release that exists.
     """
     if args[:2] == ["release", "upload"]:
         _wait_for_reset(GH_RESERVE)
@@ -272,6 +297,8 @@ def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
             if p.returncode == 0:
                 return p.stdout
             why = (p.stderr or "").strip()
+            if args[0] == "release" and "release not found" in why.lower():
+                why = _why_not_found(args)
             if _RATE_LIMITED.search(why) and pauses < GH_RATE_PAUSES:
                 pauses += 1
                 attempt -= 1  # a pause is not a try
@@ -280,7 +307,7 @@ def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
                 continue
             if attempt == GH_ATTEMPTS or not _TRANSIENT.search(why):
                 print(f"gh {args[:2]} failed (try {attempt}/{GH_ATTEMPTS}): {why}", file=sys.stderr)
-                raise subprocess.CalledProcessError(p.returncode, ["gh", *args], p.stdout, p.stderr)
+                raise subprocess.CalledProcessError(p.returncode, ["gh", *args], p.stdout, why)
         wait = GH_BACKOFF_S * attempt
         print(
             f"gh {args[:2]} failed (try {attempt}/{GH_ATTEMPTS}), retrying in {wait:.0f}s: {why}",
@@ -297,7 +324,7 @@ def _gh_runner(args: list) -> None:
 def _gh_release_exists(tag: str, repo: str) -> bool:
     """Return True if a GitHub release for *tag* already exists on *repo*.
 
-    Only gh's own "release not found" means no: any other failure is retried, then raised. Read as "no",
+    Only a confirmed "release not found" (see :func:`_why_not_found`) means no: any other failure is retried, then raised. Read as "no",
     a network error would create a tag that exists, or publish a one-season manifest over a full one.
     """
     try:

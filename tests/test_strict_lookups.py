@@ -126,7 +126,7 @@ def _gh(monkeypatch, *answers):
 
 
 def test_only_release_not_found_means_the_release_is_missing(monkeypatch):
-    exists, _ = _gh(monkeypatch, (1, "release not found"))
+    exists, _ = _gh(monkeypatch, (1, "release not found"), (1, "gh: Not Found (HTTP 404)"))
     assert exists("t", "o/r") is False
     exists, _ = _gh(monkeypatch, (1, "HTTP 401: Bad credentials"))
     with pytest.raises(subprocess.CalledProcessError):

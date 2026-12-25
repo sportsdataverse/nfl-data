@@ -34,6 +34,12 @@ def test_staged_files_replace_the_release_and_keep_nflverse_dtypes(staged, monke
         ingest.load_sdv_pbp([2022], validate=False)
 
 
+def test_a_staged_file_with_another_season_is_refused(staged):
+    (staged / "model_pbp_2023.parquet").write_bytes((staged / "model_pbp_2024.parquet").read_bytes())
+    with pytest.raises(ValueError, match=r"for 2023 holds season\(s\) \[2024\]"):
+        ingest.load_sdv_pbp([2023, 2024], validate=False)
+
+
 def test_an_empty_release_season_fails_the_span(monkeypatch):
     import sportsdataverse.nfl as nfl
 

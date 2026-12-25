@@ -27,9 +27,9 @@ from pathlib import Path
 import polars as pl
 from nfl_espn_build.config import processing_version, strict_inputs
 
-from native_pbp.build import build_season as _build_season
 from native_pbp.identities import restore_1999_identities, restore_2012_miami_rushers
-from native_pbp.playstats import build_playstats_season as _build_playstats_season
+from native_pbp.repeats import build_playstats_season as _build_playstats_season
+from native_pbp.repeats import build_season as _build_season
 from native_pbp.wp_inputs import repair_wp_inputs
 
 #: api.nfl.com weekly-game-details ships only drive summaries for these seasons:

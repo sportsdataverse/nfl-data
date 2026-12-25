@@ -2,6 +2,8 @@
 
 Run from the repo root: ``python tests/fixtures/drive_points/record.py``. Every row and column of those drives in the
 committed ``nfl/model_pbp`` season files (read 2026-12-16); CI checks out only the 2024 file.
+Drive 13 of ``2011_13_DET_NO`` holds plays the feed lists twice; a 2011 file built with ``native_pbp/repeats.py`` drops
+them and may number its drives differently, so keep the recorded one.
 """
 
 from pathlib import Path

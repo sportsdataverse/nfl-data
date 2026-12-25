@@ -160,8 +160,9 @@ def prepare_plays(
         # drive's doing, nor is a kickoff its coverage team recovers for a score: that row still carries the drive
         # before it (2025_02_SEA_PIT drive 18, a field goal drive). fixed_drive_result is one label for the whole
         # drive, so a drive two offenses share gave both its last result (2025_01_CAR_JAX drive 5, a touchdown
-        # read as "Punt"). A drive ends on its score, so the last one is paid: 2011_13_DET_NO repeats part of its
-        # second quarter inside drive 13, a field goal drive, with a touchdown drive 8 already has. An asset
+        # read as "Punt"). A drive ends on its score, so the last one is paid: a 2011_13_DET_NO built before
+        # native_pbp/repeats.py repeats part of its second quarter inside drive 13, a field goal drive, with a
+        # touchdown drive 8 already has. An asset
         # without the scoring columns has UNKNOWN points (null), never 0, and the builder publishes no points per
         # trip or per drive for it
         drive_points=pl.when(

@@ -114,6 +114,8 @@ from importlib import metadata
 #: 17: the lock moves to sdv-py main 035fc894d5 (0.2.0), the December 2026 rebuild. Measured on offline
 #:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16):
 #:     every nfl_model_pbp season keeps its rows, columns and types (1,264,845 rows).
+#:     Added to this rev after that measurement: 2011 has 45 rows fewer, because native_pbp/repeats.py drops
+#:     the plays the feed lists twice in 2011_13_DET_NO.
 #:     espn_nfl_pbp: yardsAfterCatch and penalty.yards (2025 on) and pointAfterAttempt.id / .value (2021 on)
 #:     become Int64, they were Float64 (sdv-py #1880); values do not change. In nfl_model_pbp, 1999-2025 move wp / vegas_wp on 4200-5400 rows a
 #:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to

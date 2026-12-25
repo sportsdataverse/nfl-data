@@ -323,3 +323,19 @@ class TestBuildWpTrainingSet:
         df = pl.DataFrame(plays)
         result = build_wp_training_set(df, variant="spread")
         assert result.height == 0
+
+    def test_rows_with_no_team_are_excluded_from_wp(self):
+        """``compute_winner`` labels them a loss; nflfastR's MODELS.R trains without them."""
+        plays = [_play(play_id=1), _play(play_id=2, posteam=None), _play(play_id=3, posteam="")]
+        df = pl.DataFrame(plays, infer_schema_length=None)
+        assert compute_winner(df)["wp_label"].to_list() == [1.0, 0.0, 0.0]
+        assert build_wp_training_set(df, variant="spread").height == 1
+
+    def test_the_wp_gate_scores_the_rows_training_keeps(self, monkeypatch):
+        from model_training.play_level import ingest, validate
+
+        plays = [_play(play_id=i, posteam=t, wp=0.5) for i, t in enumerate(["KC", None, ""])]
+        df = pl.DataFrame(plays, infer_schema_length=None)
+        monkeypatch.setattr(ingest, "load_local_pbp", lambda seasons, data_dir: df)
+        monkeypatch.setattr(validate, "_ep_oracle_frame", lambda df, seasons: df)
+        assert validate._load_pbp_for_validation([2024], None)[1]["label"].to_list() == [1.0]

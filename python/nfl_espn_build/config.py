@@ -146,8 +146,11 @@ from importlib import metadata
 #:     words get their name and id in 2002-2004, and 834 returns with no returner get one. The special-teams tables follow,
 #:     and so does ``fumbles`` / ``havoc_total*`` in espn_nfl_adv_defensive. Paper Index shares move 0.6 of 100 on average.
 #:     Games of 2009-2016 that ESPN wrote in full names take the league's short ones, so ``receiver_player_name`` "Eric Decker" is
-#:     now "E.Decker" (866 receivers in 19 games of the published files, and other name columns with them).
-#:     sportsdataverse-py #1957 also corrects win probability on one extra point that ends a first half (320923022).
+#:     now "E.Decker" (on 866 plays in 19 games of the published files; other name columns follow).
+#:     #1928 also corrects a few play types: the two cut-off plays named above are No Plays again, an incompletion ESPN labels
+#:     an interception is an incompletion, and a run that ends in an illegal forward pass is a run.
+#:     #1957 corrects win probability on an extra point that ends a first half (320923022; no other in nine seasons).
+#:     Rebuild nfl_team_summaries (stage 06) after the ESPN files: deserved_wins and the luck columns read ``havoc``.
 SCHEMA_REV = 17
 
 

@@ -215,7 +215,8 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing
   season stops the chain and publishes nothing), publish the same build with `--gate-season` + `paper_index_games`,
   then commit + push that season's `nfl/espn` parquets under the git_pull lock. `SEASONS="2011 2010"`
-  reruns a list. Bump `SCHEMA_REV` first when the change moves processed output.
+  reruns a list. Bump `SCHEMA_REV` first when the change moves `nfl_model_pbp`; for an ESPN-only change the new sdv-py commit
+  in the version is enough, and a bump would fail `pbp-manifest --check` for every play-by-play season.
   Both reprocess scripts run from `main` only and set `SDV_PY_MODELS_STRICT=1`: a schedule, roster or Paper
   Index read that fails stops the season instead of publishing it with nulls (the daily jobs still degrade).
   Start with a clean index. The manual script records the season in

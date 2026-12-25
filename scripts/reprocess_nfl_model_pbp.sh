@@ -6,8 +6,8 @@
 #   2. stages 06 (season summaries + percentiles), 07 (metric curves), 08 (defense vs position),
 #      each built into its own per-season dir and published (stage 06 uploads its whole --out dir,
 #      so a shared dir would re-upload every earlier season), then stage 10 (the adjusted-EPA ledger):
-#      it reconciles against the nfl_team_summaries asset 06 just uploaded, as the cron does, and runs
-#      even when 06 exits 1 after its upload (06's isolated splits / luck failures); a season whose
+#      it reconciles against the nfl_team_summaries asset 06 just uploaded, as the cron does, and does
+#      not run when 06 fails (strict: a splits / luck failure stops 06 before any upload); a season whose
 #      ledger fails (its games do not add up to net_adj_epa, or a read failed) is not published;
 #      then stages 12-14 (the team boards: adjusted breakdowns, special teams by phase, team-week
 #      profile), each publishing only the season it wrote,
@@ -84,10 +84,10 @@ for Y in $LIST; do
     --repo $REPO || fail "$Y model_pbp / pbp_train publish"
 
   echo "[$(ts)Z] === $Y stages 06-08, 10, 12-14"
-  # 06 exits 1 AFTER uploading its seven tables when only its isolated splits / luck columns failed,
-  # and the ledger must still follow those summaries: hold 06's status until stage 10 has run
-  py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish
-  s06=$?
+  # strict (above): a splits / luck failure stops 06 before it uploads anything, so the ledger must not run
+  # after it. The daily job is not strict: there 06 uploads its seven tables first and the ledger follows.
+  py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish \
+    || fail "$Y stage 06 (no ledger published; rerun the season)"
   py nfl_data_07_metric_curves --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/curves" --publish \
     || fail "$Y stage 07"
   py nfl_data_08_defense_vs_position --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/dvp" --publish \
@@ -95,10 +95,7 @@ for Y in $LIST; do
   # the ledger lays out the net_adj_epa 06 just published; without this rerun its --check fails whenever
   # the republish moved net_adj_epa. A week-1 season (no team rated) writes nothing and exits 0.
   py nfl_data_10_team_adjustment_ledger --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/ledger" \
-    --publish --repo $REPO
-  s10=$?
-  [ "$s06" = 0 ] || fail "$Y stage 06 (stage 10 exited $s10)"
-  [ "$s10" = 0 ] || fail "$Y stage 10 (see the log above; the summaries are already republished)"
+    --publish --repo $REPO || fail "$Y stage 10 (see the log above; the summaries are already republished)"
   # the team boards read the same model_pbp (stage 12 writes nothing before a team's second game)
   for b in 12_adjusted_breakdowns 13_special_teams_phase 14_team_week_profile; do
     py "nfl_data_$b" --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/boards" --publish --repo $REPO \

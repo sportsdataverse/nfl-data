@@ -303,22 +303,20 @@ def _at(text: str, pattern: str) -> int:
 
 def test_reprocess_rebuilds_the_ledger_after_the_summaries_and_before_the_manifest_row():
     # a summaries republish without a ledger rerun leaves `--check` failing; the season's manifest
-    # row is its "done" mark, so the ledger runs between stage 06's publish and that row, and even
-    # when 06 exits 1 after its upload (its status is held until stage 10 has run, as in the cron)
+    # row is its "done" mark, so the ledger runs between stage 06's publish and that row, and never
+    # after a failed 06: the script is strict, so 06 failed before it uploaded anything
     text = (ROOT / "scripts" / "reprocess_nfl_model_pbp.sh").read_text(encoding="utf-8")
     s06 = _at(text, r"^\s*py nfl_data_06_team_summaries ")
     s08 = _at(text, r"^\s*py nfl_data_08_defense_vs_position ")
     s10 = _at(text, r'^\s*py nfl_data_10_team_adjustment_ledger --seasons "\$Y"')
-    fail06 = _at(text, r'^\s*\[ "\$s06" = 0 \] \|\| fail ')
-    fail10 = _at(text, r'^\s*\[ "\$s10" = 0 \] \|\| fail ')
     row = _at(text, r"^\s*py nfl_model_publish pbp-manifest --parquet-dir")
-    assert s06 < s08 < s10 < fail06 < row and s10 < fail10 < row
+    assert s06 < s08 < s10 < row
+    assert "SDV_PY_MODELS_STRICT=1" in text[:s06]
 
-    for start, status in ((s06, "s06"), (s10, "s10")):
-        call, end = _command(text, start)
+    for start in (s06, s10):
+        call, _ = _command(text, start)
         assert "--publish" in call and '--pbp-dir "$W/model_pbp"' in call
-        assert "||" not in call  # the status is held, never swallowed
-        assert text[end:].lstrip().startswith(f"{status}=$?")
+        assert re.search(r'\|\| fail "', call)
     ledger_call, _ = _command(text, s10)
     # reconciled against the release asset stage 06 just uploaded, as in the cron
     assert "--summaries-dir" not in ledger_call

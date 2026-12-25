@@ -229,7 +229,7 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
 - **Native family after the same bump:** `bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026`, run
   after the espn chain (stage 06's luck columns read `espn_nfl_pbp`). Per season: ingest, build + publish
   `nfl_model_pbp`, stages 06-08 into a per-season dir (stage 06 uploads its whole `--out`), then stage 10 (it reconciles against the summaries 06 just
-  uploaded; a season whose ledger fails stops the chain), copy the tracked
+  uploaded; a season whose 06 or ledger fails stops the chain, and no ledger follows a failed 06), copy the tracked
   `nfl/<table>/` files, commit + push; then player-stats / team-stats over the range and a ledger `--check` over 1999..current.
   After rebuilding native probabilities, recut the affected ESPN passing seasons from the same cached
   finals with `python -m nfl_espn_build --dataset adv_passing --no-process --cache-dir .cache/nfl_espn_final --out nfl/espn -s YYYY -e YYYY --publish`

@@ -363,8 +363,8 @@ def build_wp_training_set(
     df = df.filter(pl.col("qtr") <= 4)
     df = _add_wp_aux(df)
     df = _add_receive_2h_ko(df)
-    # Drop tied games (wp_label null) and rows no team has the ball on before selecting final columns
-    df = df.filter(pl.col("wp_label").is_not_null() & pl.col("posteam").is_not_null())
+    # Drop tied games (wp_label null) and rows with no team (null, or "" in nflverse 1999-2000) before selecting final columns
+    df = df.filter(pl.col("wp_label").is_not_null() & (pl.col("posteam").fill_null("") != ""))
     feats = WP_SPREAD_FEATURES if variant == "spread" else WP_NAIVE_FEATURES
     return df.select([*feats, pl.col("wp_label").alias("label")])
 

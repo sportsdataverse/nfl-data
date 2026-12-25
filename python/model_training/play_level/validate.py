@@ -175,7 +175,7 @@ def _load_pbp_for_validation(
     wp_df = wp_df.filter(
         pl.col("wp").is_not_null()
         & pl.col("wp_label").is_not_null()
-        & pl.col("posteam").is_not_null()
+        & (pl.col("posteam").fill_null("") != "")
     ).select([*WP_SPREAD_FEATURES, "wp", pl.col("wp_label").alias("label")])
 
     return ep_df, wp_df

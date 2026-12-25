@@ -32,8 +32,10 @@ REPEATED_PLAYS = {
     ),
 }
 
-#: game id -> sha256 of the sorted ids of its plays the feed does not flag deleted, when the list was read
-FEED_SHA256 = {"2011_13_DET_NO": "65fe1ae0b71d4dfb5b1a40117e3a7059c77b3bcc93bc3c9919baecbd7b5c393d"}
+#: what makes one play a copy of another
+_REVIEWED = ("playId", "playSequenceNumber", "quarter", "clockTime", "playDescription", "stats")
+#: game id -> sha256 of :data:`_REVIEWED` over its plays the feed does not flag deleted, when the list was read
+FEED_SHA256 = {"2011_13_DET_NO": "edabea208e4063206c01beba6c1348f14abea133e69d460d162b911d7b29db1a"}
 
 
 def without_repeats(game: dict, game_id: str) -> dict:
@@ -45,7 +47,7 @@ def without_repeats(game: dict, game_id: str) -> dict:
     """
     drop = REPEATED_PLAYS[game_id]
     chart = game["driveChart"]
-    live = sorted(p["playId"] for p in chart["plays"] if not p.get("playDeleted"))
+    live = sorted([p.get(k) for k in _REVIEWED] for p in chart["plays"] if not p.get("playDeleted"))
     if hashlib.sha256(json.dumps(live).encode()).hexdigest() != FEED_SHA256[game_id]:
         raise ValueError(f"{game_id}: the feed's plays changed; read REPEATED_PLAYS again")
     return {**game, "driveChart": {**chart, "plays": [p for p in chart["plays"] if p["playId"] not in drop]}}

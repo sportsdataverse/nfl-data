@@ -13,7 +13,7 @@ ROW = {"n_plays": 40_000, "correlation": 0.99, "mae": 0.05, "bias": -0.01, "gate
 def _run(monkeypatch, tmp_path, seasons):
     gated = []
 
-    def fake_pipeline(seasons, *, data_dir, models_dir, download):
+    def fake_pipeline(seasons, *, data_dir, models_dir, download, source="nflverse"):
         ep = Path(models_dir) / "ep_model.ubj"
         ep.write_bytes(b"booster")
         ep.with_suffix(".json").write_text(json.dumps({"booster_sha256": "x"}), encoding="utf-8")

@@ -72,7 +72,7 @@ the model domain, against the pre-#618 `ep` pin and live nflverse `epa`, `wp`,
 | `cp` / `cpoe` | scale-correct | CPOE on the percentage-point scale `100·(complete_pass − cp)` |
 | `wpa` | **r ≈ 0.89** | first-difference of WP — see ceiling note below |
 
-## EP after the 1999–2019 refit
+## The 1999–2019 EP refit (not shipped)
 
 The EP gate scores each held-out season, not only the pool, against nflfastR's
 pre-#618 EP model itself: the booster fastrmodels published on 2025-05-12
@@ -88,9 +88,9 @@ the 1999–2025 column is its bias against the pin, from
 also scores one season per earlier era inside the training window, to its own
 ceilings. 2020 and 2021 are neither trained on nor gated: the pin, exported
 once, has no rows for them. The worst held-out MAE (0.0450) sits 0.005 under its
-ceiling, so a retrain on another xgboost version can land close to it. The published
-`model_pbp` was built with the earlier booster, so the tables on the rest of
-this page do not move until `nfl_model_pbp` is republished.
+ceiling, so a retrain on another xgboost version can land close to it. The refit passes
+its gate but is not shipped (next section): the 1999–2025 booster stays in use, so
+the tables on the rest of this page describe that one.
 
 ```{python}
 import sys
@@ -117,6 +117,57 @@ gt_show(
     .fmt_number(columns="plays", sep_mark=",", decimals=0)
     .cols_label(season="Season", plays="Plays", before_bias="1999–2025 booster bias vs pin",
                 r="refit r", mae="refit MAE", bias="refit bias", gate="Gate")
+)
+```
+
+## Retrained models on the 2026 plays
+
+Every model was retrained in December 2026 on the rebuilt `model_pbp` and scored
+against the one in use on the season's played games, which neither copy trained
+on. A negative difference favors the retrained model, and the interval resamples
+whole games. **Only the punt table ships** (the owner's choice on 2026-12-23): its
+average landing spot is closer to the real 2026 punts, at the cost of two of
+sdv-py's nfl4th limits by a hair (`models/REGISTRY.md`). The expected points
+model in use stays, also the owner's choice: the refit matches nflfastR's model
+from before 7.0, not the current one, and its scoring probabilities are about
+0.4% worse on these plays. The four stage-gate failures keep their current
+models, and the rest show no gain that holds on both versions of the plays.
+
+```{python}
+rec = json.loads((ROOT / "models" / "retrain" / "2026-12-23.json").read_text())
+ours, nflv = rec["scores"]["sdv"], rec["scores"]["nflverse"]
+gt_show(
+    GT(pl.DataFrame([
+        {"model": k, "measure": v["metric"].replace("_", " "), "n": v.get("plays") or v["punts"], "current": v["current"],
+         "new": v["new"], "diff": v.get("diff"), "lo": v.get("lo"), "hi": v.get("hi"), "nflverse": nflv[k].get("diff"),
+         "gate": rec["gates"].get(k, "no gate").lower()}
+        for k, v in ours.items()
+    ]).to_pandas())
+    .tab_header(title=f"Current vs retrained models, {rec['season']} plays",
+                subtitle="models/retrain/2026-12-23.json (python -m model_training.retrain_compare)")
+    .fmt_number(columns=["current", "new", "diff", "lo", "hi", "nflverse"], decimals=5)
+    .fmt_number(columns="n", sep_mark=",", decimals=0)
+    .sub_missing(missing_text="")
+    .cols_label(model="Model", measure="Measure", n="Plays", current="Current", new="Retrained", diff="Difference",
+                lo="95% low", hi="95% high", nflverse="Difference on nflverse plays", gate="Stage gate")
+)
+```
+
+```{python}
+pts = rec["ep_points"]["sdv"]
+gt_show(
+    GT(pl.DataFrame([
+        {"model": {"current": "In use (1999–2025)", "new": "Refit on our data (1999–2019)",
+                   "refit_1999_2019": "Refit on nflverse data (1999–2019)"}[k],
+         "bias": v["bias"]["diff"], "ll": v["log_loss_vs_current"]["diff"], "sq": v["sq_error_vs_current"]["diff"],
+         "sq_lo": v["sq_error_vs_current"]["lo"], "sq_hi": v["sq_error_vs_current"]["hi"], "gap": v["mean_ep_vs_current"]}
+        for k, v in pts.items()
+    ]).to_pandas())
+    .tab_header(title=f"Expected points against the next score, {rec['season']}",
+                subtitle="bias in points; log loss and squared error are differences from the model in use")
+    .fmt_number(columns=["bias", "ll", "sq", "sq_lo", "sq_hi", "gap"], decimals=4)
+    .cols_label(model="Model", bias="Bias", ll="Log loss", sq="Squared error", sq_lo="95% low", sq_hi="95% high",
+                gap="Mean EP vs in use")
 )
 ```
 
@@ -158,7 +209,7 @@ gate, and both punt rows are stage 11 gates.
 | [Decision WP](nfl4th_wp.md) | P(win) corr | **`{python} f"{_wp_rec['oracle_corr']['shipped']['pooled']:.4f}"`** | gate ≥ `{python} _wp_rec['floor']['derived']` each season — 1999–2025 without the 2022–2023 holdout |
 | [Field Goal](fg.md) | attempted-cells corr | **0.971** (freq-wt 0.986) | informational — era-aware, 1999–2025 |
 | [Two-Point](two_pt.md) | P(success) corr | **0.806** | soft gate — 2010–2025, vintage-drift |
-| [Punt distribution](punt.md) | freq-weighted TV dist | **`{python} f"{_punt_win['full_1999_2025']['oracle']['weighted_mean_total_variation']:.3f}"`** for a 1999–2025 rebuild; **`{python} f"{_punt_win['2010_2025']['oracle']['weighted_mean_total_variation']:.3f}"`** for the 2010–2025 window stage 11 now builds (the shipped 1999–2025 surface's own reading is on [Punt distribution](punt.md)) | gate ≤0.10 (stage 11); the release ships the 1999–2025 build until `nfl_model_artifacts` is republished |
+| [Punt distribution](punt.md) | freq-weighted TV dist | **`{python} f"{_punt_win['full_1999_2025']['oracle']['weighted_mean_total_variation']:.3f}"`** for a 1999–2025 rebuild; **`{python} f"{_punt_win['2010_2025']['oracle']['weighted_mean_total_variation']:.3f}"`** for the 2010–2025 window, which ships (its own reading is on [Punt distribution](punt.md)) | gate ≤0.10 (stage 11); the release carries the 1999–2025 build until `nfl_model_artifacts` is republished |
 | [Punt distribution](punt.md) | freq-weighted KS **vs reality**, selection holdout | `{python} f"{_punt_win['full_1999_2025']['holdout']['weighted_ks']:.3f}"` for the 1999 window and `{python} f"{_punt_win['2010_2025']['holdout']['weighted_ks']:.3f}"` for the 2010 window, each trained through 2022 and scored on the 2023–2025 punts | diagnostic, used to choose the window; not the stage gate (stage 11 scores its full training surface on recent seasons, KS ≤0.22) |
 
 The xPass, fourth-down yards, field goal and two-point values are the
@@ -330,10 +381,9 @@ How to read this, because several of these numbers look alarming and are not:
 
   **The overtime gap no longer measures the bug traced in the next section.**
   Since nflfastR #644, live nflverse no longer publishes the sudden-death form
-  in overtime (the note under "Why overtime diverged" measures how far), so
-  this branch compares two different overtime definitions until sdv-py's
-  overtime overlay follows upstream. The numbers stay computed so they move
-  when either side does.
+  in overtime, and sdv-py now follows it (the note under "Why overtime
+  diverged"). The gap here is the published file, built before that change; it
+  closes when `nfl_model_pbp` is republished.
 - **PATs and two-point tries are the same artifact, deliberately.** Both models
   feature-substitute these rows (down→1, ydstogo→10, fixed yardline), so
   predicted `ep` is near-constant across the branch by construction — on
@@ -700,10 +750,10 @@ if not _has_overlay:
     _expect = ("which is not yet meaningful: with the overlay off every overtime row is wrong for "
                "the same reason, so the split carries no information")
 elif _live_null["mae"] > _live_real["mae"]:
-    _expect = ("so the error is larger on the down-null rows, the rows the still-unported "
+    _expect = ("so the error is larger on the down-null rows, the rows the "
                "PAT overlay described below covers")
 else:
-    _expect = ("so the error is not larger on the down-null rows, the rows the still-unported "
+    _expect = ("so the error is not larger on the down-null rows, the rows the "
                "PAT overlay described below covers")
 _loc = "larger" if _live_null["mae"] > _live_real["mae"] else "not larger"
 ```
@@ -727,7 +777,7 @@ from a 0.097-0.173 band to 0.014-0.052 and r rises from 0.379-0.885 to >=
 regulation rows stay byte-identical. The residual there concentrated on
 `down`-null rows because nflfastR's PAT fix carries no `qtr` guard and
 overwrites the overtime value on exactly those rows with a spread-model number
-— that overlay is **not** ported, and it is the open issue recorded below. The
+— that overlay was **not** ported then; it is now, see the note below. The
 re-score above compares against today's nflverse values, so it is not the
 comparison PR #435 gated.
 
@@ -760,18 +810,17 @@ comparison PR #435 gated.
   0.0209 / -0.0149 / 0.9945 and each failing when the overlay is stubbed out).
   The branch table above no longer isolates this bug: live nflverse changed its
   overtime `wp` in nflfastR #644 (see the note under "Why overtime diverged").
-- **Open issue (found 2026-09-02, PR #32): the PAT / kickoff WP overlays are
-  still unported.** `add_wp_variables` applies two more post-prediction fixes
-  sdv-py's nflverse path does not: a PAT / two-point fix (L932-1041, no `qtr`
+- **Closed (found 2026-09-02, PR #32): the PAT / kickoff WP overlays.**
+  `add_wp_variables` applies two more post-prediction fixes, which sdv-py's
+  nflverse path lacked then and applies now: a PAT / two-point fix (L932-1041, no `qtr`
   guard) and a regulation-only kickoff-touchback re-score (L1043-1069). Against
   nflverse's values before its republish, the overtime residual localized to
   exactly the rows the first one covers (2026-09-02). Re-scored against today's
   values, 2025 overtime `wp` MAE is `{python} f"{_live_real['mae']:.4f}"` on
   `down`-non-null rows vs `{python} f"{_live_null['mae']:.4f}"` on `down`-null
   rows, so the error on the rows that overlay covers is `{python} _loc` than
-  elsewhere. Quantifying and porting them touches every PAT and kickoff in the
-  dataset, so it is its own change with its own before/after — deliberately not
-  folded into the overtime fix.
+  elsewhere. Published files get the ported overlays with the December 2026
+  rebuild.
 - **Avenue:** the same PIT/CRPS treatment for `fd_model`'s 76-class head. It is
   the same machinery, but the label is a *decision-conditioned* gain (teams
   choose which 4th downs to attempt), so the realized sample is selected and a

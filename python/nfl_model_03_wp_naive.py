@@ -24,12 +24,12 @@ def main(argv: list[str] | None = None) -> int:
         from model_training.play_level.pipeline import run_wp_pipeline
 
         run_wp_pipeline(seasons, variant="naive", data_dir=Path(args.data_dir),
-             models_dir=Path(args.models_dir), download=args.download)
+             models_dir=Path(args.models_dir), download=args.download, source=args.source)
         return None  # gate = `python -m model_training.play_level validate` (EP/WP parity)
 
     return run_stage(
         name="wp_naive", suite="play_level", force=args.force,
-        config={"model": "wp_naive", "seasons": seasons, "source": "nflverse"},
+        config={"model": "wp_naive", "seasons": seasons, "source": args.source},
         artifacts=[Path(args.models_dir) / "wp_naive.ubj"],
         train=train,
     )

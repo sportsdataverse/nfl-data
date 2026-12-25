@@ -289,7 +289,11 @@ def _schedule(season: int, schedule_fn) -> Optional[pl.DataFrame]:
 
             schedule_fn = load_nfl_schedule
         return schedule_fn(seasons=[season])
-    except Exception as e:  # neutral-site is a refinement, never worth failing a build
+    except Exception as e:  # neutral-site is a refinement, not worth failing a daily build
+        from nfl_espn_build.config import strict_inputs
+
+        if strict_inputs():  # a reprocess: the next steps upload what this would get wrong
+            raise
         print(
             f"[nfl_team_summaries {season}] schedule unavailable ({e}); neutral_site=False",
             flush=True,

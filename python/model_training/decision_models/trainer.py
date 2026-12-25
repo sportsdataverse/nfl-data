@@ -435,7 +435,7 @@ def build_punt_data(
     # KDE over non-blocked / non-td landings
     normal = points.filter((pl.col("blocked") == 0) & (pl.col("return_td") == 0)).select(
         "yardline_100", "yardline_after"
-    )
+    ).sort("yardline_100", "yardline_after")  # the float sums below depend on row order
     dens = _kde2d_density(
         normal["yardline_100"].to_numpy().astype(float),
         normal["yardline_after"].to_numpy().astype(float),
@@ -445,7 +445,7 @@ def build_punt_data(
     # Normalize the NORMAL landings to pct = density / sum(density) per yardline
     # (the R does this BEFORE binding the outlier rows). Outlier rows then carry
     # pct = their raw block/td density.
-    normal_u = normal.unique(subset=["yardline_100", "yardline_after"], keep="first")
+    normal_u = normal.unique(subset=["yardline_100", "yardline_after"], keep="first", maintain_order=True)
     tot = normal_u.group_by("yardline_100").agg(pl.col("density").sum().alias("tot"))
     normal_u = normal_u.join(tot, on="yardline_100", how="left").with_columns(
         (pl.col("density") / pl.col("tot")).alias("pct")
@@ -512,7 +512,7 @@ def build_punt_data(
         .then((1.0 - bmp) * pl.col("pct"))
         .otherwise(pl.col("pct"))
         .alias("pct")
-    )
+    ).sort("yardline_100", "yardline_after", "muff", "pct")  # joins above do not keep row order
 
     # renormalize per yardline
     tot2 = both.group_by("yardline_100").agg(pl.col("pct").sum().alias("tot2"))
@@ -525,7 +525,7 @@ def build_punt_data(
         pl.col("yardline_after").cast(pl.Float64),
         pl.col("pct").cast(pl.Float64),
         pl.col("muff").cast(pl.Float64),
-    ).sort(["yardline_100", "yardline_after", "muff"])
+    ).sort(["yardline_100", "yardline_after", "muff", "pct"])
 
     if output_path is not None:
         # the training window rides in the file (punt_data ships without a card)

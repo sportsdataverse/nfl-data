@@ -18,6 +18,7 @@ from nfl_espn_build import tendencies as tendencies_mod
 from nfl_espn_build.cli import main
 from nfl_espn_build.config import ALL_ORDER, REGISTRY, processing_version
 from nfl_espn_build.ingest import EspnStore, resolve_raw_root
+from polars.exceptions import PanicException
 
 FIX = Path(__file__).parent / "fixtures" / "espn_nfl"
 EVENT = 401772510
@@ -1268,6 +1269,19 @@ def test_postponed_stub_keeps_no_final(tmp_path):
     event_id, status = process._process_one((str(root), 2025, {"espn_event_id": EVENT}, str(cache)))
     assert (event_id, status) == (EVENT, "stub")
     assert not stale.exists() and process.load_season_finals(cache, 2025) == []
+
+
+def test_a_polars_panic_fails_its_game_not_the_run(tmp_path, monkeypatch):
+    """A Rust panic is no ``Exception``: 2005 BUF-NO (251002018) raised one and would have ended the backfill."""
+
+    def panic(*args, **kwargs):
+        raise PanicException("assertion `left == right` failed")
+
+    monkeypatch.setattr(process, "schedule_lines", lambda season: {})
+    monkeypatch.setattr(process, "build_final", panic)
+    root = _raw_root(tmp_path, _fixture_summary())
+    ev = {"espn_event_id": EVENT}
+    assert process._process_one((str(root), 2025, ev, str(tmp_path / "cache"))) == (EVENT, "failed")
 
 
 def test_truncated_feed_is_kept_as_partial_not_failed(tmp_path, monkeypatch):

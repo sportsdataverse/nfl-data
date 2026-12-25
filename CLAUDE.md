@@ -91,7 +91,7 @@ framework: `docs/models/parity.md`. Retrains run from `.github/workflows/nfl_mod
 (`721fa97`, merged 2026-06-24).
 
 The publish job passes its `stages` selection to `bundle --stages` (empty = all): a selected stage
-with no artifact fails the publish. Every trainer's card records `booster_sha256`, and the bundle
+with no artifact fails the publish, and a file of a stage that is not selected is never shipped. Every trainer's card records `booster_sha256`, and the bundle
 refuses a card without it or whose hash (or feature list) is not the booster's. **Recovering a bundle
 publish that died part way:** changed models upload before MANIFEST.json, so a run that stopped after
 some uploads leaves the tag with the new models and the old MANIFEST entries, and every later publish
@@ -102,11 +102,15 @@ same set (every artifact that run had). Do not delete an uploaded model from the
 whose asset is gone is refused too. If the run died replacing MANIFEST.json itself (`--clobber`
 deletes it first), the tag has no MANIFEST and all 11 artifacts must be staged: download them from the
 tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which carry no
-`booster_sha256`), and publish (see the `bundle.py` docstring).
+`booster_sha256`), and publish (see the `bundle.py` docstring). The tag's `ep_model.ubj` is not the
+registered booster, so today that stops with `FileNotFoundError` rather than publish a bundle without
+EP: put back the last published MANIFEST.json (save a copy before every publish), then re-run the failed
+publish job. **Publish with a `stages` list that leaves out 01.** Stage 01
+refits EP, the registration refuses the refit, and that stops the whole publish, `stages` empty included.
 
 | model | artifact(s) | release tag | training data (seasons/source) | fitting script | gates at publish | last retrain | cadence |
 |---|---|---|---|---|---|---|---|
-| EP (18-feat, 7-class softprob) | `ep_model.ubj` + card `.json` | `nfl_model_artifacts` (also bundled in sdv-py) | 1999–2025 nflfastR-parity PBP, 1,195,636 plays, era0..4 one-hot | `python/model_training/play_level/` | parity r≥0.98 vs nflfastR `ep` (r 0.996) + LOSO calibration | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
+| EP (18-feat, 7-class softprob) | `ep_model.ubj` + card `.json` | `nfl_model_artifacts` (also bundled in sdv-py) | sdv-py's copy, the one in use (`5fa5abcb`): 1999–2025 `nfl_model_pbp`, era0..4 one-hot. The release copy (`c26a0677`) is the June 2026 1999–2025 fit (#14), from before that refit; sdv-py does not read it, and the tag's `ep_model.json` is older still | `python/model_training/play_level/` | parity r≥0.98 vs nflfastR `ep` (r 0.996) + LOSO calibration; the 1999–2019 refit (2026-12-15) is not shipped, owner decision 2026-12-23 (`models/REGISTRY.md`), and `registered_sha256` keeps the bundle from publishing it | in use: 2026-10; release copy: 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | WP spread (12-feat) | `wp_spread.ubj` + card | `nfl_model_artifacts` (also bundled) | 1999–2025, 1,268,220 plays | play_level | Brier ≤0.20; `vegas_wp` r 0.998 | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | WP naive (11-feat) | `wp_naive.ubj` + card | `nfl_model_artifacts` (also bundled) | 1999–2025 (spread set minus spread) | play_level | Brier ≤0.20; `wp` r 0.997 | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | CP (18-feat) | `cp_model.ubj` + card | `nfl_model_artifacts` (also bundled) | 339,706 charted passes, air-yards era 2006+ | play_level | `cpoe` scale-correct (percentage points) | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
@@ -116,7 +120,7 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
 | nfl4th decision WP (11-feat, home-persp.) | `wp_model.ubj` | `nfl_model_artifacts` (the `cal_data` fit stays frozen on `nfl_4th_down_models`) | nflverse pbp 1999–2025 without 2022–2023 in `cal_data`'s shape (`refit_gate.wp_rows`), 936,740 plays | stage 10 → `decision_models.pipeline.fit_wp` (CPU only); rebuilds #110's booster byte for byte | vs nfl4th's booster in each 2022–2023 season: P(win) corr ≥ 0.99, mean \|gap\| ≤ 0.03, \|mean gap\| ≤ 0.02 (`models/fourth_down/wp_stage10_rebuild.json`); #110's R2 gate on the 2026 games passed (`wp_refit_r2.gate.json`); a refit ships only through a registration (`registered_sha256`, checked by the bundle) | 2026-12-03 (R1 fit, R2 gate) | annual + dispatch (stage 10) |
 | FG (7-feat XGBoost, was GAM) | `fg_model.ubj` | `nfl_model_artifacts` (also in the sdv-py bundle) | 1999–2025, 23,919 FG attempts | decision_models | attempted-cells corr 0.971 vs GAM grid (informational) | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | two-point (9-feat) | `two_pt_model.ubj` | `nfl_model_artifacts` (also in the sdv-py bundle) | 2010–2025, 1,363 attempts | decision_models | corr 0.806 (vintage-drift ceiling, informational) | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
-| punt distribution (empirical, not a model) | `punt_data.parquet` | `nfl_model_artifacts` (also in the sdv-py bundle) | published: 1999–2025 punts (until `nfl_model_artifacts` is republished); the next stage 11 rebuild uses 2010–2025 (`PUNT_SEASONS`) and writes the window into the parquet's metadata. 2-D KDE landing distribution | decision_models | freq-weighted TV ≤0.10 vs converted nfl4th dist | 2026-06-24 (#14) | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
+| punt distribution (empirical, not a model) | `punt_data.parquet` | `nfl_model_artifacts` (also in the sdv-py bundle) | 2010–2025 (`PUNT_SEASONS`), 37,857 punts of our own `model_pbp`, the window in the parquet's metadata (the published copy is the 1999–2025 table until `nfl_model_artifacts` is republished). 2-D KDE landing distribution | decision_models | freq-weighted TV ≤0.10 vs converted nfl4th dist, and `validate_punt_holdout` | 2026-12-23 | annual (Mar 1 cron) + dispatch — `nfl_model_pipeline.yml` |
 | QBR reconstruction (6-feat regression) | `qbr_model.ubj` | — (sdv-py package data; frozen, never published from here) | akeaswaran/cfb_qbr 9ef6010's 10,172 FBS QB-games 2014–2021, label ESPN college TQBR (`models/qbr/xqbr_cfb_2014_2021.parquet`; cfb_qbr has no license) | `python/model_training/qbr/` (recovered recipe), stage 12 `nfl_model_12_qbr` (CPU) | recipe checks on the shipped booster and the rebuild + NFL 2023 r ≥ 0.99 / MAE ≤ 2.0 / p95 ≤ 5.0 / Spearman gap ≤ 0.01 (`models/qbr/qbr_rebuild.json`); not byte-identical (2021 R session unseeded) | 2021-09-19 (never refit on NFL) | frozen; stage 12 runs in the annual cron |
 
 ## Gotchas
@@ -212,6 +216,8 @@ tag, each `<model>.card.json` renamed `<model>.json` (minus derived cards, which
   season stops the chain and publishes nothing), publish the same build with `--gate-season` + `paper_index_games`,
   then commit + push that season's `nfl/espn` parquets under the git_pull lock. `SEASONS="2011 2010"`
   reruns a list. Bump `SCHEMA_REV` first when the change moves processed output.
+  Both reprocess scripts run from `main` only and set `SDV_PY_MODELS_STRICT=1`: a schedule, roster or Paper
+  Index read that fails stops the season instead of publishing it with nulls (the daily jobs still degrade).
   Start with a clean index. The manual script records the season in
   `git rev-parse --git-path espn-nfl-reprocess.pending` until the Git handoff succeeds.
   After interruption, check the log and the recorded season before retrying, including from another

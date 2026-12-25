@@ -34,6 +34,9 @@ suites:
         # (constants.EP_GATE_SEASONS); tests/test_model_manifest.py keeps both in lockstep with the code.
         training_seasons: [1999, 2019]
         gate_seasons: [2022, 2023, 2024, 2025]
+        # The model in use (sdv-py's bundled 1999-2025 fit). The owner kept it over the 1999-2019 refit on 2026-12-23
+        # (models/retrain/2026-12-23.json), so a retrain ships only through a new registration.
+        registered_sha256: 5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521
         gate_record: models/ep/ep_oracle_r2.gate.json  # written by python -m model_training.play_level.ep_oracle_record
       wp_spread:
         stage: python/nfl_model_02_wp_spread.py

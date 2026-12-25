@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from dataclasses import dataclass
 from importlib import metadata
 
@@ -110,7 +111,38 @@ from importlib import metadata
 #:     The models are fetched at run time from a mutable release, so neither the lock nor this rev pins
 #:     them: rev 16 means fd_model.ubj sha256:a14f3e1e71fb... and wp_model.ubj sha256:912dacb9d8c1...
 #:     (nfl_model_artifacts, uploaded 2026-12-03 07:36Z). Replacing either asset needs a new rev.
-SCHEMA_REV = 16
+#: 17: the lock moves to sdv-py main 035fc894d5 (0.2.0), the December 2026 rebuild. Measured on offline
+#:     builds of 1999-2026 against the published files (1999-2025 on 37cdc64c.16, 2026 on 485d631b.16):
+#:     every nfl_model_pbp season keeps its rows, columns and types (1,264,845 rows).
+#:     espn_nfl_pbp: yardsAfterCatch and penalty.yards (2025 on) and pointAfterAttempt.id / .value (2021 on)
+#:     become Int64, they were Float64 (sdv-py #1880); values do not change. In nfl_model_pbp, 1999-2025 move wp / vegas_wp on 4200-5400 rows a
+#:     season and wpa on 5900-7300 (kickoffs, extra points and overtime, #1671 #1675 #1684): the mean gap to
+#:     nflverse on those rows halves, 0.0236 to 0.0118 in wp. ``rush`` / ``rush_epa`` move on 260-460 rows a
+#:     season (3 to 54 in 2000-2002; runs a penalty wiped out, ``native_pbp.cli._rush_from_rusher``), and jersey numbers, stadium
+#:     names and the 1999-2005 feed columns follow nflverse (#1782). ep, epa and cp do not move but on a few rows: the EP
+#:     booster stays 5fa5abcbc4cd (the 1999-2019 refit is not shipped, owner decision 2026-12-23). The punt table is the
+#:     2010-2025 fit 1325157d4002, so ``punt_wp`` and what follows from it move. ``yards_gained`` is 0 instead of null on 422,000 rows with no gain (and 2 on 1,114 good two-point tries), which fixes 31,000
+#:     ``fixed_drive_result`` and 15,500 ``series_result`` values, and a row with no team no longer carries a score
+#:     margin or timeouts (sdv-py #1837), except 37 rows of 2000 that come from nflverse with one.
+#:     The ESPN family takes the possession, play-type and yardage repairs (#1732 #1759 #1770 #1773), and its usage
+#:     tables settle yards against ESPN's own player lines (#1829, ``build.UsageCache.box``). Every 16 final
+#:     must rebuild, espn_nfl_* included (one rev covers both).
+#:     The rows of 1999-2002 taken from nflverse also carry #147: ``kick_distance`` is null on 3,222 extra points and
+#:     4 nullified kickoffs, player names in 2001-2002 use the spacing their play text uses, and 2 passers of 2001 are filled in.
+#:     Three plays of 2004-2005 with an illegal forward pass past the line are runs, not passes (#1898).
+#:     ESPN play text is read again (#1896 #1898 #1899). On 495 games of 2002-2026, 479 player lines (rushing, receiving,
+#:     passing) match ESPN's box that did not, 4 no longer do, and QA errors go from 210 to 192. A pass or pick typed by the
+#:     fumble after it is a pass, a fumbled snap is a run for no yards, and an extra point on its own row counts as a try.
+#:     An extra point with a foul after it has EPA 0.08 (most had -5.92), and a touchdown whose try reads "is Good" ends at 7
+#:     points, not 6. ``xp_pct`` of espn_nfl_adv_st_kickers has values in 2002-2004, where it was empty. Known fault: two
+#:     plays whose text ESPN cut off before "No Play" now count as passes (320909005 play 448, 331229004 play 3543).
+SCHEMA_REV = 17
+
+
+def strict_inputs() -> bool:
+    """``SDV_PY_MODELS_STRICT`` is on, as in the reprocess scripts: an input that cannot be read fails the
+    season. The daily jobs leave it off and publish without the columns that input feeds."""
+    return os.environ.get("SDV_PY_MODELS_STRICT", "").strip().lower() in ("1", "true", "yes")
 
 
 @functools.lru_cache(maxsize=1)

@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 import polars as pl
+from nfl_espn_build.config import strict_inputs
 
 from nfl_team_summaries.build import build_team_opponent_splits, build_team_summaries
 from nfl_team_summaries.crosswalk import load_espn_game_ids
@@ -140,10 +141,11 @@ def main(argv: list[str] | None = None) -> int:
             # new season), late or broken must not take the seven play tables down
             # with it: team_summaries keeps the luck columns already published (null
             # when there are none), and the run fails at the end, as for the splits
-            # below. If the published file cannot be read either, this raises before
-            # anything is uploaded: nulls must never replace luck nobody looked at.
-            if season_types != DEFAULT_SEASON_TYPES:
-                raise  # the published luck sums the default games, not this run's
+            # below. A reprocess fails here instead, before anything is uploaded. So does
+            # a run whose published file cannot be read (keep_published_luck raises):
+            # nulls must never replace luck nobody looked at.
+            if strict_inputs() or season_types != DEFAULT_SEASON_TYPES:
+                raise  # the published luck sums the default games, not another selection
             logging.exception("season %s: Paper Index luck failed", season)
             luck_failed.append(season)
             kept = keep_published_luck(tables["team_summaries"], season)
@@ -162,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             splits = build_team_opponent_splits(plays, raw, season, load_espn_game_ids())
         except Exception:
+            if strict_inputs():
+                raise
             logging.exception(
                 "season %s: team_opponent_splits failed; %s skipped", season, SPLITS[0]
             )

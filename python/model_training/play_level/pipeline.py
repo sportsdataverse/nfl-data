@@ -160,6 +160,7 @@ def run_ep_pipeline(
     data_dir: Path = Path("data"),
     models_dir: Path = Path("models"),
     download: bool = False,
+    source: str = "nflverse",
 ) -> Path:
     """Download PBP (optional), build EP training set, train, save model.
 
@@ -170,6 +171,7 @@ def run_ep_pipeline(
         data_dir: Directory containing (or to receive) ``pbp_{season}.parquet`` files.
         models_dir: Directory where ``ep_model.ubj`` is written.
         download: When ``True``, download PBP from nflverse before training.
+        source: PBP source, as in :func:`_resolve_pbp`.
 
     Returns:
         Path to the saved ``ep_model.ubj`` file.
@@ -178,9 +180,7 @@ def run_ep_pipeline(
     models_dir.mkdir(parents=True, exist_ok=True)
 
     seasons = _ep_training_seasons(seasons)
-    if download:
-        _download_pbp(seasons, Path(data_dir))
-    df = _load_pbp(seasons, Path(data_dir))
+    df = _resolve_pbp(seasons, Path(data_dir), download, source)
     ep_df = _build_ep(df)
     output_path = models_dir / "ep_model.ubj"
     _train_ep(ep_df, output_path)
@@ -195,7 +195,7 @@ def run_ep_pipeline(
         seasons=seasons,
         n_rows=ep_df.height,
         hyperparams=EP_HYPERPARAMS,
-        source="nflverse",
+        source=source,
         extra=_ep_card_extra(),
     )
     return output_path
@@ -208,6 +208,7 @@ def run_wp_pipeline(
     data_dir: Path = Path("data"),
     models_dir: Path = Path("models"),
     download: bool = False,
+    source: str = "nflverse",
 ) -> Path:
     """Download PBP (optional), build WP training set, train, save model.
 
@@ -217,6 +218,7 @@ def run_wp_pipeline(
         data_dir: Directory containing PBP parquet files.
         models_dir: Directory where the model file is written.
         download: When ``True``, download PBP from nflverse before training.
+        source: PBP source, as in :func:`_resolve_pbp`.
 
     Returns:
         Path to the saved ``wp_spread.ubj`` or ``wp_naive.ubj`` file.
@@ -224,9 +226,7 @@ def run_wp_pipeline(
     models_dir = Path(models_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
 
-    if download:
-        _download_pbp(seasons, Path(data_dir))
-    df = _load_pbp(seasons, Path(data_dir))
+    df = _resolve_pbp(seasons, Path(data_dir), download, source)
     wp_df = _build_wp(df, variant)
     filename = "wp_spread.ubj" if variant == "spread" else "wp_naive.ubj"
     output_path = models_dir / filename
@@ -251,7 +251,7 @@ def run_wp_pipeline(
         seasons=seasons,
         n_rows=wp_df.height,
         hyperparams=WP_SPREAD_HYPERPARAMS if spread else WP_NAIVE_HYPERPARAMS,
-        source="nflverse",
+        source=source,
         extra=wp_card_extra(),
     )
     return output_path
@@ -263,6 +263,7 @@ def run_cp_pipeline(
     data_dir: Path = Path("data"),
     models_dir: Path = Path("models"),
     download: bool = False,
+    source: str = "nflverse",
 ) -> Path:
     """Download PBP (optional), build CP training set, train, save model.
 
@@ -271,6 +272,7 @@ def run_cp_pipeline(
         data_dir: Directory containing PBP parquet files.
         models_dir: Directory where ``cp_model.ubj`` is written.
         download: When ``True``, download PBP from nflverse before training.
+        source: PBP source, as in :func:`_resolve_pbp`.
 
     Returns:
         Path to the saved ``cp_model.ubj`` file.
@@ -278,9 +280,7 @@ def run_cp_pipeline(
     models_dir = Path(models_dir)
     models_dir.mkdir(parents=True, exist_ok=True)
 
-    if download:
-        _download_pbp(seasons, Path(data_dir))
-    df = _load_pbp(seasons, Path(data_dir))
+    df = _resolve_pbp(seasons, Path(data_dir), download, source)
     cp_df = _build_cp(df)
     output_path = models_dir / "cp_model.ubj"
     _train_cp(cp_df, output_path)
@@ -298,7 +298,7 @@ def run_cp_pipeline(
         seasons=[s for s in seasons if s >= CP_FIRST_SEASON],
         n_rows=cp_df.height,
         hyperparams=CP_HYPERPARAMS,
-        source="nflverse",
+        source=source,
     )
     return output_path
 

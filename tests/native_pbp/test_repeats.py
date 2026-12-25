@@ -55,7 +55,9 @@ def test_the_parity_report_drops_the_repeats(raw_dir, monkeypatch):
     assert got["rate"] == 1.0
 
 
-@pytest.mark.parametrize("change", ["a copy is gone", "an original is flagged deleted", "one play for another"])
+@pytest.mark.parametrize(
+    "change", ["a copy is gone", "an original is flagged deleted", "one play for another", "a new wording", "a new stat"]
+)
 def test_a_changed_feed_stops_the_build(change):
     game = json.loads(gzip.decompress(FIXTURE.read_bytes()))
     plays = game["driveChart"]["plays"]
@@ -64,7 +66,11 @@ def test_a_changed_feed_stops_the_build(change):
         plays[:] = [p for p in plays if p["playId"] != 665]
     elif change == "an original is flagged deleted":
         next(p for p in plays if p["playId"] == 1129)["playDeleted"] = True
-    else:
+    elif change == "one play for another":
         next(p for p in plays if p["playId"] == 1129)["playId"] = 99999
+    elif change == "a new wording":
+        next(p for p in plays if p["playId"] == 665)["playDescription"] = "(5:45) M.Ingram up the middle for 3 yards."
+    else:
+        next(p for p in plays if p["playId"] == 665)["stats"] = []
     with pytest.raises(ValueError, match="plays changed"):
         without_repeats(game, GAME)

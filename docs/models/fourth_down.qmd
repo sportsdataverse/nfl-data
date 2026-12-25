@@ -427,13 +427,75 @@ on penalty/lateral plays — label noise at the tails. The gain window is clippe
 to [−10, 65]. It predicts a *yardage distribution*, not the binary decision; the
 decision EV is computed downstream.
 
+```{python}
+#| output: false
+# Split-conformal sets for "does this go attempt convert", from the shipped booster. Its fit left 2022 and 2023 out,
+# so each season is calibrated on the other and no scored play was trained on.
+from model_training.decision_models.refit_gate import fd_rows
+from sportsdataverse.nfl import load_nfl_pbp
+
+assert _excluded == [2022, 2023], f"fd booster now excludes {_excluded}: pick new calibration seasons"
+
+
+def _go_attempts(season):
+    """(P(convert), converted, game_id) of a season's fourth-down go attempts, weeks 1-17."""
+    d = fd_rows(load_nfl_pbp([season], source="nflverse")).filter(pl.col("down") == 4)
+    dist = bst.predict(xgb.DMatrix(d.select(bst.feature_names).to_numpy(), feature_names=bst.feature_names))
+    need = d["ydstogo"].to_numpy()
+    p = (dist * (np.arange(dist.shape[1]) - 10 >= need[:, None])).sum(axis=1)  # class k is a gain of k - 10 yards
+    return p, d["label"].to_numpy() - 10 >= need, d["game_id"].to_numpy()
+
+
+def _conformal(cal, test, alpha):
+    """(set holds the outcome, set holds both outcomes) for each attempt of ``test``."""
+    p, y, _ = cal
+    score = np.where(y, 1 - p, p)
+    q = np.sort(score)[int(np.ceil((len(score) + 1) * (1 - alpha))) - 1]
+    p, y, _ = test
+    has_yes, has_no = 1 - p <= q, p <= q
+    return np.where(y, has_yes, has_no), has_yes & has_no
+
+
+def _game_ci(v, games, draws=2000):
+    """95% interval of ``v``'s mean, resampling whole games."""
+    u, inv = np.unique(games, return_inverse=True)
+    w = np.random.default_rng(0).multinomial(len(u), np.full(len(u), 1 / len(u)), draws)
+    return np.percentile((w @ np.bincount(inv, v.astype(float))) / (w @ np.bincount(inv)), [2.5, 97.5])
+
+
+_go22, _go23 = _go_attempts(2022), _go_attempts(2023)
+_cf_games = np.concatenate([_go23[2], _go22[2]])
+_cf = {}
+for _a in (0.10, 0.20):
+    _on23, _on22 = _conformal(_go22, _go23, _a), _conformal(_go23, _go22, _a)
+    _cov, _both = np.concatenate([_on23[0], _on22[0]]), np.concatenate([_on23[1], _on22[1]])
+    _cf[_a] = {"cov": _cov.mean(), "cov_ci": _game_ci(_cov, _cf_games), "both": _both.mean(),
+               "both_ci": _game_ci(_both, _cf_games), "cov23": _on23[0].mean(), "cov22": _on22[0].mean(),
+               "both23": _on23[1].mean(), "both22": _on22[1].mean()}
+_cf90, _cf80 = _cf[0.10], _cf[0.20]
+```
+
 **The recommendation is a point estimate with no interval, and the interval is
-wide.** Measured with the previous fit (frozen `74020522…`) and not rerun for the R1
-refit: split-conformal prediction sets at 90% over the same 2014–2025 sample
-achieve 0.892 empirical coverage (CI [0.876, 0.907], clustered by game — the
-calibration is honest), but at that confidence **64.3% of go attempts are
-uncallable**: the prediction set contains both outcomes, so the model cannot
-distinguish convert from fail for roughly two thirds of the attempts it scores.
+wide.** The shipped booster never trained on 2022 or 2023 (it did train on 2024
+and 2025), so split-conformal
+prediction sets were calibrated on one of those seasons and tested on the other,
+over `{python} f"{len(_cf_games):,}"` go attempts in
+`{python} f"{len(np.unique(_cf_games)):,}"` regular-season games (weeks 1–17). At 90% the sets hold the real
+outcome `{python} f"{_cf90['cov']:.1%}"` of the time (CI
+[`{python} f"{_cf90['cov_ci'][0]:.1%}"`, `{python} f"{_cf90['cov_ci'][1]:.1%}"`],
+clustered by game), but **`{python} f"{_cf90['both']:.1%}"` of go attempts are
+uncallable** (CI [`{python} f"{_cf90['both_ci'][0]:.1%}"`,
+`{python} f"{_cf90['both_ci'][1]:.1%}"`]): the set contains both outcomes, so the
+model cannot distinguish convert from fail for roughly two thirds of the attempts
+it scores. At 80% confidence it is `{python} f"{_cf80['both']:.1%}"`. The two
+directions differ (tested on 2023: coverage `{python} f"{_cf90['cov23']:.1%}"`,
+`{python} f"{_cf90['both23']:.1%}"` uncallable; on 2022:
+`{python} f"{_cf90['cov22']:.1%}"` and `{python} f"{_cf90['both22']:.1%}"`), and the
+intervals do not include that season-to-season swing. On 2022 alone the sets fell
+short of 90%, so two seasons do not show that the 90% level holds in a new one. Earlier versions of this
+card quoted 64.3% and credited it to the previous booster; it came from a separate
+logistic model fit on 2014–2021, calibrated on 2022–2023 and tested on 2024–2025
+(ClaudeCowork `notes/2026-09-02-odds-dispersion-and-postgame-we/FINDINGS.md`).
 Treat `fourth_down_recommendation` as a decision rule under uncertainty, not as a
 claim about what will happen on the play. This does not impugn the EV comparison
 — an EV rule is still correct on average when each individual call is uncertain —

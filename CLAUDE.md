@@ -160,7 +160,7 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   markers the build drops. `2000_03_SD_KC` and `2000_06_BUF_MIA` have no play data anywhere and
   are absent. Backfilled games carry nflverse `play_id`s; Shield-only columns stay null.
   **Not yet applied** by `model_training/play_level/ingest.py:191` (`load_native_pbp`, the
-  `--source native` path), which calls `native_pbp.build.build_season` directly: a native-source
+  `--source native` path), which calls `native_pbp.repeats.build_season` directly: a native-source
   run over 1999–2002 still sees the stub games.
 - **The raw cache trusts only finals; publish is gated on the schedule.** nfl-raw commits a file
   for every scheduled game; an unplayed one is a shell (`summary` null; top-level `status` is

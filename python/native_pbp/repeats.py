@@ -1,8 +1,8 @@
 """The season builders, without the plays the feed lists twice.
 
-``2011_13_DET_NO`` comes with its second quarter entered twice: 45 plays from late in the first quarter on
-have a second copy under another ``playId``, so its touchdowns count twice and the game ends 45-24 instead of
-31-17. Nothing in the payload marks a copy, and the two wordings differ, so the ids are listed here. It is the
+``2011_13_DET_NO`` comes with its second quarter entered twice: 47 entries from late in the first quarter on
+(45 plays and two New Orleans timeouts) have a second copy under another ``playId``, so its touchdowns count
+twice and the game ends 45-24 instead of 31-17. Nothing in the payload marks a copy, and the two wordings differ, so the ids are listed here. It is the
 only game of 1999-2026 whose plays do not add up to its final score (checked 2026-12-24).
 """
 
@@ -24,22 +24,29 @@ REPEATED_PLAYS = {
             665, 686, 716, 737, 765, 786, 807, 842, 866, 889, 913, 939, 972, 996, 1017, 1041, 1081, 1102, 1126,
             1152, 1169, 1185, 1199, 1221, 1240, 1264, 1292, 1313, 1335, 1360, 1381, 1401, 1417, 1448, 1472, 1496,
             1520, 1541, 1565, 1586, 1610, 1631, 1655, 1672, 1688,
+            955, 1431,  # the timeouts
         ]
         # fmt: on
     ),
 }
+
+#: game id -> how many plays its payload had when the list was read
+FEED_PLAYS = {"2011_13_DET_NO": 230}
 
 
 def without_repeats(game: dict, game_id: str) -> dict:
     """The payload of one game without the plays :data:`REPEATED_PLAYS` lists for it.
 
     Raises:
-        ValueError: a listed play is not in the payload: the feed changed, so the list has to be read again.
+        ValueError: a listed play is gone from the payload, or its number of plays moved: the feed changed (a
+            repair may have kept the copies and deleted the originals), so the list has to be read again.
     """
     drop = REPEATED_PLAYS[game_id]
     chart = game["driveChart"]
     if gone := drop - {p["playId"] for p in chart["plays"]}:
         raise ValueError(f"{game_id}: listed repeated plays {sorted(gone)} are not in the feed any more")
+    if len(chart["plays"]) != FEED_PLAYS[game_id]:
+        raise ValueError(f"{game_id}: the feed has {len(chart['plays'])} plays, it had {FEED_PLAYS[game_id]}")
     return {**game, "driveChart": {**chart, "plays": [p for p in chart["plays"] if p["playId"] not in drop]}}
 
 

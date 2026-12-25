@@ -41,7 +41,7 @@ empty. Ours are filled from the schedule, the Shield feed and the rosters, and s
 | `play` | 417 in 1999, 0-4 after | nflverse leaves a run or pass with a penalty untyped in 1999 |
 | `home_timeouts_remaining`, `away_timeouts_remaining` | 11-65 a season | playoff overtime starts with three timeouts, nflverse says two |
 | `posteam_type`, `*_score_post`, `score_differential_post` | under 130 a season | quarter ends, captains rows and a few onside kicks: one side has a team where the other has none |
-| `total_home_score`, `total_away_score`, `*_score_post` | 2011 | `2011_13_DET_NO` repeats part of its second quarter in the feed; `native_pbp/repeats.py` drops the 45 copies from the next 2011 build on |
+| `total_home_score`, `total_away_score`, `*_score_post` | 2011 | `2011_13_DET_NO` repeats part of its second quarter in the feed; `native_pbp/repeats.py` drops the 47 copies (45 plays, two timeouts) from the next 2011 build on |
 | `order_sequence` | 1-72 a season from 2003 | nflverse cuts the decimals of an inserted play |
 | `stadium` | 2001-2002 | nflverse's hand-typed names ("Edwards Jones Dome", "Texas"); ours are the schedule's |
 | `fantasy_player_name` | 206 in 2002 | nflverse writes "C. Garner", ours "C.Garner" |

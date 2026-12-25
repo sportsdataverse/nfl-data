@@ -330,3 +330,11 @@ class TestBuildWpTrainingSet:
         df = pl.DataFrame(plays, infer_schema_length=None)
         assert compute_winner(df)["wp_label"].to_list() == [1.0, 0.0]
         assert build_wp_training_set(df, variant="spread").height == 1
+
+    def test_the_wp_gate_scores_the_rows_training_keeps(self, monkeypatch):
+        from model_training.play_level import ingest, validate
+
+        df = pl.DataFrame([_play(play_id=1, wp=0.5), _play(play_id=2, posteam=None, wp=0.5)], infer_schema_length=None)
+        monkeypatch.setattr(ingest, "load_local_pbp", lambda seasons, data_dir: df)
+        monkeypatch.setattr(validate, "_ep_oracle_frame", lambda df, seasons: df)
+        assert validate._load_pbp_for_validation([2024], None)[1]["label"].to_list() == [1.0]

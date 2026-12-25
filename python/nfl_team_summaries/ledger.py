@@ -32,10 +32,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import io
 import logging
 import sys
-import time
 from pathlib import Path
 
 import polars as pl
@@ -44,6 +42,8 @@ from sportsdataverse.cfb import cfb_adjusted_epa_ledger
 from .build import _SEASON_TYPE_CODE, ESPN_FIRST_SEASON
 from .crosswalk import load_espn_game_ids
 from .input import DEFAULT_SEASON_TYPES, load_model_pbp, prepare_plays
+from .release_asset import AssetMissing
+from .release_asset import read_url as _read_url
 
 REPO = "sportsdataverse/sportsdataverse-data"
 TAG = "nfl_team_adjustment_ledger"
@@ -200,30 +200,6 @@ def reconcile(ledger: pl.DataFrame, summaries: pl.DataFrame, *, label: str) -> f
     if not worst <= TOLERANCE:
         raise ValueError(f"{label}: ledger sums miss team_summaries' net_adj_epa by {worst:.3g}")
     return float(worst)
-
-
-class AssetMissing(FileNotFoundError):
-    """The release has no asset at that URL (HTTP 404)."""
-
-
-def _read_url(url: str, tries: int = 3) -> pl.DataFrame:
-    """A parquet release asset; a dropped connection or a 5xx is retried, a 404 is :class:`AssetMissing`."""
-    import requests
-
-    for attempt in range(tries):
-        try:
-            resp = requests.get(url, timeout=300)
-        except requests.RequestException:
-            if attempt == tries - 1:
-                raise
-        else:
-            if resp.status_code == 404:
-                raise AssetMissing(url)
-            if resp.status_code < 500 or attempt == tries - 1:
-                resp.raise_for_status()
-                return pl.read_parquet(io.BytesIO(resp.content))
-        time.sleep(10 * 2**attempt)
-    raise AssertionError("unreachable")
 
 
 def load_summaries(season: int, summaries_dir: str | None, repo: str = REPO) -> pl.DataFrame:

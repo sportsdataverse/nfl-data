@@ -379,7 +379,7 @@ def test_read_url_retries_transient_failures_and_reports_a_missing_asset(monkeyp
 
         monkeypatch.setattr(requests, "get", get)
 
-    monkeypatch.setattr(stage.time, "sleep", lambda s: None)
+    monkeypatch.setattr("nfl_team_summaries.release_asset.time.sleep", lambda s: None)
     queue(requests.ConnectionError("reset"), Resp(503), Resp(200, buf.getvalue()))
     assert stage._read_url("u").to_dict(as_series=False) == {"a": [1]}
     queue(Resp(404))

@@ -12,6 +12,10 @@ parquet per season (``{stem}_{season}.parquet``), mirroring ``nfl_model_pbp``.
 from them: it also needs nfl-raw's ESPN crosswalk, and a crosswalk failure
 must not hold back a week of the other tags. If it fails for any season its
 tag is skipped, the seven still publish, and the run exits 1.
+
+The luck columns of ``team_summaries`` need ``espn_nfl_pbp``, another workflow's
+asset. If they cannot be built the season keeps the ones already published (null
+when there are none) and the run exits 1.
 """
 
 from __future__ import annotations
@@ -32,7 +36,12 @@ from nfl_team_summaries.input import (
     load_rosters,
     prepare_plays,
 )
-from nfl_team_summaries.paper_index import _NO_GAMES, attach_luck, season_games
+from nfl_team_summaries.paper_index import (
+    _NO_GAMES,
+    attach_luck,
+    keep_published_luck,
+    season_games,
+)
 
 REPO = "sportsdataverse/sportsdataverse-data"
 #: table key -> (release tag, file stem)
@@ -129,16 +138,23 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             # espn_nfl_pbp is another workflow's asset. Its being absent (week 1 of a
             # new season), late or broken must not take the seven play tables down
-            # with it: they are written with the luck columns null, and the run
-            # fails at the end, as for the splits below.
-            logging.exception(
-                "season %s: Paper Index luck failed; team_summaries written with the "
-                "luck columns null",
-                season,
-            )
+            # with it: team_summaries keeps the luck columns already published (null
+            # when there are none), and the run fails at the end, as for the splits
+            # below. If the published file cannot be read either, this raises before
+            # anything is uploaded: nulls must never replace luck nobody looked at.
+            logging.exception("season %s: Paper Index luck failed", season)
             luck_failed.append(season)
-            games = _NO_GAMES
-        tables["team_summaries"] = attach_luck(tables["team_summaries"], games, season)
+            kept = keep_published_luck(tables["team_summaries"], season)
+            logging.warning(
+                "season %s: luck columns %s",
+                season,
+                "written null, none are published" if kept is None else "kept from the release",
+            )
+            tables["team_summaries"] = (
+                attach_luck(tables["team_summaries"], _NO_GAMES, season) if kept is None else kept
+            )
+        else:
+            tables["team_summaries"] = attach_luck(tables["team_summaries"], games, season)
         for key, (tag, stem) in TABLES.items():
             written[key].append(_write(tables[key], out, tag, stem, season))
         try:
@@ -164,7 +180,8 @@ def main(argv: list[str] | None = None) -> int:
             logging.info("published %d asset(s) to %s@%s", result["uploaded"], REPO, tag)
     if luck_failed:
         logging.error(
-            "Paper Index luck columns NOT built for season(s) %s: written null (see above)",
+            "Paper Index luck columns NOT built for season(s) %s: the published ones were "
+            "kept, or null where there were none (see above)",
             luck_failed,
         )
     if splits_failed:

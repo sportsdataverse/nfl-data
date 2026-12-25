@@ -51,7 +51,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import io
 import logging
 import sys
 import warnings
@@ -60,6 +59,7 @@ from pathlib import Path
 import polars as pl
 
 from nfl_team_summaries.build import ESPN_FIRST_SEASON, _rank
+from nfl_team_summaries.release_asset import REPLACING_WAITS, AssetMissing, read_url
 
 TAG = "nfl_paper_index_games"
 STEM = "paper_index_games"
@@ -71,6 +71,12 @@ FLOOR = ESPN_FIRST_SEASON
 RELEASE_URL = (
     "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
     "espn_nfl_pbp/play_by_play_{season}.parquet"
+)
+
+#: stage 06's own published grid, read by :func:`keep_published_luck` only
+SUMMARIES_URL = (
+    "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
+    "nfl_team_summaries/team_summaries_{season}.parquet"
 )
 
 #: the released pbp's id columns; all Int64 there, and published unchanged
@@ -131,17 +137,14 @@ def paper_index_span(season: int) -> str:
 def load_espn_pbp(season: int, source_dir: str | Path | None = None) -> pl.DataFrame:
     """One season of ``espn_nfl_pbp``, the columns this stage reads: a local
     ``play_by_play_{season}.parquet`` if ``source_dir`` holds one, else the release
-    asset. A download failure raises."""
+    asset. ``espn_nfl_cron.yml`` replaces that asset at the hour stage 06 reads it, so a
+    404 is waited out (``REPLACING_WAITS``); a download that still fails raises."""
     cols = [*_sdv().PBP_COLUMNS, "nflverse_game_id"]
     if source_dir is not None:
         local = Path(source_dir) / f"play_by_play_{season}.parquet"
         if local.exists():
             return pl.read_parquet(local, columns=cols)
-    import requests
-
-    resp = requests.get(RELEASE_URL.format(season=season), timeout=300)
-    resp.raise_for_status()
-    return pl.read_parquet(io.BytesIO(resp.content), columns=cols)
+    return read_url(RELEASE_URL.format(season=season), columns=cols, missing_waits=REPLACING_WAITS)
 
 
 def paper_index_games_table(pbp: pl.DataFrame, season: int) -> pl.DataFrame:
@@ -313,6 +316,38 @@ def attach_luck(team_data: pl.DataFrame, games: pl.DataFrame, season: int) -> pl
             paper_index_span=pl.lit(paper_index_span(season)),
         )
         .select(*team_data.columns, *LUCK_COLUMNS)
+    )
+
+
+def keep_published_luck(team_data: pl.DataFrame, season: int) -> pl.DataFrame | None:
+    """``team_data`` with the luck columns the release already has for ``season``.
+
+    For a run that could not build them: uploading nulls would wipe the last good ones
+    (2026-12-17, all 32 teams). The columns are one snapshot, values and ranks alike, and
+    ``paper_index_games_n`` says how many games it covers.
+
+    Returns:
+        The frame, or None when there is nothing to keep: the release has no file for
+        the season, or that file has no scored game (week 1).
+
+    Raises:
+        requests.RequestException: the published file could not be read, so what an
+            upload would wipe is unknown. The caller must not publish.
+    """
+    try:
+        published = read_url(SUMMARIES_URL.format(season=season))
+    except AssetMissing:
+        return None
+    if (
+        not set(LUCK_COLUMNS) <= set(published.columns)
+        or not published["paper_index_games_n"].sum()
+    ):
+        return None
+    return team_data.join(
+        published.select("team_id", *LUCK_COLUMNS), on="team_id", how="left", validate="1:1"
+    ).with_columns(
+        pl.col("paper_index_games_n", "paper_index_wins").fill_null(0),
+        paper_index_span=pl.lit(paper_index_span(season)),
     )
 
 

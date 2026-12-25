@@ -10,6 +10,7 @@ runner and the release sidecars are refused for every test. The CLI tests that p
 
 from __future__ import annotations
 
+import io
 import logging
 import math
 import os
@@ -21,11 +22,13 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+import requests
 import sportsdataverse.analytics.paper_index as pi
 import yaml
 from nfl_model_publish import artifacts
 from nfl_model_publish.artifacts import _RELEASE_BODY, PKG_FUNCTION
 from nfl_team_summaries import paper_index as stage
+from nfl_team_summaries import release_asset
 from nfl_team_summaries.__main__ import SPLITS, TABLES
 from nfl_team_summaries.build import _teams_lookup
 from nfl_team_summaries.input import prepare_plays
@@ -42,6 +45,7 @@ from nfl_team_summaries.paper_index import (
     paper_index_span,
     season_games,
 )
+from nfl_team_summaries.release_asset import REPLACING_WAITS, AssetMissing
 from polars.testing import assert_frame_equal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -324,11 +328,52 @@ def test_the_last_regular_week_is_in_and_the_playoff_game_is_not(tmp_path, games
     )
 
 
-def test_stage_06_still_writes_its_tables_when_the_luck_input_fails(tmp_path, monkeypatch, caplog):
-    """espn_nfl_pbp is published by ANOTHER workflow. Its being absent (week 1 of a new
-    season), late or broken must not take the seven play tables down with it: they are
-    written with the luck columns null, and the run fails at the end so the cron is red,
-    as it already does for the opponent splits."""
+class _Resp:
+    def __init__(self, status: int, frame: pl.DataFrame | None = None):
+        self.status_code, self.content = status, b""
+        if frame is not None:
+            buf = io.BytesIO()
+            frame.write_parquet(buf)
+            self.content = buf.getvalue()
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(str(self.status_code))
+
+
+def _answers(monkeypatch, *responses: _Resp) -> tuple[list[str], list[float]]:
+    """``requests.get`` gives ``responses`` in order; returns the urls asked and the waits."""
+    queue, urls, waits = iter(responses), [], []
+
+    def get(url, timeout):
+        urls.append(url)
+        return next(queue)
+
+    monkeypatch.setattr("requests.get", get)
+    monkeypatch.setattr(release_asset.time, "sleep", waits.append)
+    return urls, waits
+
+
+def test_a_replaced_espn_pbp_is_waited_for(monkeypatch):
+    """`gh release upload --clobber` deletes the asset before the new one is up: the 404 the
+    model job took for a missing season on 2026-12-17."""
+    gone = _Resp(404)
+    urls, waits = _answers(monkeypatch, gone, gone, _Resp(503), gone, _Resp(200, _pbp()))
+    pbp = stage.load_espn_pbp(SEASON)
+    assert_frame_equal(pbp, _pbp().select(pbp.columns))
+    assert set(urls) == {stage.RELEASE_URL.format(season=SEASON)} and len(urls) == 5
+    assert waits == [15, 30, 10, 60]  # the 503 has its own backoff and uses up no wait
+
+    # an asset that never comes back is still an error, after every wait
+    _, waits = _answers(monkeypatch, *[gone] * (len(REPLACING_WAITS) + 1))
+    with pytest.raises(AssetMissing, match="play_by_play_2022"):
+        stage.load_espn_pbp(SEASON)
+    assert waits == list(REPLACING_WAITS)
+
+
+def _stage_06_without_espn(tmp_path, monkeypatch) -> tuple[list[str], Path]:
+    """Stage 06's CLI set up on the four-team fake pbp, its ESPN input failing; the argv
+    (with ``--publish``) and the out dir."""
     from nfl_team_summaries import __main__ as cli
 
     from tests.test_team_summaries import _espn_game_ids, _fake_pbp, _roster, _schedule
@@ -345,21 +390,88 @@ def test_stage_06_still_writes_its_tables_when_the_luck_input_fails(tmp_path, mo
     monkeypatch.setattr(cli, "load_espn_game_ids", _espn_game_ids)
 
     def no_asset(season, game_ids, pbp_dir):
-        raise RuntimeError("404 Client Error: Not Found for url: .../play_by_play_2025.parquet")
+        raise AssetMissing(".../play_by_play_2025.parquet")
 
     monkeypatch.setattr(cli, "season_games", no_asset)
     out = tmp_path / "out"
-    with caplog.at_level(logging.ERROR):
-        rc = cli.main(["--seasons", "2025", "--pbp-dir", str(tmp_path), "--out", str(out)])
+    argv = ["--seasons", "2025", "--pbp-dir", str(tmp_path), "--out", str(out), "--publish"]
+    return argv, out
 
-    assert rc == 1  # red, not a silent null
-    assert "luck" in caplog.text and "2025" in caplog.text
+
+def _uploads(monkeypatch) -> list[str]:
+    tags: list[str] = []
+    monkeypatch.setattr(
+        artifacts,
+        "upload_artifacts",
+        lambda d, tag, repo, pattern, dry_run: tags.append(tag) or {"uploaded": 1},
+    )
+    return tags
+
+
+def test_stage_06_keeps_the_published_luck_when_its_input_fails(tmp_path, monkeypatch, caplog):
+    """espn_nfl_pbp is published by ANOTHER workflow. Its being late or broken must neither
+    take the play tables down with it nor wipe the luck columns the release already has:
+    the run uploads those again and fails at the end so the cron is red."""
+    from nfl_team_summaries import __main__ as cli
+
+    published = pl.read_parquet(FIX / "team_summaries_2025_luck.parquet")
+    argv, out = _stage_06_without_espn(tmp_path, monkeypatch)
+    tags = _uploads(monkeypatch)
+    urls, _ = _answers(monkeypatch, _Resp(200, published))
+    with caplog.at_level(logging.WARNING):
+        assert cli.main(argv) == 1  # red
+    assert urls == [stage.SUMMARIES_URL.format(season=2025)]
+    assert "kept from the release" in caplog.text and "2025" in caplog.text
+    assert tags == [*(tag for tag, _ in TABLES.values()), SPLITS[0]]
+
+    written = pl.read_parquet(out / "nfl_team_summaries" / "team_summaries_2025.parquet")
+    assert written.columns[-len(LUCK_COLUMNS) :] == list(LUCK_COLUMNS)
+    kept = written.select("team_id", *LUCK_COLUMNS).sort("team_id")
+    assert kept.height == 4 and kept["deserved_wins"].null_count() == 0
+    assert_frame_equal(
+        kept,
+        published.filter(pl.col("team_id").is_in(kept["team_id"].implode()))
+        .select(kept.columns)
+        .sort("team_id"),
+    )
+
+
+@pytest.mark.parametrize("release", ["no file", "no scored game", "no luck columns"])
+def test_stage_06_writes_null_luck_only_when_none_is_published(
+    tmp_path, monkeypatch, caplog, release
+):
+    """Week 1 of a season, or a release older than the columns: there is nothing to keep."""
+    from nfl_team_summaries import __main__ as cli
+
+    published = pl.read_parquet(FIX / "team_summaries_2025_luck.parquet")
+    answer = {
+        "no file": _Resp(404),
+        "no scored game": _Resp(200, published.with_columns(paper_index_games_n=pl.lit(0))),
+        "no luck columns": _Resp(200, published.drop(LUCK_COLUMNS)),
+    }[release]
+    argv, out = _stage_06_without_espn(tmp_path, monkeypatch)
+    _uploads(monkeypatch)
+    _answers(monkeypatch, answer)
+    with caplog.at_level(logging.WARNING):
+        assert cli.main(argv) == 1  # red, not a silent null
+    assert "written null" in caplog.text and "2025" in caplog.text
     for tag, stem in TABLES.values():  # every play table is still there
         assert (out / tag / f"{stem}_2025.parquet").exists(), tag
     written = pl.read_parquet(out / "nfl_team_summaries" / "team_summaries_2025.parquet")
     assert written.columns[-len(LUCK_COLUMNS) :] == list(LUCK_COLUMNS)  # the schema holds
     assert written["deserved_wins"].null_count() == written.height
     assert written["paper_index_games_n"].to_list() == [0] * written.height
+
+
+def test_stage_06_uploads_nothing_when_the_published_luck_cannot_be_read(tmp_path, monkeypatch):
+    from nfl_team_summaries import __main__ as cli
+
+    argv, _ = _stage_06_without_espn(tmp_path, monkeypatch)
+    tags = _uploads(monkeypatch)
+    _answers(monkeypatch, *[_Resp(503)] * 3)
+    with pytest.raises(requests.HTTPError):
+        cli.main(argv)
+    assert tags == []
 
 
 def test_stage_06_hands_the_shares_the_plays_own_game_ids(tmp_path, monkeypatch):

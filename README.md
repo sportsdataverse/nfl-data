@@ -100,7 +100,7 @@ Both start in 2002, except the tackle and position-group tables (2014) and block
 
 | Release tag | What it holds |
 |---|---|
-| [`nfl_model_artifacts`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_model_artifacts) | Every model in one bundle, each with a card and listed in `MANIFEST.json` |
+| [`nfl_model_artifacts`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_model_artifacts) | The play-by-play models and the punt table in one bundle, listed in `MANIFEST.json`, with a card for each model. QBR is not in it |
 | [`nfl_4th_down_models`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_4th_down_models) | An older copy of the fourth-down pair, frozen for older installs |
 
 Things to know before you use the files:
@@ -150,7 +150,7 @@ NFL_DATA_ARGS="build --enrich --seasons 2025 --out out/model_pbp" bash scripts/n
 # one set of tables from the published play-by-play, nothing published
 NFL_DATA_ARGS="--seasons 2025" bash scripts/nfl_data.sh 06
 
-# ESPN tables for one season; PUBLISH=1 uploads them
+# ESPN tables for one season; PUBLISH=1 uploads them. Needs the gh command line tool, signed in
 bash scripts/espn_nfl_data.sh -s 2025 -e 2025
 ```
 
@@ -253,6 +253,9 @@ nfl-data/
 ## **Reports & explainers**
 
 Each model has a write-up in [docs/models](docs/models/README.md).
+
+[models/REGISTRY.md](models/REGISTRY.md) lists every model with its training data and release, and
+[docs/raw-to-data-migration-playbook.md](docs/raw-to-data-migration-playbook.md) is the plan training followed when it moved here from `nfl-raw`.
 
 <!-- BEGIN GENERATED: reports -->
 

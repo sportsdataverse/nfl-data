@@ -323,3 +323,10 @@ class TestBuildWpTrainingSet:
         df = pl.DataFrame(plays)
         result = build_wp_training_set(df, variant="spread")
         assert result.height == 0
+
+    def test_rows_with_no_team_are_excluded_from_wp(self):
+        """``compute_winner`` labels them a loss; nflfastR's MODELS.R trains without them."""
+        plays = [_play(play_id=1), _play(play_id=2, posteam=None)]
+        df = pl.DataFrame(plays, infer_schema_length=None)
+        assert compute_winner(df)["wp_label"].to_list() == [1.0, 0.0]
+        assert build_wp_training_set(df, variant="spread").height == 1

@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 import polars as pl
+from nfl_model_publish.artifacts import gh_retry
 from nfl_model_publish.pbp_manifest import release_assets
 
 from nfl_espn_build.config import REGISTRY
@@ -57,18 +58,17 @@ def download_missing(dataset: str, seasons: list[int], out: str | Path) -> None:
         tmp = path.with_name(f".{path.name}.part")
         tmp.unlink(missing_ok=True)
         try:
-            done = subprocess.run(
-                ["gh", "release", "download", tag, "-R", DEFAULT_REPO,
-                 "-p", path.name, "-O", str(tmp), "--clobber"],
-                check=False,
+            gh_retry(
+                ["release", "download", tag, "-R", DEFAULT_REPO,
+                 "-p", path.name, "-O", str(tmp), "--clobber"]
             )  # fmt: skip
-        except OSError as exc:  # no gh on PATH: the season stays missing, the caller decides
+        except (OSError, subprocess.SubprocessError) as exc:
+            # no such file, no gh on PATH, tries used up: the season stays missing, the caller decides
             log.warning("%s %s: gh download failed: %s", dataset, s, exc)
-            continue
-        if done.returncode == 0 and tmp.is_file():
-            tmp.replace(path)
-        else:
             tmp.unlink(missing_ok=True)
+            continue
+        if tmp.is_file():
+            tmp.replace(path)
 
 
 def tag_seasons(dataset: str) -> list[int]:

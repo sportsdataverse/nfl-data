@@ -398,3 +398,21 @@ def test_an_upload_told_not_found_checks_its_own_tag(monkeypatch):
         calls, _ = _fake_gh(monkeypatch, [_NOT_FOUND, _LIMITED, (0, "")])
         assert gh_retry(["release", "upload", "t", "f.parquet", flag, "o/r", "--clobber"]) == "ok"
         assert calls[1] == _PROBE
+
+
+def test_a_check_that_times_out_is_not_taken_for_missing(monkeypatch):
+    import subprocess
+
+    from nfl_model_publish import artifacts
+
+    _fake_gh(monkeypatch, [_NOT_FOUND, (0, "")])
+    replay = artifacts.subprocess.run
+    hung = [True]
+
+    def run(cmd, **kw):
+        if cmd == _PROBE and hung.pop():
+            raise subprocess.TimeoutExpired(cmd, 60)
+        return replay(cmd, **kw)
+
+    monkeypatch.setattr(artifacts.subprocess, "run", run)
+    assert artifacts._gh_release_exists("t", "o/r") is True and hung == []

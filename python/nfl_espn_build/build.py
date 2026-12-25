@@ -291,7 +291,8 @@ def careers_frame(
         files = sorted((Path(out) / spec.dataset).glob(f"{spec.stem}_*.parquet"))
         log.info("coach_careers: summing %d coach season file(s)", len(files))
         return coach_careers(files)
-    latest = max([through, *_rolling.tag_seasons("coach_tendencies")])
+    on_tag = _rolling.tag_seasons("coach_tendencies")
+    latest = max([through, *on_tag])
     seasons = list(range(_rolling.PBP_FLOOR, latest + 1))
     # ignore_cleanup_errors: Windows can still hold a just-read parquet open
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tag_dir:
@@ -302,7 +303,9 @@ def careers_frame(
             for s in seasons
         }
         missing = [
-            s for s in (seasons[:-1] if latest == through else seasons) if not paths[s].is_file()
+            s
+            for s in seasons
+            if not paths[s].is_file() and (s != through or s <= max(on_tag, default=0))
         ]
         if missing:
             raise RuntimeError(

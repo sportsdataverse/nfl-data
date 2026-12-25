@@ -181,7 +181,7 @@ _REAL_TAG_SEASONS = rolling.tag_seasons
 def test_a_failed_download_leaves_no_partial_parquet(tmp_path, monkeypatch):
     import subprocess as sp
 
-    def fake_run(cmd, check):
+    def fake_run(cmd, **kwargs):
         out_file = cmd[cmd.index("-O") + 1]
         with open(out_file, "wb") as fh:  # a truncated transfer
             fh.write(b"PAR1 partial")
@@ -192,6 +192,29 @@ def test_a_failed_download_leaves_no_partial_parquet(tmp_path, monkeypatch):
     _REAL_FETCH_HISTORY([2025], tmp_path)
     assert not target.exists()
     assert not any(target.parent.iterdir())
+
+
+def test_a_download_at_the_request_limit_waits_for_the_reset(tmp_path, monkeypatch):
+    import subprocess as sp
+
+    from nfl_model_publish import artifacts
+
+    answers = [(1, "release not found"), (1, "gh: API rate limit exceeded (HTTP 403)"), (0, "")]
+    slept = []
+
+    def fake_run(cmd, **kwargs):
+        code, err = answers.pop(0)
+        if code == 0:
+            with open(cmd[cmd.index("-O") + 1], "wb") as fh:
+                fh.write(b"PAR1")
+        return sp.CompletedProcess(cmd, code, "", err)
+
+    monkeypatch.setattr(artifacts.subprocess, "run", fake_run)
+    monkeypatch.setattr(artifacts.time, "sleep", slept.append)
+    monkeypatch.setattr(artifacts.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(artifacts, "_core_budget", lambda: (0, 1600))
+    _REAL_FETCH_HISTORY([2025], tmp_path)
+    assert rolling._pbp_path(2025, tmp_path).is_file() and slept == [605.0]
 
 
 def test_tag_seasons_reads_only_the_dataset_season_parquets(monkeypatch):

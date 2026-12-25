@@ -253,7 +253,7 @@ def _why_not_found(args: list[str]) -> str:
 
     gh looks a tag up twice at once, REST for a published release and GraphQL for a draft, and says
     "release not found" when either one does. A spent REST budget (GraphQL has its own) or a 5xx is
-    hidden that way for a release that exists, so ask REST alone: only its 404 means missing.
+    hidden that way for a release that is published, so ask REST alone: only its 404 means missing.
     """
     flag = next((f for f in ("--repo", "-R") if f in args), None)
     repo = args[args.index(flag) + 1] if flag else "{owner}/{repo}"  # gh fills in the checkout's repo
@@ -280,7 +280,7 @@ def gh_retry(args: list[str], *, timeout: float = 1800) -> str:
     API budget is shared with the other publishers: an upload first waits for the reset when
     fewer than :data:`GH_RESERVE` calls are left, and a rate-limit 403 waits for it (up to
     :data:`GH_RATE_PAUSES` times, not counted as tries) instead of failing. "release not found"
-    is checked first (:func:`_why_not_found`), so the error raised never says it of a release that exists.
+    is checked first (:func:`_why_not_found`), so it is never raised for a published release.
     """
     if args[:2] == ["release", "upload"]:
         _wait_for_reset(GH_RESERVE)
@@ -324,8 +324,9 @@ def _gh_runner(args: list) -> None:
 def _gh_release_exists(tag: str, repo: str) -> bool:
     """Return True if a GitHub release for *tag* already exists on *repo*.
 
-    Only a confirmed "release not found" (see :func:`_why_not_found`) means no: any other failure is retried, then raised. Read as "no",
-    a network error would create a tag that exists, or publish a one-season manifest over a full one.
+    Only a confirmed "release not found" (see :func:`_why_not_found`) means no: any other failure is
+    retried, then raised. Read as "no", a network error would create a tag that exists, or publish a
+    one-season manifest over a full one.
     """
     try:
         gh_retry(["release", "view", tag, "--repo", repo, "--json", "tagName"], timeout=GH_TIMEOUT_SECONDS)

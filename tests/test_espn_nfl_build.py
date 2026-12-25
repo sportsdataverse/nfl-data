@@ -363,6 +363,10 @@ def test_careers_refuse_a_short_history(built, tmp_path, monkeypatch):
     monkeypatch.setattr(rolling, "PBP_FLOOR", 2025)
     careers = build.careers_frame(tmp_path, through=2026, written=frozenset({2025}))
     assert careers.filter(pl.col("coach") == "Nick Sirianni")["seasons"].to_list() == [1]
+    # ...unless the tag has it: then its download failed, and the careers would stop a season short
+    monkeypatch.setattr(rolling, "tag_seasons", lambda dataset: [2025, 2026])
+    with pytest.raises(RuntimeError, match=r"missing for \[2026\]"):
+        build.careers_frame(tmp_path, through=2026, written=frozenset({2025}))
     # ...but a season already on the tag after the build season is history, never optional
     monkeypatch.setattr(rolling, "tag_seasons", lambda dataset: [2025, 2027])
     with pytest.raises(RuntimeError, match=r"missing for \[2026, 2027\]"):

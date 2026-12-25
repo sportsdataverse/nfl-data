@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 
 import polars as pl
-from nfl_model_publish.artifacts import gh_retry
+from nfl_model_publish.artifacts import GH_TIMEOUT_SECONDS, gh_retry
 from nfl_model_publish.pbp_manifest import release_assets
 
 from nfl_espn_build.config import REGISTRY
@@ -60,13 +60,15 @@ def download_missing(dataset: str, seasons: list[int], out: str | Path) -> None:
         try:
             gh_retry(
                 ["release", "download", tag, "-R", DEFAULT_REPO,
-                 "-p", path.name, "-O", str(tmp), "--clobber"]
+                 "-p", path.name, "-O", str(tmp), "--clobber"],
+                timeout=GH_TIMEOUT_SECONDS,
             )  # fmt: skip
         except (OSError, subprocess.SubprocessError) as exc:
-            # no such file, no gh on PATH, tries used up: the season stays missing, the caller decides
-            log.warning("%s %s: gh download failed: %s", dataset, s, exc)
+            # No such file, no gh on PATH or tries used up: the season stays missing, the caller decides.
+            # The later ones are not tried: a gap already stops the caller, and each could wait an hour.
+            log.warning("%s %s: gh download failed, later seasons not tried: %s", dataset, s, exc)
             tmp.unlink(missing_ok=True)
-            continue
+            break
         if tmp.is_file():
             tmp.replace(path)
 
@@ -145,15 +147,15 @@ def season_frame(
         _pbp_path(season, out).unlink(missing_ok=True)
     fetch_history(seasons if not pbp_cut else seasons[:-1], out)
     present = [s for s in seasons if _pbp_path(s, out).is_file()]
-    if season not in present:
-        return pl.DataFrame()
-    if len(present) < len(seasons):
+    if set(seasons) - {season} - set(present):
         # every season 2002.. is on the tag, so a gap is a failed download; a
         # short history would publish wrong prev / career baselines
         raise RuntimeError(
             f"rolling_windows {season}: pbp history missing for "
             f"{sorted(set(seasons) - set(present))}; not publishing short baselines"
         )
+    if season not in present:
+        return pl.DataFrame()
     cols = [*FOOTBALL_PBP_COLUMNS, "homeTeamId", "awayTeamId"]
     frames = []
     for s in present:

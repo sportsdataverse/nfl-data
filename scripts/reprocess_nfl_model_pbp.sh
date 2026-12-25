@@ -7,7 +7,8 @@
 #      each built into its own per-season dir and published (stage 06 uploads its whole --out dir,
 #      so a shared dir would re-upload every earlier season), then stage 10 (the adjusted-EPA ledger):
 #      it reconciles against the nfl_team_summaries asset 06 just uploaded, as the cron does, and does
-#      not run when 06 fails (strict: a splits / luck failure stops 06 before any upload); a season whose
+#      not run when 06 fails (a splits / luck failure stops 06 before any upload; a failed upload can leave
+#      some of its tags on the new build, and the ledger behind them until the rerun); a season whose
 #      ledger fails (its games do not add up to net_adj_epa, or a read failed) is not published;
 #      then stages 12-14 (the team boards: adjusted breakdowns, special teams by phase, team-week
 #      profile), each publishing only the season it wrote,
@@ -23,7 +24,7 @@
 # Last, `nfl_data_10 --check` re-reads every published ledger 1999..current against the published summaries
 # and the ledger manifest (a season with no ledger passes only when its summaries rate no team).
 # A failing stage stops the chain before the season's manifest row, so the season stays stale and the rerun
-# redoes it. The ledger, model_pbp and three team-board manifests are unlocked read-modify-writes: keep a
+# redoes it (one whose stamp was already current, under FORCE=1, still reads as current: rerun it with FORCE=1). The ledger, model_pbp and three team-board manifests are unlocked read-modify-writes: keep a
 # reprocess clear of the 20:00 UTC cron, which writes them all.
 # Run AFTER scripts/reprocess_espn_nfl.sh: stage 06's Paper Index luck columns read espn_nfl_pbp.
 #
@@ -84,10 +85,11 @@ for Y in $LIST; do
     --repo $REPO || fail "$Y model_pbp / pbp_train publish"
 
   echo "[$(ts)Z] === $Y stages 06-08, 10, 12-14"
-  # strict (above): a splits / luck failure stops 06 before it uploads anything, so the ledger must not run
-  # after it. The daily job is not strict: there 06 uploads its seven tables first and the ledger follows.
+  # strict (above): a splits / luck failure stops 06 before it uploads anything, and a failed upload leaves its
+  # tags on two builds, so the ledger must not run after either. The daily job is not strict: there 06 uploads
+  # its seven tables first and the ledger follows.
   py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish \
-    || fail "$Y stage 06 (no ledger published; rerun the season)"
+    || fail "$Y stage 06: model_pbp and pbp_train are published, some summary tags may be, the ledger is not. Rerun: FORCE=1 SEASONS=$Y bash scripts/reprocess_nfl_model_pbp.sh"
   py nfl_data_07_metric_curves --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/curves" --publish \
     || fail "$Y stage 07"
   py nfl_data_08_defense_vs_position --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/dvp" --publish \

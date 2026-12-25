@@ -417,10 +417,11 @@ def test_stage_06_keeps_the_published_luck_when_its_input_fails(tmp_path, monkey
     published = pl.read_parquet(FIX / "team_summaries_2025_luck.parquet")
     argv, out = _stage_06_without_espn(tmp_path, monkeypatch)
     tags = _uploads(monkeypatch)
-    urls, _ = _answers(monkeypatch, _Resp(200, published))
+    # the first look falls in the gap while another run replaces the file
+    urls, waits = _answers(monkeypatch, _Resp(404), _Resp(200, published))
     with caplog.at_level(logging.WARNING):
         assert cli.main(argv) == 1  # red
-    assert urls == [stage.SUMMARIES_URL.format(season=2025)]
+    assert urls == [stage.SUMMARIES_URL.format(season=2025)] * 2 and waits == [15]
     assert "kept from the release" in caplog.text and "2025" in caplog.text
     assert tags == [*(tag for tag, _ in TABLES.values()), SPLITS[0]]
 
@@ -445,13 +446,13 @@ def test_stage_06_writes_null_luck_only_when_none_is_published(
 
     published = pl.read_parquet(FIX / "team_summaries_2025_luck.parquet")
     answer = {
-        "no file": _Resp(404),
-        "no scored game": _Resp(200, published.with_columns(paper_index_games_n=pl.lit(0))),
-        "no luck columns": _Resp(200, published.drop(LUCK_COLUMNS)),
+        "no file": [_Resp(404)] * (len(REPLACING_WAITS) + 1),
+        "no scored game": [_Resp(200, published.with_columns(paper_index_games_n=pl.lit(0)))],
+        "no luck columns": [_Resp(200, published.drop(LUCK_COLUMNS))],
     }[release]
     argv, out = _stage_06_without_espn(tmp_path, monkeypatch)
     _uploads(monkeypatch)
-    _answers(monkeypatch, answer)
+    _answers(monkeypatch, *answer)
     with caplog.at_level(logging.WARNING):
         assert cli.main(argv) == 1  # red, not a silent null
     assert "written null" in caplog.text and "2025" in caplog.text
@@ -461,6 +462,18 @@ def test_stage_06_writes_null_luck_only_when_none_is_published(
     assert written.columns[-len(LUCK_COLUMNS) :] == list(LUCK_COLUMNS)  # the schema holds
     assert written["deserved_wins"].null_count() == written.height
     assert written["paper_index_games_n"].to_list() == [0] * written.height
+
+
+def test_stage_06_never_puts_the_published_luck_on_a_run_over_other_games(tmp_path, monkeypatch):
+    """The release sums regular-season games; a run that adds the playoffs cannot keep it."""
+    from nfl_team_summaries import __main__ as cli
+
+    argv, _ = _stage_06_without_espn(tmp_path, monkeypatch)
+    tags = _uploads(monkeypatch)
+    urls, _ = _answers(monkeypatch)
+    with pytest.raises(AssetMissing, match="play_by_play_2025"):
+        cli.main([*argv, "--season-types", "REG,POST"])
+    assert urls == [] and tags == []
 
 
 def test_stage_06_uploads_nothing_when_the_published_luck_cannot_be_read(tmp_path, monkeypatch):

@@ -324,7 +324,10 @@ def keep_published_luck(team_data: pl.DataFrame, season: int) -> pl.DataFrame | 
 
     For a run that could not build them: uploading nulls would wipe the last good ones
     (2026-12-17, all 32 teams). The columns are one snapshot, values and ranks alike, and
-    ``paper_index_games_n`` says how many games it covers.
+    ``paper_index_games_n`` says how many games it covers: the default season types', the
+    only ones published, so a run over other types must not come here.
+
+    A 404 is waited out as in :func:`load_espn_pbp`, in case another run is replacing the file.
 
     Returns:
         The frame, or None when there is nothing to keep: the release has no file for
@@ -335,7 +338,7 @@ def keep_published_luck(team_data: pl.DataFrame, season: int) -> pl.DataFrame | 
             upload would wipe is unknown. The caller must not publish.
     """
     try:
-        published = read_url(SUMMARIES_URL.format(season=season))
+        published = read_url(SUMMARIES_URL.format(season=season), missing_waits=REPLACING_WAITS)
     except AssetMissing:
         return None
     if (

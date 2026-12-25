@@ -142,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
             # when there are none), and the run fails at the end, as for the splits
             # below. If the published file cannot be read either, this raises before
             # anything is uploaded: nulls must never replace luck nobody looked at.
+            if season_types != DEFAULT_SEASON_TYPES:
+                raise  # the published luck sums the default games, not this run's
             logging.exception("season %s: Paper Index luck failed", season)
             luck_failed.append(season)
             kept = keep_published_luck(tables["team_summaries"], season)

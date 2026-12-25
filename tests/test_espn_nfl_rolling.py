@@ -192,6 +192,7 @@ def test_a_failed_download_leaves_no_partial_parquet(tmp_path, monkeypatch, fail
 
     def fake_run(cmd, **kwargs):
         tried.append(cmd[cmd.index("-p") + 1])
+        assert kwargs["timeout"] == artifacts.GH_TIMEOUT_SECONDS
         out_file = cmd[cmd.index("-O") + 1]
         with open(out_file, "wb") as fh:  # a truncated transfer
             fh.write(b"PAR1 partial")

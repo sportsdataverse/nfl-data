@@ -138,6 +138,13 @@ from importlib import metadata
 #:     An extra point with a foul after it has EPA 0.08 (most had -5.92), and a touchdown whose try reads "is Good" ends at 7
 #:     points, not 6. ``xp_pct`` of espn_nfl_adv_st_kickers has values in 2002-2004, where it was empty. Known fault: two
 #:     plays whose text ESPN cut off before "No Play" now count as passes (320909005 play 448, 331229004 play 3543).
+#:     PLACEHOLDER, second December 2026 rebuild: the lock moves to sdv-py <SHA: fill in once #1928, #1969 and #1970 are
+#:     merged>. The rev stays 17: nfl_model_pbp does not move, and ``pbp-manifest --check`` compares the rev, so 18 would
+#:     fail every play-by-play season. The commit in the stamp marks the new ESPN files.
+#:     espn_nfl_pbp marks 10,209 forced fumbles of 2005-2026 (33 before; ESPN's 2002-2004 text never says who forced one),
+#:     and havoc plays go from 138,429 to 143,911 (+4.0%). Runners, returners and recoverers with a surname of two or three
+#:     words get their name and id in 2002-2004, and 834 returns with no returner get one. The special-teams tables follow,
+#:     and so does ``fumbles`` / ``havoc_total*`` in espn_nfl_adv_defensive. Paper Index shares move 0.6 of 100 on average.
 SCHEMA_REV = 17
 
 

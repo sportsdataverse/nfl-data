@@ -317,8 +317,8 @@ def test_reprocess_rebuilds_the_ledger_after_the_summaries_and_before_the_manife
         call, _ = _command(text, start)
         assert "--publish" in call and '--pbp-dir "$W/model_pbp"' in call
         assert re.search(r'\|\| fail "', call)
-    # a FORCE=1 season already reads as current, so the message gives the command that does rerun it
-    assert "FORCE=1 SEASONS=$Y bash scripts/reprocess_nfl_model_pbp.sh" in _command(text, s06)[0]
+    # the season alone would stop at the SCHEMA_REV gate, and a FORCE=1 season already reads as current
+    assert "FORCE=${FORCE:-0} SEASONS='$LEFT' bash scripts/reprocess_nfl_model_pbp.sh" in _command(text, s06)[0]
     ledger_call, _ = _command(text, s10)
     # reconciled against the release asset stage 06 just uploaded, as in the cron
     assert "--summaries-dir" not in ledger_call

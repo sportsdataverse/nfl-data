@@ -73,6 +73,7 @@ for Y in $LIST; do
   if [ "${FORCE:-0}" != 1 ] && [[ "$STALE" != *" $Y "* ]]; then
     echo "[$(ts)Z] $Y: published stamp is current, skipped"; continue
   fi
+  LEFT=$(printf '%s\n' $LIST | sed -n "/^$Y\$/,\$p" | paste -sd' ')  # this season and the ones after it
   W=$PWD/$WORK/$Y; rm -rf "${W:?}"; mkdir -p "$W"
   echo "[$(ts)Z] === $Y model_pbp"
   py nfl_data_01_ingest --seasons "$Y" --cache-dir "$PWD/$RAW" || fail "$Y ingest"
@@ -89,7 +90,7 @@ for Y in $LIST; do
   # tags on two builds, so the ledger must not run after either. The daily job is not strict: there 06 uploads
   # its seven tables first and the ledger follows.
   py nfl_data_06_team_summaries --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/summaries" --publish \
-    || fail "$Y stage 06: model_pbp and pbp_train are published, some summary tags may be, the ledger is not. Rerun: FORCE=1 SEASONS=$Y bash scripts/reprocess_nfl_model_pbp.sh"
+    || fail "$Y stage 06: model_pbp and pbp_train are published, some summary tags may be, the ledger is not. Rerun: FORCE=${FORCE:-0} SEASONS='$LEFT' bash scripts/reprocess_nfl_model_pbp.sh"
   py nfl_data_07_metric_curves --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/curves" --publish \
     || fail "$Y stage 07"
   py nfl_data_08_defense_vs_position --seasons "$Y" --pbp-dir "$W/model_pbp" --out "$W/dvp" --publish \

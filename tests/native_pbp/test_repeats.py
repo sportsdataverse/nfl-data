@@ -1,4 +1,4 @@
-"""``2011_13_DET_NO``: the feed lists 45 plays and two timeouts twice (the whole payload as captured by nfl-raw)."""
+"""``2011_13_DET_NO``: the feed lists 47 entries twice (the whole payload as captured by nfl-raw)."""
 
 import gzip
 import json
@@ -6,6 +6,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from native_pbp import cli, parity
 from native_pbp.repeats import REPEATED_PLAYS, build_playstats_season, build_season, without_repeats
 
 GAME = "2011_13_DET_NO"
@@ -38,9 +39,32 @@ def test_the_play_stats_have_each_play_once(raw_dir):
     assert df.height == 717 and not REPEATED_PLAYS[GAME] & set(df["play_id"].cast(pl.Int64))
 
 
-@pytest.mark.parametrize(("gone", "message"), [(665, "665"), (654, "229 plays, it had 230")])
-def test_a_feed_that_lost_a_copy_or_an_original_stops_the_build(gone, message):
+def test_every_builder_drops_the_repeats(raw_dir):
+    from model_training.play_level import ingest
+
+    out = raw_dir / "out"
+    assert pl.read_parquet(cli.build_season(2011, raw_dir, out)).height == 172
+    assert pl.read_parquet(cli.build_playstats_season(2011, raw_dir, out)).height == 717
+    assert ingest.load_native_pbp([2011], raw_dir=raw_dir, use_schedule=False).height == 172
+
+
+def test_the_parity_report_drops_the_repeats(raw_dir, monkeypatch):
+    nflverse = build_season(2011, raw_dir)
+    monkeypatch.setattr(parity, "_load_nflverse", lambda season: nflverse)
+    got = parity.run_parity(2011, raw_dir=str(raw_dir))["games"][GAME]["columns"]["score_differential"]
+    assert got["rate"] == 1.0
+
+
+@pytest.mark.parametrize("change", ["a copy is gone", "an original is flagged deleted", "one play for another"])
+def test_a_changed_feed_stops_the_build(change):
     game = json.loads(gzip.decompress(FIXTURE.read_bytes()))
-    game["driveChart"]["plays"] = [p for p in game["driveChart"]["plays"] if p["playId"] != gone]
-    with pytest.raises(ValueError, match=message):
+    plays = game["driveChart"]["plays"]
+    without_repeats(game, GAME)  # as captured, it passes
+    if change == "a copy is gone":
+        plays[:] = [p for p in plays if p["playId"] != 665]
+    elif change == "an original is flagged deleted":
+        next(p for p in plays if p["playId"] == 1129)["playDeleted"] = True
+    else:
+        next(p for p in plays if p["playId"] == 1129)["playId"] = 99999
+    with pytest.raises(ValueError, match="plays changed"):
         without_repeats(game, GAME)

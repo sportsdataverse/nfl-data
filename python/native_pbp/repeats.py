@@ -1,13 +1,15 @@
 """The season builders, without the plays the feed lists twice.
 
-``2011_13_DET_NO`` comes with its second quarter entered twice: 47 entries from late in the first quarter on
-(45 plays and two New Orleans timeouts) have a second copy under another ``playId``, so its touchdowns count
-twice and the game ends 45-24 instead of 31-17. Nothing in the payload marks a copy, and the two wordings differ, so the ids are listed here. It is the
-only game of 1999-2026 whose plays do not add up to its final score (checked 2026-12-24).
+``2011_13_DET_NO`` comes with a stretch entered twice, from 5:45 left in the first quarter to 2:28 left in the
+second: 47 entries (44 plays, a quarter end and two New Orleans timeouts) have a second copy under another
+``playId``, so its touchdowns count twice and the game ends 45-24 instead of 31-17. Nothing in the payload marks a
+copy, and the two wordings differ, so the ids are listed here. It is the only completed game of 1999-2026 whose
+plays do not add up to its final score (checked 2026-12-24).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -30,23 +32,22 @@ REPEATED_PLAYS = {
     ),
 }
 
-#: game id -> how many plays its payload had when the list was read
-FEED_PLAYS = {"2011_13_DET_NO": 230}
+#: game id -> sha256 of the sorted ids of its plays the feed does not flag deleted, when the list was read
+FEED_SHA256 = {"2011_13_DET_NO": "65fe1ae0b71d4dfb5b1a40117e3a7059c77b3bcc93bc3c9919baecbd7b5c393d"}
 
 
 def without_repeats(game: dict, game_id: str) -> dict:
     """The payload of one game without the plays :data:`REPEATED_PLAYS` lists for it.
 
     Raises:
-        ValueError: a listed play is gone from the payload, or its number of plays moved: the feed changed (a
-            repair may have kept the copies and deleted the originals), so the list has to be read again.
+        ValueError: the feed's plays are not the ones the list was read from. A repair may have deleted the
+            originals and kept the copies, so the list has to be read again.
     """
     drop = REPEATED_PLAYS[game_id]
     chart = game["driveChart"]
-    if gone := drop - {p["playId"] for p in chart["plays"]}:
-        raise ValueError(f"{game_id}: listed repeated plays {sorted(gone)} are not in the feed any more")
-    if len(chart["plays"]) != FEED_PLAYS[game_id]:
-        raise ValueError(f"{game_id}: the feed has {len(chart['plays'])} plays, it had {FEED_PLAYS[game_id]}")
+    live = sorted(p["playId"] for p in chart["plays"] if not p.get("playDeleted"))
+    if hashlib.sha256(json.dumps(live).encode()).hexdigest() != FEED_SHA256[game_id]:
+        raise ValueError(f"{game_id}: the feed's plays changed; read REPEATED_PLAYS again")
     return {**game, "driveChart": {**chart, "plays": [p for p in chart["plays"] if p["playId"] not in drop]}}
 
 

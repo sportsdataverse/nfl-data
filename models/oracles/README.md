@@ -239,7 +239,7 @@ This repo's own features keep `home = posteam == home_team` there; that is the c
   `models/manifest.yaml`) unless `--sample-seasons` says otherwise. Each season must pass
   alone (at least 35,000 plays) and the pool must pass; a season inside the `training_seasons`
   of the booster's card is refused, and the card must record the booster's own sha256, so the
-  gated seasons are always held out. The EP booster trains on 1999-2019
+  gated seasons are always held out. Stage 01 trains EP on 1999-2019, not the seasons of the booster in use
   (`constants.EP_TRAINING_SEASONS`), nflfastR's own `cal_data` window. Every held-out season
   is `era4`, so the gate also scores `constants.EP_ERA_SEASONS` (1999, 2005, 2012, 2016,
   2019: one per era, inside the training window) each alone, at MAE 0.06 and |bias| 0.03.

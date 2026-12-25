@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 import polars as pl
+from nfl_espn_build.config import strict_inputs
 
 from nfl_team_summaries.build import build_team_opponent_splits, build_team_summaries
 from nfl_team_summaries.crosswalk import load_espn_game_ids
@@ -130,7 +131,10 @@ def main(argv: list[str] | None = None) -> int:
             # espn_nfl_pbp is another workflow's asset. Its being absent (week 1 of a
             # new season), late or broken must not take the seven play tables down
             # with it: they are written with the luck columns null, and the run
-            # fails at the end, as for the splits below.
+            # fails at the end, as for the splits below. A reprocess fails here instead,
+            # before anything is uploaded.
+            if strict_inputs():
+                raise
             logging.exception(
                 "season %s: Paper Index luck failed; team_summaries written with the "
                 "luck columns null",
@@ -144,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             splits = build_team_opponent_splits(plays, raw, season, load_espn_game_ids())
         except Exception:
+            if strict_inputs():
+                raise
             logging.exception(
                 "season %s: team_opponent_splits failed; %s skipped", season, SPLITS[0]
             )

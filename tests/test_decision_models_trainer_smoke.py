@@ -258,6 +258,9 @@ class TestPuntBuilder:
         sums = out.group_by("yardline_100").agg(pl.col("pct").sum().alias("s"))
         assert np.allclose(sums["s"].to_numpy(), 1.0, atol=1e-6)
         assert (tmp_path / "punt.parquet").exists()
+        # the file is published by hash: row order in must not change a byte out
+        build_punt_data(df.sample(fraction=1, shuffle=True, seed=1), output_path=tmp_path / "again.parquet")
+        assert (tmp_path / "again.parquet").read_bytes() == (tmp_path / "punt.parquet").read_bytes()
 
 
 @pytest.mark.parametrize(

@@ -38,6 +38,12 @@ def _published():
     return {"assets": {n: {"sha256": "p", "bytes": 1} for n in names}}
 
 
+def _all_published():
+    """A published MANIFEST covering every model."""
+    names = [n for ns in bundle.bundle_models().values() for n in ns]
+    return {"assets": {n: {"sha256": "p", "bytes": 1} for n in names}}
+
+
 def _tag(staged, *, stale=()):
     """The release's digests: the published (kept) assets as they are, plus ``staged`` files."""
     remote = {n: "sha256:p" for n in _published()["assets"]}
@@ -89,7 +95,8 @@ def test_check_gated_wants_a_pass_of_todays_gate():
             bundle.check_gated("ep_model.ubj", card, spec)
 
 
-def test_ep_ships_only_with_a_passing_gate_stamp(tmp_path):
+def test_ep_ships_only_with_a_passing_gate_stamp(tmp_path, monkeypatch):
+    monkeypatch.setattr(bundle, "_registered", dict)  # the stamp alone: registration is tested below
     assert set(bundle._gated()) == {"ep_model.ubj"}
     spec = bundle._gated()["ep_model.ubj"]
     play, decision = tmp_path / "models", tmp_path / "out"
@@ -277,9 +284,21 @@ def test_stage_selectors_resolve_as_the_pipeline_matrix_matches_them():
 def test_a_selected_stage_without_its_artifact_fails(sources):
     """ep_model.ubj is in the published MANIFEST, so without the requirement its old entry is kept."""
     play, decision, stage = sources
-    bundle.stage_bundle(play, decision, stage, _published(), required=["fg_model.ubj"])
+    bundle.stage_bundle(play, decision, stage, _all_published(), required=["fg_model.ubj"])
     with pytest.raises(FileNotFoundError, match="ep_model.ubj"):
-        bundle.stage_bundle(play, decision, stage, _published(), required=bundle.stage_artifacts(["01", "fg"]))
+        bundle.stage_bundle(
+            play, decision, stage, _all_published(), required=bundle.stage_artifacts(["01", "fg"])
+        )
+
+
+def test_only_the_selected_stages_are_staged(sources):
+    """The December retrain left refits that were not chosen in the same folder: --stages 01 must not ship them."""
+    play, decision, stage = sources
+    files, missing = bundle.stage_bundle(
+        play, decision, stage, _all_published(), required=["fg_model.ubj"]
+    )
+    assert {f.name for f in files if f.suffix in (".ubj", ".parquet")} == {"fg_model.ubj"}
+    assert "wp_naive.ubj" in missing and (play / "wp_naive.ubj").is_file()
 
 
 def test_a_card_written_for_another_booster_is_refused(sources):
@@ -303,7 +322,7 @@ def test_the_bundle_command_requires_the_stages_it_is_given(sources):
         main([*argv, "--stages", "01 fg"])
     with pytest.raises(FileNotFoundError, match="produced no .*ep_model.ubj"):
         main([*argv, "--stages", " "])  # blank = every stage, as the pipeline's selector reads it
-    with pytest.raises(FileNotFoundError, match="not in this run"):  # omitted: only the bundle-wide check
+    with pytest.raises(FileNotFoundError, match="not staged"):  # omitted: only the bundle-wide check
         main(argv)
 
 
@@ -329,9 +348,14 @@ def test_the_publish_job_requires_the_selected_stages():
     assert '--stages "${STAGES}"' in publish["run"]
 
 
-def test_the_decision_wp_ships_only_as_its_registered_booster():
+def test_the_decision_wp_and_ep_ship_only_as_their_registered_boosters():
     reg = bundle._registered()
-    assert reg == {"wp_model.ubj": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c"}
+    assert reg == {
+        "wp_model.ubj": "912dacb9d8c106faac271d600c42d8dc08014561599ee3ed0fc7b66c4b9de21c",
+        "ep_model.ubj": "5fa5abcbc4cde77adb8bafdf6679e0172f10e6762629d59a7d290e40fc7f7521",  # kept over the refit
+    }
+    with pytest.raises(ValueError, match="only through a registration"):  # the December refit
+        bundle.check_registered("ep_model.ubj", "93d409a1221989363538e1908dfc4a87d25ae857d7c5a9d6cc06ab7b900854a9", reg)
     bundle.check_registered("wp_model.ubj", reg["wp_model.ubj"], reg)
     bundle.check_registered("fd_model.ubj", "anything", reg)  # not registered: not checked here
     with pytest.raises(ValueError, match="only through a registration"):
@@ -355,3 +379,12 @@ def test_an_unregistered_decision_wp_not_trained_this_run_is_left_out(full_sourc
     manifest = json.loads((out / "MANIFEST.json").read_text(encoding="utf-8"))
     assert manifest["assets"]["wp_model.ubj"] == prior_wp  # the published entry is kept
     assert "not the registered wp_model.ubj" in capsys.readouterr().out
+
+
+def test_an_unregistered_model_with_no_published_entry_fails_the_bundle(full_sources, monkeypatch):
+    """Rebuilding a lost MANIFEST must not drop a model whose release copy is not the registered one."""
+    play, decision, out = full_sources
+    monkeypatch.setattr(bundle, "_registered", lambda: {"wp_model.ubj": "0" * 64})
+    with pytest.raises(FileNotFoundError, match="wp_model.ubj"):
+        bundle.stage_bundle(play, decision, out)
+    assert not (out / "MANIFEST.json").exists()

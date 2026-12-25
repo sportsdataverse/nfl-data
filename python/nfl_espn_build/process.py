@@ -28,8 +28,10 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from polars.exceptions import PanicException
+
 from nfl_espn_build import phi_was
-from nfl_espn_build.config import processing_version
+from nfl_espn_build.config import processing_version, strict_inputs
 from nfl_espn_build.ingest import EspnStore
 from nfl_espn_build.nfl_feed import FEED_REV, FEED_TEXT_SEASONS, TEXT_SOURCE, apply_feed_text
 from nfl_espn_build.qa import NO_PLAYS_FRAME, qa_row
@@ -90,18 +92,23 @@ def schedule_lines(season: int) -> dict[str, tuple[float | None, float | None]]:
     the nflverse schedule carries the closing line back to 1999 (and the ESPN
     event id since 2001). Cached per process (workers are spawned processes).
     ``{}`` when the schedule cannot be read, so a game falls back to its
-    summary's pickcenter and then the processor defaults.
+    summary's pickcenter and then the processor defaults. With ``SDV_PY_MODELS_STRICT``
+    set (the reprocess script) the error is raised and the game fails instead.
     """
     try:
         from sportsdataverse.nfl import load_nfl_schedule
 
         sched = load_nfl_schedule(seasons=[int(season)])
     except Exception as exc:  # noqa: BLE001 -- network / release availability
+        if strict_inputs():
+            raise
         log.warning("season %s: nflverse schedule unavailable (%r); no odds override", season, exc)
         return {}
     out: dict[str, tuple[float | None, float | None]] = {}
     cols = [c for c in ("game_id", "espn", "spread_line", "total_line") if c in sched.columns]
     if {"spread_line", "total_line"} - set(cols):
+        if strict_inputs():
+            raise ValueError(f"nflverse schedule for {season} has no spread_line / total_line")
         return {}
     for row in sched.select(cols).iter_rows(named=True):
         val = (row.get("spread_line"), row.get("total_line"))
@@ -365,7 +372,8 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
             )
             return event_id, "partial"
         return event_id, "processed"
-    except Exception as exc:  # noqa: BLE001 -- one bad game must not sink the season
+    # one bad game must not sink the season; a polars panic is a BaseException, so it needs its own name
+    except (Exception, PanicException) as exc:  # noqa: BLE001
         log.error("season %s event %s failed: %r", season, event_id, exc)
         return event_id, "failed"
 

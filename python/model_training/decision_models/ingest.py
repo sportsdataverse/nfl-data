@@ -22,7 +22,8 @@ def load_training_pbp(seasons: List[int], *, source: str = "nflverse") -> pl.Dat
 
     Args:
         seasons: Seasons to load (e.g. ``list(range(2006, 2020))``).
-        source: ``"nflverse"`` (default) → sdv-py ``load_nfl_pbp`` full schema.
+        source: ``"nflverse"`` (default) → sdv-py ``load_nfl_pbp`` full schema; ``"sdv"`` → our
+            ``nfl_model_pbp`` (:func:`model_training.play_level.ingest.load_sdv_pbp`).
 
     Returns:
         Concatenated polars DataFrame carrying the full nflverse PBP columns.
@@ -36,8 +37,12 @@ def load_training_pbp(seasons: List[int], *, source: str = "nflverse") -> pl.Dat
             from model_training.decision_models.ingest import load_training_pbp
             df = load_training_pbp(list(range(2006, 2020)))
     """
+    if source == "sdv":
+        from model_training.play_level.ingest import load_sdv_pbp
+
+        return load_sdv_pbp(seasons, validate=False)
     if source != "nflverse":
-        raise ValueError(f"Unknown source {source!r}; decision_models supports 'nflverse'.")
+        raise ValueError(f"Unknown source {source!r}; decision_models supports 'nflverse' and 'sdv'.")
     from sportsdataverse.nfl import load_nfl_pbp
 
     # Load per-season and concat with diagonal_relaxed: across a wide span (e.g.

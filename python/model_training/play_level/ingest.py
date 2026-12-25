@@ -6,6 +6,7 @@ Usage:
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import List
 
@@ -209,6 +210,23 @@ def load_native_pbp(
 _NFLVERSE_INT32 = ("season", "week", "home_score", "away_score", "result")
 
 
+def check_parser_nulls(d: pl.DataFrame, season: int) -> None:
+    """Refuse an ``nfl_model_pbp`` season built before sportsdataverse-py#1837.
+
+    Those builds wrote null yards on an incompletion, which drops it from the fourth-down labels, and a score
+    margin on rows with no team, which :func:`label.compute_winner` labels a loss: a WP model fit on them
+    learned that a lead with no time left loses.
+
+    Raises:
+        ValueError: an incompletion with null ``yards_gained``.
+    """
+    if {"incomplete_pass", "yards_gained"} <= set(d.columns):
+        n = d.filter((pl.col("incomplete_pass") == 1) & pl.col("yards_gained").is_null()).height
+        if n:
+            raise ValueError(f"nfl_model_pbp {season} predates sportsdataverse-py#1837 ({n} incompletions with null "
+                             "yards_gained): rebuild it before training on it")
+
+
 def to_nflverse_dtypes(d: pl.DataFrame) -> pl.DataFrame:
     """An ``nfl_model_pbp`` frame in nflverse dtypes: integer / boolean columns to Float64
     (:data:`_NFLVERSE_INT32` to Int32), so every source reaches the builders with one dtype per column."""
@@ -219,8 +237,15 @@ def to_nflverse_dtypes(d: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+#: A directory of ``model_pbp_{season}.parquet`` files that ``source="sdv"`` reads instead of the
+#: release, so a rebuild can be trained on and gated before it is published.
+SDV_PBP_DIR_ENV = "NFL_SDV_PBP_DIR"
+
+
 def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
-    """The published ``nfl_model_pbp`` release, cast to nflverse dtypes at the boundary.
+    """Our own ``nfl_model_pbp``, in nflverse dtypes at the boundary.
+
+    Reads the published release, or the files in ``NFL_SDV_PBP_DIR`` when that is set.
 
     ``nfl_model_pbp`` writes Int64 (``play_id``, ``down``, the 0/1 flags) where nflverse writes
     Float64, so integer and boolean columns become Float64 here (:data:`_NFLVERSE_INT32` Int32),
@@ -234,19 +259,28 @@ def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
         Concatenated polars DataFrame in nflverse dtypes.
 
     Raises:
-        ValueError: If no season returns rows.
+        ValueError: If any requested season returns no rows, or predates :func:`check_parser_nulls`.
+        FileNotFoundError: If ``NFL_SDV_PBP_DIR`` is set and lacks a requested season.
     """
     from sportsdataverse.nfl import load_nfl_pbp
 
+    local = os.environ.get(SDV_PBP_DIR_ENV, "").strip()
     frames: list[pl.DataFrame] = []
+    empty: list[int] = []
     for season in seasons:
-        d = load_nfl_pbp([season], source="sdv")
+        if local:
+            d = pl.read_parquet(Path(local) / f"model_pbp_{season}.parquet")
+        else:
+            d = load_nfl_pbp([season], source="sdv")
         if not isinstance(d, pl.DataFrame):
             d = pl.from_pandas(d)
         if d.height:
+            check_parser_nulls(d, season)
             frames.append(to_nflverse_dtypes(d))
-    if not frames:
-        raise ValueError(f"No nfl_model_pbp returned for seasons {seasons}.")
+        else:
+            empty.append(season)
+    if empty:  # a fit on fewer seasons than asked is a silent defect, and its card would list them
+        raise ValueError(f"No nfl_model_pbp returned for season(s) {empty} of {seasons}.")
     out = pl.concat(frames, how="diagonal_relaxed")
     assert out.schema["play_id"] == pl.Float64 and out.schema["season"] == pl.Int32
     if validate:

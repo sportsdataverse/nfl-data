@@ -37,10 +37,10 @@ pbp_path, pbp_stamp = release_asset("nfl_model_pbp", "model_pbp_2025.parquet", C
 pbp = pl.read_parquet(pbp_path)
 metrics = json.loads((FIG / "metrics.json").read_text())
 
-# models/*.ubj is gitignored: a fresh clone (or a worktree) scores the released copy
+# models/*.ubj is gitignored: a fresh clone (or a worktree) scores sdv-py's copy, the one in use
 bst_path = ROOT / "models" / "ep_model.ubj"
 if not bst_path.is_file():
-    bst_path = release_asset("nfl_model_artifacts", "ep_model.ubj", CACHE)[0]
+    bst_path = Path(ep_wp.__file__).parent / "models" / "ep_model.ubj"
 bst = xgb.Booster()
 bst.load_model(str(bst_path))
 feats = ep_wp.EP_FEATURES

@@ -17,9 +17,11 @@ from sportsdataverse.release import upload_release_sidecars
 GH_TIMEOUT_SECONDS = 300
 #: a GitHub 5xx mid-reprocess failed a whole season after its rebuild (3 times on 2026-12-05)
 GH_ATTEMPTS, GH_BACKOFF_S = 4, 15.0
-#: retry only what a repeat can fix: a 5xx or a dropped connection, never a 4xx
+#: retry only what a repeat can fix: a 5xx, a dropped connection or one never made (DNS, dial), never a 4xx
 _TRANSIENT = re.compile(
-    r"HTTP 5\d\d|connection (reset|refused)|timed? ?out|unexpected EOF|TLS handshake", re.IGNORECASE
+    r"HTTP 5\d\d|connection (reset|refused)|timed? ?out|unexpected EOF|TLS handshake"
+    r"|error connecting to|dial tcp|no such host",
+    re.IGNORECASE,
 )
 #: the token's hourly API budget is spent (a 403 a repeat CAN fix, after the reset GitHub names)
 _RATE_LIMITED = re.compile(r"API rate limit exceeded|secondary rate limit", re.IGNORECASE)
@@ -293,13 +295,18 @@ def _gh_runner(args: list) -> None:
 
 
 def _gh_release_exists(tag: str, repo: str) -> bool:
-    """Return True if a GitHub release for *tag* already exists on *repo*."""
-    r = subprocess.run(
-        ["gh", "release", "view", tag, "--repo", repo],
-        capture_output=True,
-        timeout=GH_TIMEOUT_SECONDS,
-    )
-    return r.returncode == 0
+    """Return True if a GitHub release for *tag* already exists on *repo*.
+
+    Only gh's own "release not found" means no: any other failure is retried, then raised. Read as "no",
+    a network error would create a tag that exists, or publish a one-season manifest over a full one.
+    """
+    try:
+        gh_retry(["release", "view", tag, "--repo", repo, "--json", "tagName"], timeout=GH_TIMEOUT_SECONDS)
+    except subprocess.CalledProcessError as exc:
+        if "release not found" in (exc.stderr or "").lower():
+            return False
+        raise
+    return True
 
 
 def upload_artifacts(

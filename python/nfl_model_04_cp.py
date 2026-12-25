@@ -24,12 +24,12 @@ def main(argv: list[str] | None = None) -> int:
         from model_training.play_level.pipeline import run_cp_pipeline
 
         run_cp_pipeline(seasons, data_dir=Path(args.data_dir),
-             models_dir=Path(args.models_dir), download=args.download)
+             models_dir=Path(args.models_dir), download=args.download, source=args.source)
         return None  # gate = `python -m model_training.play_level validate` (EP/WP parity)
 
     return run_stage(
         name="cp", suite="play_level", force=args.force,
-        config={"model": "cp", "seasons": seasons, "source": "nflverse"},
+        config={"model": "cp", "seasons": seasons, "source": args.source},
         artifacts=[Path(args.models_dir) / "cp_model.ubj"],
         train=train,
     )

@@ -270,10 +270,14 @@ def final_is_current(path: Path) -> bool:
         and _recovery_is_current(final)
         and not final.get("box_only")
         and (final.get("season") not in FEED_TEXT_SEASONS or final.get("feed_rev") == FEED_REV)
-        and (
-            final.get("id") not in core_plays.GAMES
-            or final.get("core_rev") == core_plays.CORE_REV
-        )
+        and _core_is_current(final)
+    )
+
+
+def _core_is_current(final: dict[str, Any]) -> bool:
+    """Whether a game rebuilt from ESPN's core play lists was built with the current ones."""
+    return (
+        final.get("id") not in core_plays.GAMES or final.get("core_rev") == core_plays.CORE_REV
     )
 
 
@@ -455,7 +459,7 @@ def load_season_finals(
         # result. This game is required even for cuts without --gate-season.
         if not _recovery_is_current(final):
             raise ValueError(f"{phi_was.EVENT}: stale recovery source, reprocess 2014")
-        if final.get("processing_version") != processing_version():
+        if final.get("processing_version") != processing_version() or not _core_is_current(final):
             stale += 1
             continue
         out.append(final)

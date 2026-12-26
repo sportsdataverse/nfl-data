@@ -60,7 +60,20 @@ _ENDS_BEFORE_LAST = {"PUNT", "INT", "FUMBLE", "MISSED FG"}
 _SPOT_NAMES = {"OAK": "LV"}
 #: Two catches our own play-by-play starts a yard farther out. Both ended at the 1, but from ESPN's spot the
 #: gain reaches the goal line, which sdv-py takes for a touchdown.
-_START_SPOTS = {"2410100110808": 7, "2410100173001": 46}
+_STARTS = {
+    "2410100110808": {
+        "yardLine": 7,
+        "distance": 7,
+        "downDistanceText": "2nd & 7 at IND 7",
+        "shortDownDistanceText": "2nd & 7",
+        "possessionText": "IND 7",
+    },
+    "2410100173001": {
+        "yardLine": 46,
+        "downDistanceText": "1st & 10 at NE 46",
+        "possessionText": "NE 46",
+    },
+}
 #: the drive ESPN split in two (see :func:`_correct`)
 _SAME_DRIVE = {"24101001823": "24101001822"}
 
@@ -91,9 +104,9 @@ def _correct(plays: dict[str, dict[str, Any]]) -> None:
     ESPN kept it fourth down, so the next incompletion "turned the ball over" and the touchdown after it began
     a new drive at the wrong goal line.
     """
-    for play_id, yard_line in _START_SPOTS.items():
+    for play_id, start in _STARTS.items():
         if play_id in plays:
-            plays[play_id]["start"]["yardLine"] = yard_line
+            plays[play_id]["start"].update(start)
     if "2410100182211" in plays:
         penalty, incompletion, touchdown = (plays[f"241010018{n}"] for n in (2210, 2211, 2301))
         first, second = (

@@ -79,6 +79,9 @@ def test_espns_own_drives_and_plays_come_back(event):
             77,
         ),  # ESPN split it at a turnover on downs that never was
         (241010018, 21, "27", "MISSED FG", 6, 37),
+        # the last snap before the kick was somewhere else: the drive ends there, as in most of ESPN's own
+        (241010017, 11, "17", "MISSED FG", 6, 19),
+        (241010006, 21, "6", "MISSED FG", 8, 38),
         (241010017, 26, "15", "POSS. ON DOWNS", 12, 54),  # its last row is a New England penalty
         (241010034, 36, "16", "PASSING TD", 6, 81),  # overtime
     ],
@@ -98,12 +101,15 @@ def test_the_three_corrections():
     plays = {p["id"]: p for g in core_plays.GAMES for d in _drives(g).values() for p in d["plays"]}
     raw = {p["id"]: p for items in core_plays._lists().values() for p in items}
     # our play-by-play: 2nd & 7 at the IND 7, 1st & 10 at the NE 46, then 1st and 2nd down at the TB 3
-    assert (
-        plays["2410100110808"]["start"]["yardLine"] == raw["2410100110808"]["start"]["yardLine"] + 1
-    )
-    assert (
-        plays["2410100173001"]["start"]["yardLine"] == raw["2410100173001"]["start"]["yardLine"] + 1
-    )
+    for play_id, yard_line, text in (
+        ("2410100110808", 7, "2nd & 7 at IND 7"),
+        ("2410100173001", 46, "1st & 10 at NE 46"),
+    ):
+        start = plays[play_id]["start"]
+        assert start["yardLine"] == raw[play_id]["start"]["yardLine"] + 1 == yard_line
+        assert start["downDistanceText"] == text
+        assert text == f"{start['shortDownDistanceText']} at {start['possessionText']}"
+        assert start["shortDownDistanceText"].endswith(f"& {start['distance']}")
     incompletion, touchdown = plays["2410100182211"], plays["2410100182301"]
     assert "turnover" in raw["2410100182211"]["text"] and "turnover" not in incompletion["text"]
     assert [(p["start"]["down"], p["start"]["yardLine"]) for p in (incompletion, touchdown)] == [
@@ -156,6 +162,8 @@ def test_the_game_builds_and_a_cached_stub_does_not_stand(tmp_path):
     assert max(p["period.number"] for p in final["plays"]) == 5
     process.write_final(path, {k: v for k, v in final.items() if k != "core_rev"})
     assert not process.final_is_current(path)
+    with pytest.raises(ValueError, match="stale"):
+        process.load_season_finals(tmp_path, 2004, strict=True)
     # the stamp is asked of these games only
     process.write_final(path, {**{k: v for k, v in final.items() if k != "core_rev"}, "id": 1})
     assert process.final_is_current(path)

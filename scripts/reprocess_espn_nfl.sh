@@ -33,7 +33,8 @@ command -v flock >/dev/null || flock() { :; }  # no git_pull sweep lock off the 
 RAW=${NFL_RAW_DIR:-../nfl-raw}; WORKERS=${ESPN_NFL_WORKERS:-4}
 mkdir -p logs; LOG="logs/reprocess_espn_nfl_$(date -u +%Y%m%d).log"
 # A model sdv-py cannot fetch raises instead of warning and publishing null fourth-down columns under a valid stamp.
-export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 PYTHONPATH=python SDV_PY_MODELS_STRICT=1
+# The loaders' disk cache keeps a season for a day, so it could answer with the nfl_model_pbp from before this rebuild.
+export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 PYTHONPATH=python SDV_PY_MODELS_STRICT=1 SDV_PY_NFL_CACHE=memory
 export GIT_CONFIG_PARAMETERS="'gc.auto=0'"
 exec > >(tee -a "$LOG") 2>&1
 ts() { date -u '+%F %T'; }

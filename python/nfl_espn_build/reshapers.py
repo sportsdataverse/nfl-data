@@ -58,6 +58,9 @@ def reshape_pbp(game: dict[str, Any]) -> pl.DataFrame:
     # where each play's text came from: "nfl_gsis" (nfl_feed, 2005) or ESPN's own
     src = pl.col("text_source") if "text_source" in df.columns else pl.lit(None, pl.String)
     df = df.with_columns(src.cast(pl.String).fill_null("espn").alias("text_source"))
+    # and whose air yards: "nfl", "espn", or null on a play without them (native_air_yards)
+    src = pl.col("air_yards_source") if "air_yards_source" in df.columns else pl.lit(None)
+    df = df.with_columns(src.cast(pl.String).alias("air_yards_source"))
     return stamp_identity(df, game, week=True)
 
 

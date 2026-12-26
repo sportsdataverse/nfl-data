@@ -29,6 +29,7 @@ from nfl_espn_build.native_cpoe import (
     NativeSeasonMissing,
     _checked,
     _recent,
+    check_games,
     counted_games,
     native_columns,
     pass_frame,
@@ -174,8 +175,9 @@ def attach_native_air_yards(
     A game is filled whole or not at all: under :data:`MIN_GAME_CHARTED` (and in the preseason and the Pro
     Bowl, which the native season does not hold) it keeps ESPN's completions, and its boxes lose
     ``AirYds`` / ``aDOT``, an average over completions that cannot stand beside one over every throw.
-    Raises :class:`NativeMatchError` when the native season is missing, unreadable or cut short; the finals
-    are whole then too, with the games it could fill filled.
+    Raises :class:`NativeMatchError` when the native season is missing, unreadable or cut short, or when a game
+    past its grace period is not in it or has no nflverse id, however few games there are; the finals are whole
+    then too, with the games it could fill filled.
     """
     for final in finals:
         for play in final.get("plays") or []:
@@ -213,6 +215,7 @@ def attach_native_air_yards(
         )
     _refill_boxes(games, passes, fills)
     _check_filled(matched, games, season, now)
+    check_games(games, set(native["game_id"]), season, now, "no air yards on incompletions")
 
 
 def _refill_boxes(games: list[dict[str, Any]], passes: pl.DataFrame, fills: pl.DataFrame) -> None:

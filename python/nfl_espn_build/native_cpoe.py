@@ -215,7 +215,13 @@ def counted_games(finals: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [f for f in finals if is_counted(f)]
 
 
-def check_games(games: list[dict[str, Any]], have: set[str], season: int, now: datetime) -> None:
+def check_games(
+    games: list[dict[str, Any]],
+    have: set[str],
+    season: int,
+    now: datetime,
+    effect: str = "CPOE is null",
+) -> None:
     """Raise when a game past its grace period has no native plays, or no nflverse id."""
     out = [f for f in games if f.get("nflverse_game_id") not in have]
     late = [f.get("nflverse_game_id") or f["id"] for f in out if not _recent(f, now)]
@@ -225,9 +231,10 @@ def check_games(games: list[dict[str, Any]], have: set[str], season: int, now: d
         )
     if out:
         log.warning(
-            "season %s: no native plays yet for %d recent games; CPOE is null there",
+            "season %s: no native plays yet for %d recent games; %s there",
             season,
             len(out),
+            effect,
         )
 
 

@@ -176,6 +176,34 @@ def test_a_season_cut_short_fails_past_the_grace_period(games, native):
     assert set(_sources(finals[-1])) == {"espn", None}
 
 
+def test_one_game_missing_past_the_grace_period_fails_at_any_size(games, native):
+    """The 97% floor needs 1,000 attempts, so a small week would pass with a whole game missing."""
+    finals, season = _copies(games["2025_02_CLE_BAL"], native, 3)
+    with pytest.raises(NativeMatchError, match="2025_02_G02"):
+        attach_native_air_yards(
+            finals, 2025, season.filter(pl.col("game_id") != "2025_02_G02"), NOW
+        )
+    assert [set(_sources(f)) for f in finals] == [{"nfl"}, {"nfl"}, {"espn", None}]
+    finals, season = _copies(games["2025_02_CLE_BAL"], native, 3)
+    finals[-1]["nflverse_game_id"] = None  # the crosswalk has no row for it
+    with pytest.raises(NativeMatchError):
+        attach_native_air_yards(finals, 2025, season, NOW)
+    assert [set(_sources(f)) for f in finals] == [{"nfl"}, {"nfl"}, {"espn", None}]
+
+
+def test_a_run_that_reads_no_throw_does_not_need_the_native_season(monkeypatch, tmp_path):
+    monkeypatch.setattr(build, "load_season_finals", lambda cache, season: [])
+    monkeypatch.setattr(build, "attach_native_air_yards", lambda *a: pytest.fail("read"))
+    monkeypatch.setattr(build, "careers_frame", lambda *a, **k: pl.DataFrame({"coach": ["A"]}))
+    monkeypatch.setattr(
+        build._rolling, "season_frame", lambda *a, **k: pl.DataFrame({"season": [2025]})
+    )
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    names = ["coach_careers", "rolling_windows"]
+    written = build.build_season(names, 2025, cache_dir=tmp_path, out=tmp_path)
+    assert all(written[n].exists() for n in names)
+
+
 def test_a_season_before_the_charting_is_not_read(games, monkeypatch):
     monkeypatch.setattr(native_air_yards, "native_air_yards", lambda season: pytest.fail("read"))
     final = games["2007_15_IND_OAK"]
@@ -212,4 +240,5 @@ def test_a_reprocess_stops_the_season_and_a_daily_run_carries_on(games, monkeypa
     with pytest.raises(NativeMatchError):
         build.build_season(["adv_rushing"], 2025, cache_dir=tmp_path, out=tmp_path)
     args = ["--dataset", "adv_rushing", "-s", "2025", "--no-process", "--cache-dir", str(tmp_path)]
-    assert cli.main([*args, "--out", str(tmp_path)]) == 1
+    # its own raw dir: the default would read a neighbouring nfl-raw checkout
+    assert cli.main([*args, "--raw-dir", str(tmp_path), "--out", str(tmp_path)]) == 1

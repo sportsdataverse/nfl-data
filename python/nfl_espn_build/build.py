@@ -422,13 +422,15 @@ def build_season(
         finals = load_season_finals(cache_dir, season)
     attach_crosswalk(finals, store, season)
     log.info("season %s: %d cached finals", season, len(finals))
-    try:
-        attach_native_air_yards(finals, season)
-    except NativeMatchError as exc:
-        if strict_inputs():
-            raise
-        # a daily run still publishes the plays; adv_passing is held on the same native season below
-        log.error("season %s: some throws keep ESPN's air yards: %s", season, exc)
+    # the careers are summed from written coach seasons, and the windows from written pbp: no throw is read
+    if not all(REGISTRY[d].tendencies == "careers" or REGISTRY[d].rolling for d in datasets):
+        try:
+            attach_native_air_yards(finals, season)
+        except NativeMatchError as exc:
+            if strict_inputs():
+                raise
+            # a daily run still publishes the plays; adv_passing is held on the same native season below
+            log.error("season %s: some throws keep ESPN's air yards: %s", season, exc)
     written: dict[str, Path | None] = {}
     usage = UsageCache("nfl")
     exhibitions = tuple(int(g["id"]) for g in finals if is_exhibition(g)) if boards else ()

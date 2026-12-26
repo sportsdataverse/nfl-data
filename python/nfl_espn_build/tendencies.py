@@ -19,7 +19,7 @@ the installed sdv-py defines every metric:
   a neutral site is both teams' and then neither is home or away; after a
   bye = a regular-season game after the team's ``*_rest >= 12`` days; the
   opener = its first regular-season game; one score = final margin <= 8; a
-  win = more points than the opponent; a tie (``ties``, ``ties_{c}``) is
+  win = more points than the opponent; a tie (``ties_{c}``) is
   level. There is no NFL ``vs_ranked``.
 * ``coach_careers`` -- every ``coach_tendencies`` season present in the output
   root summed per coach with the rates recomputed (one season-less file).

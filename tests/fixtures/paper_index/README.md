@@ -9,6 +9,7 @@ sha256 as `sportsdataverse-py/tests/fixtures/paper_index/README.md` records).
 | fixture | rows | source | source sha256 |
 | --- | --- | --- | --- |
 | `espn_nfl_pbp_2022_slice.parquet` | 1,202 | `https://github.com/sportsdataverse/sportsdataverse-data/releases/download/espn_nfl_pbp/play_by_play_2022.parquet` | `26459cef7f4186a7a63c3c1881ae4af2c480f527088353c8743554e9712c9376` |
+| `team_summaries_2025_luck.parquet` | 32 | `https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nfl_team_summaries/team_summaries_2025.parquet` (read 2026-12-24): `season`, `team_id`, `pos_team` and the eight luck columns, every team, as released | `7cd2a66d8aa1764ffc7df836e31b9d496c06fcaf17f5c83d64addc39f3d9cc78` |
 
 ## Selection
 

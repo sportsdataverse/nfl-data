@@ -228,7 +228,10 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   Reconcile any split from the verified build or restore the prior snapshot. Remove only the marker
   once the run is stopped and both destinations agree, or the log confirms no upload began.
 - **Native family after the same bump:** `bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026`, run
-  after the espn chain (stage 06's luck columns read `espn_nfl_pbp`). Per season: ingest, build + publish
+  before the espn chain, which reads the published `nfl_model_pbp` (air yards, CPOE, the 2005-2008 play text). Stage 06's
+  luck columns are the one thing here that reads `espn_nfl_pbp`: when the ESPN chain's EPA moved, publish stage 06 again
+  afterward for 2002 on (`nfl_data_06_team_summaries --seasons YYYY --pbp-dir <the season's model_pbp dir> --publish`),
+  commit `nfl/team_summaries/`, and rerun the ledger `--check`. Per season: ingest, build + publish
   `nfl_model_pbp`, stages 06-08 into a per-season dir (stage 06 uploads its whole `--out`), then stage 10 (it reconciles against the summaries 06 just
   uploaded; a season whose 06 or ledger fails stops the chain, and no ledger follows a failed 06), copy the tracked
   `nfl/<table>/` files, commit + push; then player-stats / team-stats over the range and a ledger `--check` over 1999..current.

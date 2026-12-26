@@ -26,7 +26,8 @@
 # A failing stage stops the chain before the season's manifest row, so the season stays stale and the rerun
 # redoes it (one whose stamp was already current, under FORCE=1, still reads as current: rerun it with FORCE=1). The ledger, model_pbp and three team-board manifests are unlocked read-modify-writes: keep a
 # reprocess clear of the 20:00 UTC cron, which writes them all.
-# Run AFTER scripts/reprocess_espn_nfl.sh: stage 06's Paper Index luck columns read espn_nfl_pbp.
+# Run BEFORE scripts/reprocess_espn_nfl.sh, which reads the published nfl_model_pbp (air yards, CPOE, 2005-2008 play text).
+# Stage 06's Paper Index luck columns read espn_nfl_pbp: when its EPA moved, publish stage 06 again afterward (CLAUDE.md).
 #
 #   bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026
 #   SEASONS="2011 2010" bash scripts/reprocess_nfl_model_pbp.sh

@@ -230,7 +230,8 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing
   season stops the chain and publishes nothing), publish the same build with `--gate-season` + `paper_index_games`,
   then commit + push that season's `nfl/espn` parquets under the git_pull lock. `SEASONS="2011 2010"`
-  reruns a list. Bump `SCHEMA_REV` first when the change moves processed output.
+  reruns a list. Bump `SCHEMA_REV` first when the change moves `nfl_model_pbp`; for an ESPN-only change the new sdv-py commit
+  in the version is enough, and a bump would fail `pbp-manifest --check` for every play-by-play season.
   Both reprocess scripts run from `main` only and set `SDV_PY_MODELS_STRICT=1`: a schedule, roster or Paper
   Index read that fails stops the season instead of publishing it with nulls (the daily jobs still degrade).
   Start with a clean index. The manual script records the season in
@@ -242,7 +243,10 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   Reconcile any split from the verified build or restore the prior snapshot. Remove only the marker
   once the run is stopped and both destinations agree, or the log confirms no upload began.
 - **Native family after the same bump:** `bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026`, run
-  after the espn chain (stage 06's luck columns read `espn_nfl_pbp`). Per season: ingest, build + publish
+  before the espn chain, which reads the published `nfl_model_pbp` (air yards, CPOE, the 2005-2008 play text). Stage 06's
+  luck columns are the one thing here that reads `espn_nfl_pbp`: when the ESPN chain's EPA moved, publish stage 06 again
+  afterward for 2002 on (`nfl_data_06_team_summaries --seasons YYYY --pbp-dir <the season's model_pbp dir> --publish`),
+  commit `nfl/team_summaries/`, and rerun the ledger `--check`. Per season: ingest, build + publish
   `nfl_model_pbp`, stages 06-08 into a per-season dir (stage 06 uploads its whole `--out`), then stage 10 (it reconciles against the summaries 06 just
   uploaded; a season whose 06 or ledger fails stops the chain, and no ledger follows a failed 06), copy the tracked
   `nfl/<table>/` files, commit + push; then player-stats / team-stats over the range and a ledger `--check` over 1999..current.

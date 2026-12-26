@@ -25,10 +25,9 @@ import os
 from dataclasses import dataclass
 from importlib import metadata
 
-#: Bumped when the final payload's shape or semantics change for reasons a
-#: sdv-py release number does not capture (a new embedded block, a changed
-#: key, a processor fix landed on git main). Cached finals whose
-#: ``processing_version`` differs are reprocessed.
+#: Bumped when ``nfl_model_pbp`` moves, or a file's shape changes in a way the
+#: sdv-py commit in the stamp does not show. An ESPN-only sdv-py fix needs no
+#: bump: cached finals whose ``processing_version`` differs are reprocessed.
 #: 2: NFLPlayProcess scoring_opp read the home-oriented start.yardLine
 #:    instead of start.yardsToEndzone (sportsdataverse-py, 2026-09-15).
 #: 3: play_participants rows carry {type}_position_id (sportsdataverse-py
@@ -138,6 +137,22 @@ from importlib import metadata
 #:     An extra point with a foul after it has EPA 0.08 (most had -5.92), and a touchdown whose try reads "is Good" ends at 7
 #:     points, not 6. ``xp_pct`` of espn_nfl_adv_st_kickers has values in 2002-2004, where it was empty. Known fault: two
 #:     plays whose text ESPN cut off before "No Play" now count as passes (320909005 play 448, 331229004 play 3543).
+#:     Still 17, the combined December 2026 rebuild: the lock moves to sdv-py main 7f7b0d956c (sportsdataverse-py #1928, #1969,
+#:     #1970, #2037, #2080, #2086). The rev stays 17: nfl_model_pbp does not move, and ``pbp-manifest --check`` compares the rev, so 18 would
+#:     fail every play-by-play season. The commit in the stamp marks the new ESPN files.
+#:     espn_nfl_pbp marks about 10,200 forced fumbles of 2005-2026 (33 before; ESPN's 2002-2004 text never says who forced one),
+#:     and havoc plays go from 138,429 to about 143,900 (+4.0%). Runners, returners and recoverers with a surname of two or three
+#:     words get their name and id in 2002-2004, and about 830 returns with no returner get one. The special-teams tables follow,
+#:     and so does ``fumbles`` / ``havoc_total*`` in espn_nfl_adv_defensive. Paper Index shares move 0.6 of 100 on average.
+#:     In 16 games of 2009-2013 that ESPN wrote in full names, names take the short form of those years: "Eric Decker" is now
+#:     "E.Decker" on about 665 plays, and other name columns follow. Names of 2014 on stay full. In these games accepted
+#:     penalties are now read, so espn_nfl_adv_team fills in, and turnover, receiving and usage rows follow.
+#:     #1928 also corrects a few play types: the two cut-off plays named above are No Plays again, an incompletion ESPN labels
+#:     an interception is an incompletion, and a run that ends in an illegal forward pass is a run.
+#:     #1957 corrects win probability around at least four extra points (300912014, 310925029, 320923022, 331110033).
+#:     #2037 reads an overturned pass as ruled and starts 2005 midfield snaps at the 50. #2080 counts ties, and #2086 gives
+#:     target depth from the NFL's air yards (nfl-data #154).
+#:     Rebuild nfl_team_summaries (stage 06) after the ESPN files: deserved_wins and the luck columns read ``havoc``.
 SCHEMA_REV = 17
 
 

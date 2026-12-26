@@ -138,7 +138,7 @@ def rev_problems(manifest: pl.DataFrame, seasons: list[int], rev: int = SCHEMA_R
     The gate before a multi-season publish is called done: a season missing from the manifest was
     never stamped (built before the stamp existed), and one on another rev has the old shape.
     Compares SCHEMA_REV, not the whole stamp, so a sdv-py commit that moves no output (the cron
-    installs git main) does not hold the gate shut; a commit that does move output bumps SCHEMA_REV.
+    installs git main) does not hold the gate shut; a commit that does move ``nfl_model_pbp`` bumps SCHEMA_REV.
     """
     have = dict(zip(manifest["season"].to_list(), manifest["processing_version"].to_list()))
     out = [f"{s}: not in {MANIFEST}" for s in seasons if s not in have]

@@ -30,9 +30,10 @@ _TD_DID_NOT_STAND = r"(?i)\btouchdown\b.*\b(nullified|no play)\b"
 #: Completed games a season may skip for having no play text, and games it may keep as truncated feeds (no row carries
 #: game_play_number), at the counts measured on nfl-raw 2026-10-27. A season over either count lost games the gate
 #: cannot otherwise see: the expected set below comes from the same raw library the processor reads.
+#: 2004 keeps none: its six truncated games are rebuilt from ESPN's core play lists (``core_plays``).
 _STUB_GAMES: dict[int, int] = {2014: 0}
 _STUB_GAMES_DEFAULT = 2
-_PARTIAL_GAMES = {2002: 2, 2003: 12, 2004: 6, 2007: 1}
+_PARTIAL_GAMES = {2002: 2, 2003: 12, 2007: 1}
 #: A try. sdv-py scores it on its own row (6.92 then the try's points), so a game that ends on one ends on a
 #: scored play whose EPA is its points less the try's EP, never -EP.
 _TRY = r"(?i)(extra point|two[- ]point|\b2pt\b)"

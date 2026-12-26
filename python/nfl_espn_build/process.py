@@ -30,7 +30,7 @@ from typing import Any
 
 from polars.exceptions import PanicException
 
-from nfl_espn_build import phi_was
+from nfl_espn_build import core_plays, phi_was
 from nfl_espn_build.config import processing_version, strict_inputs
 from nfl_espn_build.ingest import EspnStore
 from nfl_espn_build.nfl_feed import FEED_REV, FEED_TEXT_SEASONS, TEXT_SOURCE, apply_feed_text
@@ -259,6 +259,7 @@ def final_is_current(path: Path) -> bool:
     re-checks the summary, so a game whose play text arrives later gets processed.
     Nor is a feed-season final from before the NFL feed's fill or from an older one
     (``FEED_REV``); a feed that fails to load raises, so no final is written without it.
+    Nor is one of the :data:`core_plays.GAMES` built before its play list was restored.
     """
     if not path.exists():
         return False
@@ -269,6 +270,14 @@ def final_is_current(path: Path) -> bool:
         and _recovery_is_current(final)
         and not final.get("box_only")
         and (final.get("season") not in FEED_TEXT_SEASONS or final.get("feed_rev") == FEED_REV)
+        and _core_is_current(final)
+    )
+
+
+def _core_is_current(final: dict[str, Any]) -> bool:
+    """Whether a game rebuilt from ESPN's core play lists was built with the current ones."""
+    return (
+        final.get("id") not in core_plays.GAMES or final.get("core_rev") == core_plays.CORE_REV
     )
 
 
@@ -321,8 +330,8 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
     season's other games. Its game is in team_box / player_box / drives / qa,
     never in pbp or the play-derived datasets.
 
-    ``"partial"`` is a completed game with a truncated play feed (21 games of
-    2002-2004 and 2007; ``230907009`` is 17 plays over 4 drives): the processor
+    ``"partial"`` is a completed game with a truncated play feed (15 games of
+    2002, 2003 and 2007; ``230907009`` is 17 plays over 4 drives): the processor
     builds no play frame from it, but its box score is complete, so the final
     is written with a ``no_plays_frame`` QA verdict. Like ``"stub"`` it is a
     label, never a failure.
@@ -357,6 +366,8 @@ def _process_one(args: tuple[str, int, dict[str, Any], str]) -> tuple[int, str]:
             text_source=TEXT_SOURCE if filled else "espn",
             feed_rev=FEED_REV if int(season) in FEED_TEXT_SEASONS else None,
         )
+        if event_id in core_plays.GAMES:
+            final["core_rev"] = core_plays.CORE_REV
         write_final(final_path(cache_dir, season, event_id), final)
         if stub:
             log.warning(
@@ -448,6 +459,8 @@ def load_season_finals(
         # result. This game is required even for cuts without --gate-season.
         if not _recovery_is_current(final):
             raise ValueError(f"{phi_was.EVENT}: stale recovery source, reprocess 2014")
+        if not _core_is_current(final):  # nor these: without them a cut would lose the whole game
+            raise ValueError(f"{final['id']}: stale core play rebuild, reprocess {season}")
         if final.get("processing_version") != processing_version():
             stale += 1
             continue

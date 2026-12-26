@@ -300,7 +300,7 @@ a win or a loss anywhere downstream, and never half a win. Preseason (`season_ty
 in ESPN's library from 2026), regular season (2) and postseason (3) are all in the
 per-game table, so filter `season_type` before summing; ESPN numbers postseason weeks
 from 1 again. Where ESPN's library is thin the table is too: 2005 holds 17 games (the
-rest of that season's plays carry no text), and the truncated 2002–2004 and 2007 feeds
+rest of that season's plays carry no text), and the truncated 2002, 2003 and 2007 feeds
 are not scored.
 
 **In-sample label.** `paper_index_span` says where the season sits against the fit. The

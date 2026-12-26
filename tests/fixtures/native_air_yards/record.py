@@ -8,6 +8,10 @@ id, as in a final (the published files keep it as ``pos_team_id``). ``native.par
 ``season_excerpt.parquet`` is every play of 2025_02_CLE_BAL there, the kicks, runs and sacks too, in the columns the
 module asks for.
 
+The release files were read as they stood before the December 26-27, 2026 rebuild, which fills their air yards from
+``nfl_model_pbp``. Recorded again from the rebuilt files, ``finals.json.gz`` would already hold the numbers the tests
+expect the module to add, so don't rerun this against them.
+
 * 2025_02_CLE_BAL: ESPN's plays carry air yards on completions.
 * 2011_10_BUF_DAL: none, as in every season before 2025.
 * 2011_09_BAL_PIT, 2009_17_NYG_MIN: the ESPN event ids do not end in GSIS play ids.

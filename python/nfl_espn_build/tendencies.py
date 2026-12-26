@@ -19,8 +19,8 @@ the installed sdv-py defines every metric:
   a neutral site is both teams' and then neither is home or away; after a
   bye = a regular-season game after the team's ``*_rest >= 12`` days; the
   opener = its first regular-season game; one score = final margin <= 8; a
-  win = more points than the opponent (a tie is not). There is no NFL
-  ``vs_ranked``.
+  win = more points than the opponent; a tie (``ties``, ``ties_{c}``) is
+  level. There is no NFL ``vs_ranked``.
 * ``coach_careers`` -- every ``coach_tendencies`` season present in the output
   root summed per coach with the rates recomputed (one season-less file).
 
@@ -60,7 +60,7 @@ TEAM_GROUP = ("season", "pos_team")
 COACH_GROUP = ("season", "pos_team", "coach")
 COACH_DEF_GROUP = ("season", "def_pos_team", "def_coach")
 #: per-side game context, ``home_{c}`` / ``away_{c}`` in the schedule frame
-SIDE_CONTEXT = ("after_bye", "opener", "win")
+SIDE_CONTEXT = ("after_bye", "opener", "win", "tie")
 #: the game's own context, shared by both sides
 GAME_CONTEXT = ("neutral_site", "one_score_game")
 #: the schedule frame, one row per nflverse game: its keys (``game_id`` is the ESPN
@@ -189,6 +189,8 @@ def schedule_context(sched: pl.DataFrame) -> pl.DataFrame:
             },
             home_win=home > away,
             away_win=away > home,
+            home_tie=home == away,
+            away_tie=home == away,
         )
         .drop_nulls("nflverse_game_id")
         .cast(COACH_SCHEMA)

@@ -652,7 +652,7 @@ def test_attach_coaches_drops_unattributed_games():
     assert tendencies_mod.coach_careers([]).height == 0
 
 
-CTX = ("home", "away", "neutral_site", "after_bye", "opener", "one_score_game", "win")
+CTX = ("home", "away", "neutral_site", "after_bye", "opener", "one_score_game", "win", "tie")
 
 
 def test_attach_context_from_nflverse_schedule_rows(caplog):
@@ -700,6 +700,8 @@ def test_attach_context_from_nflverse_schedule_rows(caplog):
     assert not rows[(2, 20)]["ctx_away"] and not rows[(2, 10)]["ctx_home"]
     assert all(r["ctx_one_score_game"] and r["def_ctx_one_score_game"] for r in rows.values())
     assert not any(rows[(2, t)]["ctx_win"] or rows[(2, t)]["def_ctx_win"] for t in (10, 20))
+    assert all(rows[(2, t)]["ctx_tie"] and rows[(2, t)]["def_ctx_tie"] for t in (10, 20))
+    assert not any(rows[(1, t)]["ctx_tie"] or rows[(1, t)]["def_ctx_tie"] for t in (10, 20))
     # the defense twins are the defending team's own context: the opponent offense's ctx_
     for (game, team), r in rows.items():
         opp = rows[(game, 30 - team)]

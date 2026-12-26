@@ -26,8 +26,9 @@ import polars as pl
 
 from nfl_espn_build import rolling as _rolling
 from nfl_espn_build import tendencies as _tendencies
-from nfl_espn_build.config import REGISTRY, DatasetSpec, processing_version
+from nfl_espn_build.config import REGISTRY, DatasetSpec, processing_version, strict_inputs
 from nfl_espn_build.ingest import EspnStore
+from nfl_espn_build.native_air_yards import attach_native_air_yards
 from nfl_espn_build.native_cpoe import NativeMatchError, attach_native_cpoe, typed
 from nfl_espn_build.process import load_season_finals
 from nfl_espn_build.reshape import bind_games, flat_block_frame
@@ -421,6 +422,13 @@ def build_season(
         finals = load_season_finals(cache_dir, season)
     attach_crosswalk(finals, store, season)
     log.info("season %s: %d cached finals", season, len(finals))
+    try:
+        attach_native_air_yards(finals, season)
+    except NativeMatchError as exc:
+        if strict_inputs():
+            raise
+        # a daily run still publishes the plays; adv_passing is held on the same native season below
+        log.error("season %s: some throws keep ESPN's air yards: %s", season, exc)
     written: dict[str, Path | None] = {}
     usage = UsageCache("nfl")
     exhibitions = tuple(int(g["id"]) for g in finals if is_exhibition(g)) if boards else ()

@@ -47,6 +47,9 @@ KNOWN_BAD_GAMES = {2006: 8, 2007: 1, 2008: 1, 2009: 1, 2010: 1, 2011: 3, 2012: 9
 #: days after kickoff by which a game's native plays must be there: the native build runs daily
 GRACE = timedelta(days=4)
 
+#: games past their grace period that may still be late, a full week of them; more is a season cut short
+MAX_LATE_GAMES = 16
+
 #: share of a season's attempts that must find their play. Measured 2006-2026: 96.7 in 2012
 #: (eight games with other ids), at least 98.8 in every other season, 99.8 or more from 2015.
 MIN_SEASON_MATCH = 0.985
@@ -66,9 +69,6 @@ MAX_BAD_GAMES = 3
 COLUMNS = {"xComp": pl.Float64, "xCompPct": pl.Float64, "CPOE": pl.Float64, "CPOE_att": pl.Int64}
 
 
-NAME_KEYS = ("passer_player_name", "game_id")
-
-
 #: a passer who only took sacks
 NO_ATTEMPTS = {"att": 0, "xComp": None, "xCompPct": None, "CPOE": None, "CPOE_att": 0}
 
@@ -81,8 +81,12 @@ class NativeSeasonMissing(NativeMatchError):
     """The native season is not published yet."""
 
 
-def native_cp(season: int) -> pl.DataFrame:
-    """``game_id`` / ``play_id`` / ``cp`` / ``completion`` of the native season, one row per play."""
+class NativeGamesLate(NativeMatchError):
+    """The native season is whole but for a few games past their grace period."""
+
+
+def native_columns(season: int, columns: tuple[str, ...]) -> pl.DataFrame:
+    """``game_id`` / ``play_id`` / ``cp`` / ``completion`` and *columns* of the native season, one row per play."""
     from sportsdataverse.errors import NoDataError
     from sportsdataverse.nfl import load_nfl_pbp
 
@@ -94,9 +98,14 @@ def native_cp(season: int) -> pl.DataFrame:
         raise NativeMatchError(f"nfl_model_pbp {season} cannot be read: {exc}") from exc
     if not df.height:
         raise NativeSeasonMissing(f"nfl_model_pbp {season}: no rows")
-    if gone := {"game_id", "play_id", "cp", "complete_pass"} - set(df.columns):
+    if gone := {"game_id", "play_id", "cp", "complete_pass", *columns} - set(df.columns):
         raise NativeMatchError(f"nfl_model_pbp {season}: no column {sorted(gone)}")
-    return df.select("game_id", "play_id", "cp", completion=pl.col("complete_pass") == 1)
+    return df.select("game_id", "play_id", "cp", *columns, completion=pl.col("complete_pass") == 1)
+
+
+def native_cp(season: int) -> pl.DataFrame:
+    """``game_id`` / ``play_id`` / ``cp`` / ``completion`` of the native season, one row per play."""
+    return native_columns(season, ())
 
 
 def _checked(df: pl.DataFrame, season: int) -> pl.DataFrame:
@@ -116,60 +125,56 @@ def _play_id(event_id: int, play: dict[str, Any]) -> int | None:
     return int(tail) if tail.isdigit() else None
 
 
-def attempts_frame(finals: list[dict[str, Any]]) -> pl.DataFrame:
-    """The passing box's attempts, one row each, under the box's own passer names."""
+def pass_frame(
+    finals: list[dict[str, Any]], extra: dict[str, type[pl.DataType]] | None = None
+) -> pl.DataFrame:
+    """The passing box's plays, one row each, under the box's own player names.
+
+    ``i`` is the final's index and ``n`` the play's in it; *extra* names more play columns and their types.
+    """
     from sportsdataverse.football.box import _one_name_per_player
 
+    roles = [f"{r}_player_{k}" for r in ("passer", "rusher", "receiver") for k in ("id", "name")]
+    flags = ("pass", "scrimmage_play", "pass_attempt", "completion")
+    schema = (
+        {"i": pl.Int64, "play_id": pl.Int64, "n": pl.Int64}
+        | {c: pl.String if c.endswith("_name") else pl.Int64 for c in roles}
+        | {"pos_team": pl.Int64}
+        | dict.fromkeys(flags, pl.Boolean)
+        | (extra or {})
+    )
+    read = [c for c in schema if c not in ("i", "play_id", "n")]
     frames = []
     for i, final in enumerate(finals):
         plays = [p for p in final.get("plays") or [] if p.get("pass") and p.get("scrimmage_play")]
         if not plays or not final.get("nflverse_game_id"):
             continue
-        roles = [
-            f"{r}_player_{k}" for r in ("passer", "rusher", "receiver") for k in ("id", "name")
-        ]
         # names are chosen over the whole game, as the box does
         named = _one_name_per_player(
             pl.DataFrame(
                 [
                     {"i": i, "play_id": _play_id(final["id"], p), "n": n}
-                    | {
-                        c: p.get(c)
-                        for c in (
-                            *roles,
-                            "pos_team",
-                            "pass",
-                            "scrimmage_play",
-                            "pass_attempt",
-                            "completion",
-                        )
-                    }
+                    | {c: p.get(c) for c in read}
                     for n, p in enumerate(final["plays"])
                 ],
-                schema={"i": pl.Int64, "play_id": pl.Int64, "n": pl.Int64}
-                | {c: pl.String if c.endswith("_name") else pl.Int64 for c in roles}
-                | {"pos_team": pl.Int64}
-                | dict.fromkeys(
-                    ("pass", "scrimmage_play", "pass_attempt", "completion"), pl.Boolean
-                ),
+                schema=schema,
                 strict=False,
             )
         )
         frames.append(
-            named.filter(pl.col("pass") & pl.col("scrimmage_play") & pl.col("pass_attempt")).select(
-                "i",
-                "play_id",
-                "completion",
-                "pos_team",
-                "passer_player_name",
-                game_id=pl.lit(str(final["nflverse_game_id"])),
+            named.filter(pl.col("pass") & pl.col("scrimmage_play")).with_columns(
+                game_id=pl.lit(str(final["nflverse_game_id"]))
             )
         )
-    schema = {"i": pl.Int64, "play_id": pl.Int64, "completion": pl.Boolean, "pos_team": pl.Int64}
+    return pl.concat(frames) if frames else pl.DataFrame(schema=schema | {"game_id": pl.String})
+
+
+def attempts_frame(finals: list[dict[str, Any]]) -> pl.DataFrame:
+    """The passing box's attempts, one row each, under the box's own passer names."""
     return (
-        pl.concat(frames)
-        if frames
-        else pl.DataFrame(schema=schema | dict.fromkeys(NAME_KEYS, pl.String))
+        pass_frame(finals)
+        .filter(pl.col("pass_attempt"))
+        .select("i", "play_id", "completion", "pos_team", "passer_player_name", "game_id")
     )
 
 
@@ -217,19 +222,31 @@ def counted_games(finals: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [f for f in finals if is_counted(f)]
 
 
-def check_games(games: list[dict[str, Any]], have: set[str], season: int, now: datetime) -> None:
-    """Raise when a game past its grace period has no native plays, or no nflverse id."""
+def check_games(
+    games: list[dict[str, Any]],
+    have: set[str],
+    season: int,
+    now: datetime,
+    effect: str = "CPOE is null",
+) -> None:
+    """Raise when a game past its grace period has no native plays, or no nflverse id.
+
+    :class:`NativeGamesLate` for up to :data:`MAX_LATE_GAMES` of them, unless they are every game due.
+    """
     out = [f for f in games if f.get("nflverse_game_id") not in have]
     late = [f.get("nflverse_game_id") or f["id"] for f in out if not _recent(f, now)]
     if late:
-        raise NativeMatchError(
+        due = sum(not _recent(f, now) for f in games)
+        few = len(late) <= MAX_LATE_GAMES and len(late) < due
+        raise (NativeGamesLate if few else NativeMatchError)(
             f"nfl_model_pbp {season} has no plays for {len(late)} games: {late[:5]}"
         )
     if out:
         log.warning(
-            "season %s: no native plays yet for %d recent games; CPOE is null there",
+            "season %s: no native plays yet for %d recent games; %s there",
             season,
             len(out),
+            effect,
         )
 
 

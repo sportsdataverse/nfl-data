@@ -189,7 +189,7 @@ def load_native_pbp(
             df = load_native_pbp([2022, 2023, 2024])
             ep = build_ep_training_set(df)
     """
-    from native_pbp.build import build_season
+    from native_pbp.repeats import build_season
 
     lookup = build_schedule_lookup(seasons) if use_schedule else {}
     frames: list[pl.DataFrame] = []
@@ -259,7 +259,8 @@ def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
         Concatenated polars DataFrame in nflverse dtypes.
 
     Raises:
-        ValueError: If any requested season returns no rows, or predates :func:`check_parser_nulls`.
+        ValueError: If any requested season returns no rows, holds another season's rows, or predates
+            :func:`check_parser_nulls`.
         FileNotFoundError: If ``NFL_SDV_PBP_DIR`` is set and lacks a requested season.
     """
     from sportsdataverse.nfl import load_nfl_pbp
@@ -275,6 +276,8 @@ def load_sdv_pbp(seasons: List[int], *, validate: bool = True) -> pl.DataFrame:
         if not isinstance(d, pl.DataFrame):
             d = pl.from_pandas(d)
         if d.height:
+            if (got := sorted(d["season"].unique().to_list(), key=str)) != [season]:
+                raise ValueError(f"the nfl_model_pbp file for {season} holds season(s) {got}")
             check_parser_nulls(d, season)
             frames.append(to_nflverse_dtypes(d))
         else:

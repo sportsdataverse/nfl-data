@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 import polars as pl
 
 from native_pbp.build import build_pbp
+from native_pbp.repeats import REPEATED_PLAYS, without_repeats
 
 # column -> comparison mode ("exact" | "tol"); tol uses |a-b| < 0.5 for floats.
 DEFAULT_PARITY_COLUMNS: Dict[str, str] = {
@@ -133,8 +134,9 @@ def run_parity(
         nv_g = nv_all.filter(pl.col("game_id") == gid)
         roof = nv_g["roof"][0] if "roof" in nv_g.columns and nv_g.height else None
         spread = nv_g["spread_line"][0] if "spread_line" in nv_g.columns and nv_g.height else None
+        game = json.loads(raw_path.read_text(encoding="utf-8"))
         native = build_pbp(
-            json.loads(raw_path.read_text(encoding="utf-8")),
+            without_repeats(game, gid) if gid in REPEATED_PLAYS else game,
             roof=roof,
             spread_line=spread,
             game_id=gid,

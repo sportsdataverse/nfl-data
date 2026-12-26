@@ -42,7 +42,8 @@ START_YEAR=${START_YEAR:-$(default_season)}
 END_YEAR=${END_YEAR:-$START_YEAR}
 mkdir -p logs
 LOG="logs/espn_nfl_data_$(date -u +%Y%m%d).log"
-export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8
+# memory: a disk cache keeps a season for a day, and could answer with yesterday's nfl_model_pbp
+export PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 SDV_PY_NFL_CACHE=memory
 OUT="${ESPN_NFL_OUT:-out/espn_nfl}"
 ARGS=(--dataset "$DATASET" -s "$START_YEAR" -e "$END_YEAR"
       --workers "${ESPN_NFL_WORKERS:-2}"

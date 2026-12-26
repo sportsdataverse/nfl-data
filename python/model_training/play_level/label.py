@@ -346,7 +346,8 @@ def build_wp_training_set(
     1. Compute ``Winner`` label + ``wp_label``.
     2. Apply ``make_model_mutations()``.
     3. Inline WP feature engineering (spread_time, Diff_Time_Ratio, receive_2h_ko).
-    4. Filter regulation plays (qtr <= 4) and drop tied games (``wp_label`` null).
+    4. Filter regulation plays (qtr <= 4), and drop tied games (``wp_label`` null) and rows with no team:
+       :func:`compute_winner` labels those a loss, and nflfastR's MODELS.R drops them (its label is NA there).
 
     Args:
         df: Raw nflverse PBP frame.
@@ -362,8 +363,8 @@ def build_wp_training_set(
     df = df.filter(pl.col("qtr") <= 4)
     df = _add_wp_aux(df)
     df = _add_receive_2h_ko(df)
-    # Drop tied games (wp_label null) before selecting final columns
-    df = df.filter(pl.col("wp_label").is_not_null())
+    # Drop tied games (wp_label null) and rows with no team (null, or "" in nflverse 1999-2000) before selecting final columns
+    df = df.filter(pl.col("wp_label").is_not_null() & (pl.col("posteam").fill_null("") != ""))
     feats = WP_SPREAD_FEATURES if variant == "spread" else WP_NAIVE_FEATURES
     return df.select([*feats, pl.col("wp_label").alias("label")])
 

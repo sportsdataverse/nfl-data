@@ -88,6 +88,29 @@ def test_a_failed_paper_index_stops_a_strict_run_before_any_upload(monkeypatch, 
     assert uploads == []
 
 
+def test_failed_opponent_splits_stop_a_strict_run_before_any_upload(monkeypatch, tmp_path):
+    from nfl_model_publish import artifacts
+
+    uploads = []
+    frame = pl.DataFrame({"game_id": ["g"]})
+    monkeypatch.setattr(artifacts, "upload_artifacts", lambda *a, **k: uploads.append(a) or {"uploaded": 1})
+    for name in ("load_model_pbp", "prepare_plays", "filter_season_types", "attach_luck"):
+        monkeypatch.setattr(summaries, name, lambda *a, **k: frame)
+    monkeypatch.setattr(summaries, "load_rosters", lambda *a, **k: None)
+    monkeypatch.setattr(summaries, "season_games", lambda *a, **k: None)
+    monkeypatch.setattr(summaries, "build_team_summaries", lambda *a, **k: dict.fromkeys(summaries.TABLES, frame))
+    monkeypatch.setattr(summaries, "load_espn_game_ids", _offline)
+    argv = ["--seasons", "2024", "--out", str(tmp_path), "--publish"]
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    with pytest.raises(ConnectionError):
+        summaries.main(argv)
+    assert uploads == []
+    # the daily job is not strict: its seven tables go out and the run still fails
+    monkeypatch.delenv("SDV_PY_MODELS_STRICT")
+    assert summaries.main(argv) == 1
+    assert len(uploads) == len(summaries.TABLES)
+
+
 def _gh(monkeypatch, *answers):
     from nfl_model_publish import artifacts
 

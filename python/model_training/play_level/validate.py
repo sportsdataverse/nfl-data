@@ -164,7 +164,8 @@ def _load_pbp_for_validation(
 
     # WP frame: regulation plays with non-null wp reference and outcome label.
     # compute_winner adds the `wp_label` (posteam-won 0/1) column the gate scores
-    # against — the training path computes it too; validation must mirror that.
+    # against — the training path computes it too, and drops the rows with no
+    # team (compute_winner reads those as a loss); validation must mirror that.
     wp_df = df.filter(
         pl.col("qtr") <= 4
     )
@@ -174,6 +175,7 @@ def _load_pbp_for_validation(
     wp_df = wp_df.filter(
         pl.col("wp").is_not_null()
         & pl.col("wp_label").is_not_null()
+        & (pl.col("posteam").fill_null("") != "")
     ).select([*WP_SPREAD_FEATURES, "wp", pl.col("wp_label").alias("label")])
 
     return ep_df, wp_df

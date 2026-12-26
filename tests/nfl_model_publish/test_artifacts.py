@@ -335,3 +335,84 @@ def test_default_runners_retry(monkeypatch):
     calls, _ = _fake_gh(monkeypatch, [(1, "connection reset by peer"), (0, "")])
     assert pbp_manifest._gh(["release", "view", "t"]) == "ok"
     assert len(calls) == 2
+
+
+# ---------------------------------------------------------------------------
+# "release not found" is also what gh says of a release that exists when the REST half of its lookup
+# failed (budget spent, 5xx): only REST's own 404 may be believed
+# ---------------------------------------------------------------------------
+
+_NOT_FOUND = (1, "release not found")
+_LIMITED = (1, "gh: API rate limit exceeded for user ID 1. (HTTP 403)")
+_VIEW = ["release", "view", "t", "--repo", "o/r"]
+_PROBE = ["gh", "api", "repos/o/r/releases/tags/t", "--silent"]
+
+
+def test_not_found_at_the_limit_waits_for_the_reset(monkeypatch):
+    from nfl_model_publish import artifacts
+
+    calls, sleeps = _fake_gh(monkeypatch, [_NOT_FOUND, _LIMITED, (0, "")])
+    monkeypatch.setattr(artifacts.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(artifacts, "_core_budget", lambda: (0, 1600))  # resets in 600 s
+    assert artifacts._gh_release_exists("t", "o/r") is True
+    assert calls[1] == _PROBE
+    assert sleeps == [605.0] and len(calls) == 3
+
+
+def test_a_release_that_is_really_missing_fails_at_once(monkeypatch):
+    from nfl_model_publish.artifacts import _gh_release_exists
+
+    calls, sleeps = _fake_gh(monkeypatch, [_NOT_FOUND, (1, "gh: Not Found (HTTP 404)")])
+    assert _gh_release_exists("t", "o/r") is False
+    assert len(calls) == 2 and sleeps == []
+
+
+def test_not_found_is_never_believed_of_a_release_it_could_not_check(monkeypatch):
+    """Still limited after every pause: raise the limit, never "missing" (that would create the tag)."""
+    import subprocess
+
+    import pytest
+    from nfl_model_publish import artifacts
+
+    calls, _ = _fake_gh(monkeypatch, [_NOT_FOUND, _LIMITED] * (artifacts.GH_RATE_PAUSES + 1))
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        artifacts._gh_release_exists("t", "o/r")
+    assert "rate limit" in e.value.stderr and "not found" not in e.value.stderr
+    assert len(calls) == 2 * (artifacts.GH_RATE_PAUSES + 1)
+
+
+def test_not_found_hiding_a_5xx_or_an_existing_release_is_retried(monkeypatch):
+    from nfl_model_publish.artifacts import GH_BACKOFF_S, gh_retry
+
+    # a 502 behind the first, the budget reset between the two calls of the second
+    results = [_NOT_FOUND, (1, "gh: HTTP 502"), _NOT_FOUND, (0, ""), (0, "")]
+    calls, sleeps = _fake_gh(monkeypatch, results)
+    assert gh_retry(_VIEW) == "ok"
+    assert len(calls) == 5 and sleeps == [GH_BACKOFF_S, 2 * GH_BACKOFF_S]
+
+
+def test_an_upload_told_not_found_checks_its_own_tag(monkeypatch):
+    from nfl_model_publish.artifacts import gh_retry
+
+    for flag in ("--repo", "-R"):
+        calls, _ = _fake_gh(monkeypatch, [_NOT_FOUND, _LIMITED, (0, "")])
+        assert gh_retry(["release", "upload", "t", "f.parquet", flag, "o/r", "--clobber"]) == "ok"
+        assert calls[1] == _PROBE
+
+
+def test_a_check_that_times_out_is_not_taken_for_missing(monkeypatch):
+    import subprocess
+
+    from nfl_model_publish import artifacts
+
+    _fake_gh(monkeypatch, [_NOT_FOUND, (0, "")])
+    replay = artifacts.subprocess.run
+    hung = [True]
+
+    def run(cmd, **kw):
+        if cmd == _PROBE and hung.pop():
+            raise subprocess.TimeoutExpired(cmd, 60)
+        return replay(cmd, **kw)
+
+    monkeypatch.setattr(artifacts.subprocess, "run", run)
+    assert artifacts._gh_release_exists("t", "o/r") is True and hung == []

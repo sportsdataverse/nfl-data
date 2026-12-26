@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import gzip
 import json
 from datetime import UTC, datetime, timedelta
@@ -11,8 +12,8 @@ from pathlib import Path
 import polars as pl
 import pytest
 from nfl_espn_build import build, cli, native_air_yards, native_cpoe
-from nfl_espn_build.native_air_yards import COLUMNS, attach_native_air_yards
-from nfl_espn_build.native_cpoe import NativeMatchError, NativeSeasonMissing
+from nfl_espn_build.native_air_yards import COLUMNS, DATASETS, attach_native_air_yards
+from nfl_espn_build.native_cpoe import NativeGamesLate, NativeMatchError, NativeSeasonMissing
 
 FIX = Path(__file__).parent / "fixtures" / "native_air_yards"
 NOW = datetime(2026, 12, 26, tzinfo=UTC)
@@ -71,11 +72,53 @@ def test_the_boxes_agree_with_each_other_and_with_the_plays(games, native):
     for game in ("2025_02_CLE_BAL", "2011_10_BUF_DAL"):
         final = _fill(games[game], native)
         plays = _attempts(final)
+        caught = native.filter((pl.col("game_id") == game) & pl.col("completion"))
         for box in ("pass", "receiver"):
             done = sum(r["CompAirYds"] or 0 for r in final["advBoxScore"][box])
-            assert done == sum(p["air_yards"] or 0 for p in plays if p["completion"])
+            # ESPN names no receiver on one of 2011's, so the receivers' box cannot hold it
+            named = [
+                native_cpoe._play_id(final["id"], p) for p in plays if p["receiver_player_name"]
+            ]
+            mine = caught if box == "pass" else caught.filter(pl.col("play_id").is_in(named))
+            assert done == mine["air_yards"].sum()
         total = sum(r["AirYds"] or 0 for r in final["advBoxScore"]["pass"])
         assert total == sum(p["air_yards"] or 0 for p in plays)
+
+
+def test_completed_air_yards_count_the_nfls_completions(games, native):
+    """ESPN flags the wrong throws of this game as complete; CPOE already goes by the NFL's flag."""
+    final = _fill(games["2012_04_OAK_DEN"], native)
+    caught = native.filter((pl.col("game_id") == "2012_04_OAK_DEN") & pl.col("completion"))
+    got = sum(r["CompAirYds"] or 0 for r in final["advBoxScore"]["pass"])
+    espn = sum(p["air_yards"] or 0 for p in _attempts(final) if p["completion"])
+    assert got == caught["air_yards"].sum() != espn
+
+
+def test_an_uncharted_throw_of_a_filled_game_has_no_air_yards(games, native):
+    """ESPN's number for it would go into an average of the NFL's."""
+    final = games["2025_02_CLE_BAL"]
+    ids = {
+        native_cpoe._play_id(final["id"], p)
+        for p in _attempts(final)
+        if p["passer_player_name"] == "Joe Flacco" and p["air_yards"] is not None
+    }
+    gone = min(ids)
+    was = next(p for p in final["plays"] if native_cpoe._play_id(final["id"], p) == gone)
+    after_catch = was["yards_after_catch"]
+    cut = native.with_columns(
+        pl.when((pl.col("game_id") != "2025_02_CLE_BAL") | (pl.col("play_id") != gone))
+        .then(c)
+        .alias(c)
+        for c in ("air_yards", "yards_after_catch")
+    )
+    _fill(final, cut)
+    assert [was[c] for c in ("air_yards", "air_yardsToEndzone", "air_yards_source")] == [None] * 3
+    assert was["yards_after_catch"] == after_catch is not None
+    mine = [p["air_yards"] for p in _attempts(final) if p["passer_player_name"] == "Joe Flacco"]
+    mine = [a for a in mine if a is not None]
+    row = next(r for r in final["advBoxScore"]["pass"] if r["passer_player_name"] == "Joe Flacco")
+    assert len(mine) == 44
+    assert (row["AirYds"], row["aDOT"]) == (sum(mine), round(sum(mine) / 44, 2))
 
 
 def test_espns_own_numbers_go_through_the_boxes_unchanged(games):
@@ -84,7 +127,9 @@ def test_espns_own_numbers_go_through_the_boxes_unchanged(games):
     published = copy.deepcopy(final["advBoxScore"])
     passes = native_cpoe.pass_frame([final], native_air_yards.PLAY_COLUMNS)
     same = passes.filter(pl.col("air_yards").is_not_null()).with_columns(
-        native_air_yards="air_yards", native_yards_after_catch="yards_after_catch"
+        native_air_yards="air_yards",
+        native_yards_after_catch="yards_after_catch",
+        native_completion="completion",
     )
     native_air_yards._refill_boxes([final], passes, same)
     assert final["advBoxScore"] == published
@@ -162,18 +207,37 @@ def _copies(final: dict, native: pl.DataFrame, n: int) -> tuple[list[dict], pl.D
     )
 
 
-def test_a_season_cut_short_fails_past_the_grace_period(games, native):
+def test_a_season_that_lost_its_charting_fails_past_the_grace_period(games, native, caplog):
     finals, season = _copies(games["2025_02_CLE_BAL"], native, 14)
-    cut = season.filter(pl.col("game_id") != "2025_02_G13")
-    with pytest.raises(NativeMatchError, match="floor 97%"):
-        attach_native_air_yards(finals, 2025, cut, NOW)
-    # the games it could fill are filled, for a daily run that carries on
-    assert [set(_sources(f)) for f in finals[-2:]] == [{"nfl"}, {"espn", None}]
+    bare = season.with_columns(
+        air_yards=pl.when(pl.col("game_id") != "2025_02_G13").then("air_yards")
+    )
+    with pytest.raises(NativeMatchError, match="floor 97%") as failed:
+        attach_native_air_yards(finals, 2025, bare, NOW)
+    assert not isinstance(failed.value, NativeGamesLate)  # a daily run holds the files
     # the same gap in a game of yesterday is only late
     finals, _ = _copies(games["2025_02_CLE_BAL"], native, 14)
     finals[-1]["header"]["competitions"][0]["date"] = (NOW - timedelta(days=1)).isoformat()
-    attach_native_air_yards(finals, 2025, cut, NOW)
+    attach_native_air_yards(finals, 2025, bare, NOW)
     assert set(_sources(finals[-1])) == {"espn", None}
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+
+
+def test_a_few_late_games_are_late_and_more_are_a_season_cut_short(games, native, monkeypatch):
+    finals, season = _copies(games["2025_02_CLE_BAL"], native, 14)
+    monkeypatch.setattr(native_cpoe, "MAX_LATE_GAMES", 2)
+    with pytest.raises(NativeGamesLate, match="for 2 games"):
+        attach_native_air_yards(finals, 2025, season.filter(pl.col("game_id") < "2025_02_G12"), NOW)
+    assert [set(_sources(f)) for f in finals[-3:]] == [{"nfl"}, {"espn", None}, {"espn", None}]
+    finals, _ = _copies(games["2025_02_CLE_BAL"], native, 14)
+    with pytest.raises(NativeMatchError, match="for 3 games") as failed:
+        attach_native_air_yards(finals, 2025, season.filter(pl.col("game_id") < "2025_02_G11"), NOW)
+    assert not isinstance(failed.value, NativeGamesLate)
+    # nothing due was found: not a late game, however few they are
+    finals, _ = _copies(games["2025_02_CLE_BAL"], native, 2)
+    with pytest.raises(NativeMatchError, match="for 2 games") as failed:
+        attach_native_air_yards(finals, 2025, season.filter(pl.col("game_id") > "2025_02_G11"), NOW)
+    assert not isinstance(failed.value, NativeGamesLate)
 
 
 def test_one_game_missing_past_the_grace_period_fails_at_any_size(games, native):
@@ -199,7 +263,8 @@ def test_a_run_that_reads_no_throw_does_not_need_the_native_season(monkeypatch, 
         build._rolling, "season_frame", lambda *a, **k: pl.DataFrame({"season": [2025]})
     )
     monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
-    names = ["coach_careers", "rolling_windows"]
+    monkeypatch.setattr(build, "dataset_frame", lambda *a, **k: pl.DataFrame({"game_id": [1]}))
+    names = ["coach_careers", "rolling_windows", "team_tendencies", "adv_rushing"]
     written = build.build_season(names, 2025, cache_dir=tmp_path, out=tmp_path)
     assert all(written[n].exists() for n in names)
 
@@ -224,21 +289,87 @@ def test_an_unpublished_native_season_waits_four_days(games, monkeypatch):
         attach_native_air_yards([final], 2025, now=kickoff + timedelta(days=5))
 
 
-def test_a_reprocess_stops_the_season_and_a_daily_run_carries_on(games, monkeypatch, tmp_path):
-    def behind(finals, season):
-        raise NativeMatchError("cut short")
+def _daily(monkeypatch, tmp_path, final, exc):
+    """A season build whose native season fails with *exc*, on datasets that carry air yards and one that does not."""
 
-    monkeypatch.setattr(
-        build, "load_season_finals", lambda cache, season: [games["2025_02_CLE_BAL"]]
-    )
+    def behind(finals, season):
+        raise exc
+
+    monkeypatch.setattr(build, "load_season_finals", lambda cache, season, **k: [final])
     monkeypatch.setattr(build, "attach_native_air_yards", behind)
-    monkeypatch.setattr(build, "dataset_frame", lambda *a: pl.DataFrame({"game_id": [1]}))
+    monkeypatch.setattr(build, "attach_native_cpoe", lambda finals, season: None)
+    monkeypatch.setattr(build, "verify_board", lambda *a, **k: None)
+    monkeypatch.setattr(build, "dataset_frame", lambda *a, **k: pl.DataFrame({"game_id": [1]}))
     monkeypatch.delenv("SDV_PY_MODELS_STRICT", raising=False)
-    written = build.build_season(["adv_rushing"], 2025, cache_dir=tmp_path, out=tmp_path)
+    return functools.partial(
+        build.build_season,
+        [*sorted(DATASETS), "adv_rushing"],
+        2025,
+        cache_dir=tmp_path,
+        out=tmp_path,
+    )
+
+
+def test_a_daily_run_publishes_with_a_late_game_and_a_reprocess_stops(games, monkeypatch, tmp_path):
+    run = _daily(monkeypatch, tmp_path, games["2025_02_CLE_BAL"], NativeGamesLate("one game"))
+    held: list[str] = []
+    written = run(held=held)
+    assert held == [] and all(p.exists() for p in written.values())
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    with pytest.raises(NativeGamesLate):
+        run(held=held)
+
+
+@pytest.mark.parametrize("exc", [NativeMatchError("cannot be read"), NativeSeasonMissing("gone")])
+def test_a_failed_read_holds_every_file_with_air_yards(games, monkeypatch, tmp_path, exc):
+    """Published without the native season, they would empty the air yards of the season already up."""
+    run = _daily(monkeypatch, tmp_path, games["2025_02_CLE_BAL"], exc)
+    old = build.output_path(build.REGISTRY["pbp"], 2025, tmp_path)
+    old.parent.mkdir()
+    old.write_bytes(b"an older cut")
+    held: list[str] = []
+    written = run(held=held)
+    assert not old.exists()
+    assert sorted(held) == sorted(DATASETS)
+    assert {k for k, p in written.items() if p is None} == DATASETS
     assert written["adv_rushing"].exists()
+    with pytest.raises(NativeMatchError):  # nothing to report the held files to
+        run()
     monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
     with pytest.raises(NativeMatchError):
-        build.build_season(["adv_rushing"], 2025, cache_dir=tmp_path, out=tmp_path)
-    args = ["--dataset", "adv_rushing", "-s", "2025", "--no-process", "--cache-dir", str(tmp_path)]
+        run(held=held)
+    args = [
+        "--dataset",
+        "adv_receiving",
+        "-s",
+        "2025",
+        "--no-process",
+        "--cache-dir",
+        str(tmp_path),
+    ]
     # its own raw dir: the default would read a neighbouring nfl-raw checkout
-    assert cli.main([*args, "--raw-dir", str(tmp_path), "--out", str(tmp_path)]) == 1
+    args += ["--raw-dir", str(tmp_path), "--out", str(tmp_path)]
+    assert cli.main(args) == 1
+    monkeypatch.delenv("SDV_PY_MODELS_STRICT")
+    assert cli.main(args) == cli.HELD_EXIT
+
+
+def test_the_native_seasons_throws_are_read_from_every_play(native, monkeypatch):
+    """The loader answers with the whole season; a sack is a pass attempt there and not a throw."""
+    import sportsdataverse.nfl as nfl
+
+    season = pl.read_parquet(FIX / "season_excerpt.parquet")
+    asked = []
+
+    def loader(seasons, source):
+        asked.append((seasons, source))
+        return season
+
+    monkeypatch.setattr(nfl, "load_nfl_pbp", loader)
+    got = native_air_yards.native_air_yards(2025)
+    want = native.filter(pl.col("game_id") == "2025_02_CLE_BAL").drop("passer_player_name")
+    assert asked == [([2025], "sdv")]
+    assert got.sort("play_id").select(want.columns).to_dicts() == want.sort("play_id").to_dicts()
+    assert set(got.columns) == set(want.columns)
+    sacks = season.filter((pl.col("pass_attempt") == 1) & (pl.col("sack") == 1))
+    assert sacks.height == 5 and season.height > 2 * got.height == 2 * 77

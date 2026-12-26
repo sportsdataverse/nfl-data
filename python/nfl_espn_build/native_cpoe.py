@@ -47,6 +47,9 @@ KNOWN_BAD_GAMES = {2006: 8, 2007: 1, 2008: 1, 2009: 1, 2010: 1, 2011: 3, 2012: 9
 #: days after kickoff by which a game's native plays must be there: the native build runs daily
 GRACE = timedelta(days=4)
 
+#: games past their grace period that may still be late, a full week of them; more is a season cut short
+MAX_LATE_GAMES = 16
+
 #: share of a season's attempts that must find their play. Measured 2006-2026: 96.7 in 2012
 #: (eight games with other ids), at least 98.8 in every other season, 99.8 or more from 2015.
 MIN_SEASON_MATCH = 0.985
@@ -76,6 +79,10 @@ class NativeMatchError(RuntimeError):
 
 class NativeSeasonMissing(NativeMatchError):
     """The native season is not published yet."""
+
+
+class NativeGamesLate(NativeMatchError):
+    """The native season is whole but for a few games past their grace period."""
 
 
 def native_columns(season: int, columns: tuple[str, ...]) -> pl.DataFrame:
@@ -222,11 +229,16 @@ def check_games(
     now: datetime,
     effect: str = "CPOE is null",
 ) -> None:
-    """Raise when a game past its grace period has no native plays, or no nflverse id."""
+    """Raise when a game past its grace period has no native plays, or no nflverse id.
+
+    :class:`NativeGamesLate` for up to :data:`MAX_LATE_GAMES` of them, unless they are every game due.
+    """
     out = [f for f in games if f.get("nflverse_game_id") not in have]
     late = [f.get("nflverse_game_id") or f["id"] for f in out if not _recent(f, now)]
     if late:
-        raise NativeMatchError(
+        due = sum(not _recent(f, now) for f in games)
+        few = len(late) <= MAX_LATE_GAMES and len(late) < due
+        raise (NativeGamesLate if few else NativeMatchError)(
             f"nfl_model_pbp {season} has no plays for {len(late)} games: {late[:5]}"
         )
     if out:

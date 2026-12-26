@@ -5,6 +5,8 @@ holds each game in the cached final's shape: the play fields the module reads, f
 air-yards columns of its two boxes, from ``espn_nfl_adv_passing`` / ``espn_nfl_adv_receiving``. ``pos_team`` is the team
 id, as in a final (the published files keep it as ``pos_team_id``). ``native.parquet`` is the same games' throws from
 ``nfl_model_pbp``, read as the module reads them, with the passer to check the match against.
+``season_excerpt.parquet`` is every play of 2025_02_CLE_BAL there, the kicks, runs and sacks too, in the columns the
+module asks for.
 
 * 2025_02_CLE_BAL: ESPN's plays carry air yards on completions.
 * 2011_10_BUF_DAL: none, as in every season before 2025.
@@ -82,6 +84,11 @@ for season, games in GAMES.items():
             | {"header": {"competitions": [{"date": f"{season}-09-01T17:00Z"}]}}
         )
     native = read("nfl_model_pbp", f"model_pbp_{season}.parquet")
+    if season == 2025:
+        read_by_module = [c for c in NATIVE if c != "passer_player_name"]
+        native.filter(pl.col("game_id").is_in(games)).select(
+            *read_by_module, "cp", "complete_pass", "pass_attempt", "sack"
+        ).write_parquet(HERE / "season_excerpt.parquet")
     natives.append(
         native.filter(
             pl.col("game_id").is_in(games) & (pl.col("pass_attempt") == 1) & (pl.col("sack") == 0)

@@ -207,15 +207,19 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
 - **Air yards of the ESPN family** come from `nfl_model_pbp` too (2006 on), filled at build time by
   `nfl_espn_build/native_air_yards.py`: `air_yards` / `yards_after_catch` in `pbp`, the five air-yards columns of `adv_passing`
   and `adv_receiving`, and the usage tables' `adot`. `pbp`'s `air_yards_source` says `nfl`, or `espn` for the completions of a
-  game left on ESPN's numbers (the preseason, the Pro Bowl, `2007_15_IND_OAK`, `2008_02_PHI_DAL`, `2011_13_DET_NO`): its boxes have
+  game left on ESPN's numbers (the preseason, the Pro Bowl, `2007_15_IND_OAK`, `2008_02_PHI_DAL`): its boxes have
   no `AirYds` / `aDOT` and its players no season `adot`. So **publish `nfl_model_pbp` before the ESPN family**
-  (the order for a full rebuild is under *Native family after the same bump*). Under 97% of a season's attempts filled, or with a
-  game older than four days missing from the native season, a reprocess fails that season (`SDV_PY_MODELS_STRICT`) and the daily job logs an error and publishes.
+  (the order for a full rebuild is under *Native family after the same bump*). In a filled game a throw the NFL did
+  not chart has no air yards, and `CompAirYds` counts the NFL's completions, as CPOE does (`Comp` / `CompPct` stay on ESPN's flag). When the native season
+  cannot be read, has under 97% of its attempts filled, or lacks more than 16 games older than four days, a reprocess fails that season
+  (`SDV_PY_MODELS_STRICT`) and the daily job holds every dataset with air yards (`native_air_yards.DATASETS`), builds the rest and ends with exit 3.
+  With 16 such games or fewer the reprocess still fails, and the daily job logs an error and publishes. Both scripts set `SDV_PY_NFL_CACHE=memory`:
+  the loaders' disk cache keeps a season for a day, so it could answer with the `nfl_model_pbp` from before a rebuild.
 - `espn_nfl_adv_passing`'s `xComp` / `xCompPct` / `CPOE` / `CPOE_att` come from `nfl_espn_build/native_cpoe.py`: at
   build time each ESPN attempt takes its `cp` from the `nfl_model_pbp` row of the same play (2006 on). CPOE averages
   over the `CPOE_att` scored attempts, so it is not `CompPct - xCompPct`, and is null under 70% coverage. Where the feeds
   disagree on a completion, the native one counts (`Comp` / `CompPct` stay on ESPN's flag). A game may wait four days for its native plays; after that a missing
-  or damaged game, or a season under a floor, holds back `adv_passing` alone: the other datasets and stage 09 still run,
+  or damaged game, or a season under a floor, holds back `adv_passing` alone (a season that cannot be read holds the other air-yards datasets too): the other datasets and stage 09 still run,
   the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every
@@ -243,7 +247,7 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   cached finals are current, so it only cuts, gates, publishes and commits. The ESPN chain's EPA does not read air yards, so
   stage 06's luck columns stand and the native chain is not needed a second time.
   When only the native probabilities moved, recut the affected ESPN passing seasons from the same cached
-  finals with `python -m nfl_espn_build --dataset adv_passing --no-process --cache-dir .cache/nfl_espn_final --out nfl/espn -s YYYY -e YYYY --publish`
+  finals with `SDV_PY_NFL_CACHE=memory python -m nfl_espn_build --dataset adv_passing --no-process --cache-dir .cache/nfl_espn_final --out nfl/espn -s YYYY -e YYYY --publish`
   under the same `PYTHONPATH=python` and venv. Verify the passing tag and tracked file agree, then commit
   and push those passing files under the sweep lock. Exit 3 means the affected season remains held.
   **Stamp + manifest:** each `model_pbp_<season>.parquet` carries the same `processing_version`

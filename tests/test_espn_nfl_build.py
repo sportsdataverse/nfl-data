@@ -1410,3 +1410,37 @@ def test_duplicate_usage_credits_do_not_count_as_games(built, name):
     with pytest.raises(ValueError, match="duplicate"):
         doubled = board.with_columns(pl.col("games") * 2)
         verify_board(name, 2025, pl.concat([detail, detail]), doubled)
+
+
+def test_air_yards_reach_only_the_datasets_that_wait_for_them(built):
+    """``native_air_yards.DATASETS`` is what a failed native season holds back: a new reader must join it."""
+    from nfl_espn_build.native_air_yards import BOXES, COLUMNS, DATASETS, VALUES
+    from nfl_espn_build.usage_guard import DETAIL_BY_BOARD
+    from sportsdataverse.analytics.rolling_windows import FOOTBALL_PBP_COLUMNS
+
+    cache, _ = built
+    before = process.load_season_finals(cache, 2025)
+    after = process.load_season_finals(cache, 2025)
+    for final in after:
+        for play in final["plays"]:
+            if play.get("pass_attempt"):
+                play.update(dict.fromkeys((*VALUES, "air_yardsToEndzone"), 7), air_yards_source="nfl")
+        for box in BOXES:
+            for row in final["advBoxScore"][box]:
+                row.update(dict.fromkeys(COLUMNS, 7))
+    a, b = build.UsageCache("nfl"), build.UsageCache("nfl")
+    # the careers read the written coach seasons and the windows the written plays: no final
+    names = [n for n, s in REGISTRY.items() if not s.rolling and s.tendencies != "careers"]
+    moved = {
+        n
+        for n in names
+        if not build.dataset_frame(REGISTRY[n], before, a).equals(
+            build.dataset_frame(REGISTRY[n], after, b)
+        )
+    }
+    assert not any("air" in c or "catch" in c for c in FOOTBALL_PBP_COLUMNS)
+    usage = {"adv_player_usage", "adv_position_group_usage"}
+    usage |= {board for board, detail in DETAIL_BY_BOARD.items() if detail in usage}
+    assert usage < DATASETS
+    # an sdv-py before NFL target depth leaves the usage tables' three columns null either way
+    assert moved in (DATASETS, DATASETS - usage)

@@ -28,8 +28,14 @@ from nfl_espn_build import rolling as _rolling
 from nfl_espn_build import tendencies as _tendencies
 from nfl_espn_build.config import REGISTRY, DatasetSpec, processing_version, strict_inputs
 from nfl_espn_build.ingest import EspnStore
+from nfl_espn_build.native_air_yards import DATASETS as AIR_YARDS
 from nfl_espn_build.native_air_yards import attach_native_air_yards
-from nfl_espn_build.native_cpoe import NativeMatchError, attach_native_cpoe, typed
+from nfl_espn_build.native_cpoe import (
+    NativeGamesLate,
+    NativeMatchError,
+    attach_native_cpoe,
+    typed,
+)
 from nfl_espn_build.process import load_season_finals
 from nfl_espn_build.reshape import bind_games, flat_block_frame
 from nfl_espn_build.reshapers import RESHAPERS
@@ -410,7 +416,8 @@ def build_season(
 
     ``coach_written``: the ``coach_tendencies`` seasons this run wrote, for ``coach_careers``.
     ``held``: collects the datasets this season could not build (``adv_passing`` without its native
-    completion odds); they are not written, and the caller must fail the run.
+    completion odds, everything with air yards without the native season); they are not written, and the
+    caller must fail the run.
     """
     boards = any(REGISTRY[name].aggregate for name in datasets)
     if boards:
@@ -422,16 +429,27 @@ def build_season(
         finals = load_season_finals(cache_dir, season)
     attach_crosswalk(finals, store, season)
     log.info("season %s: %d cached finals", season, len(finals))
-    # the careers are summed from written coach seasons, and the windows from written pbp: no throw is read
-    if not all(REGISTRY[d].tendencies == "careers" or REGISTRY[d].rolling for d in datasets):
+    written: dict[str, Path | None] = {}
+    if AIR_YARDS.intersection(datasets):
         try:
             attach_native_air_yards(finals, season)
-        except NativeMatchError as exc:
+        except NativeGamesLate as exc:
             if strict_inputs():
                 raise
-            # a daily run still publishes the plays; adv_passing is held on the same native season below
-            log.error("season %s: some throws keep ESPN's air yards: %s", season, exc)
-    written: dict[str, Path | None] = {}
+            # a daily run still publishes: every other game is filled, and a later run fills these
+            log.error("season %s: late games keep ESPN's air yards: %s", season, exc)
+        except NativeMatchError as exc:
+            if held is None or strict_inputs():
+                raise
+            # published without them, these files would replace ones that have the whole season's air yards
+            stay = [d for d in datasets if d in AIR_YARDS]
+            log.error("season %s %s: not built: %s", season, stay, exc)
+            held.extend(stay)
+            written = dict.fromkeys(stay)
+            datasets = [d for d in datasets if d not in AIR_YARDS]
+            if "pbp" in stay:
+                # an older cut must not pass for this run's: qa's drift check reads the file
+                output_path(REGISTRY["pbp"], season, out).unlink(missing_ok=True)
     usage = UsageCache("nfl")
     exhibitions = tuple(int(g["id"]) for g in finals if is_exhibition(g)) if boards else ()
     for name in datasets:

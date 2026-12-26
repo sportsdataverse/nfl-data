@@ -62,6 +62,20 @@ BOXES = {"pass": "passer_player_name", "receiver": "receiver_player_name"}
 ALL_THROWS = ("AirYds", "aDOT")
 COLUMNS = (*ALL_THROWS, "CompAirYds", "YAC", "AirYdsPct")
 
+#: the datasets that hold air yards: built only from filled finals, and not published when the native season
+#: cannot fill them. The usage tables and their season boards take theirs from the filled plays
+DATASETS = frozenset(
+    {
+        "pbp",
+        "adv_passing",
+        "adv_receiving",
+        "adv_player_usage",
+        "adv_position_group_usage",
+        "usage_players",
+        "usage_position_groups",
+    }
+)
+
 #: what :func:`nfl_espn_build.native_cpoe.pass_frame` reads from each play for this module
 PLAY_COLUMNS = {
     "period": pl.Int64,
@@ -83,7 +97,9 @@ def native_air_yards(season: int) -> pl.DataFrame:
 
 
 def match_throws(attempts: pl.DataFrame, native: pl.DataFrame) -> pl.DataFrame:
-    """*attempts* with the native ``air_yards`` / ``yards_after_catch`` of the same throw; null where none.
+    """*attempts* with the native ``air_yards`` / ``yards_after_catch`` / ``completion`` of the same throw.
+
+    The first two are null where there is none; ``native_completion`` is ESPN's own flag there.
 
     By GSIS play id in a game whose ids are play ids: 90% of its attempts agree with the play they find on
     the completion, or on period, down and field position. Either alone is not enough: ESPN calls the
@@ -124,6 +140,10 @@ def match_throws(attempts: pl.DataFrame, native: pl.DataFrame) -> pl.DataFrame:
     return out.select(
         *attempts.columns,
         *(pl.coalesce(f"_{c}", f"{c}_native").alias(f"native_{c}") for c in VALUES),
+        # a throw found by situation has ESPN's completion: it is part of what they are matched on
+        native_completion=pl.when(by_id)
+        .then(pl.coalesce("_completion", "completion"))
+        .otherwise("completion"),
     )
 
 
@@ -174,10 +194,12 @@ def attach_native_air_yards(
 
     A game is filled whole or not at all: under :data:`MIN_GAME_CHARTED` (and in the preseason and the Pro
     Bowl, which the native season does not hold) it keeps ESPN's completions, and its boxes lose
-    ``AirYds`` / ``aDOT``, an average over completions that cannot stand beside one over every throw.
-    Raises :class:`NativeMatchError` when the native season is missing, unreadable or cut short, or when a game
-    past its grace period is not in it or has no nflverse id, however few games there are; the finals are whole
-    then too, with the games it could fill filled.
+    ``AirYds`` / ``aDOT``, an average over completions that cannot stand beside one over every throw. In a
+    filled game a throw the NFL did not chart has no air yards.
+
+    Raises :class:`NativeGamesLate` when a few games past their grace period are not in the native season or have
+    no nflverse id: every other game is filled then, and a daily run publishes. Raises plain
+    :class:`NativeMatchError` when the season is missing, unreadable or cut short.
     """
     for final in finals:
         for play in final.get("plays") or []:
@@ -203,6 +225,9 @@ def attach_native_air_yards(
     matched = match_throws(passes.filter(pl.col("pass_attempt")), native)
     charted = pl.col("native_air_yards").is_not_null()
     matched = matched.with_columns(filled=charted.mean().over("i") >= MIN_GAME_CHARTED)
+    # ESPN's number, yards less yards after catch, cannot stand in an average of the NFL's
+    for i, n in matched.filter(pl.col("filled") & ~charted).select("i", "n").iter_rows():
+        games[i]["plays"][n].update(air_yards=None, air_yardsToEndzone=None, air_yards_source=None)
     fills = matched.filter(pl.col("filled") & charted)
     for r in fills.iter_rows(named=True):
         games[r["i"]]["plays"][r["n"]].update(
@@ -213,20 +238,32 @@ def attach_native_air_yards(
             else r["to_endzone"] - r["native_air_yards"],
             air_yards_source=NATIVE,
         )
-    _refill_boxes(games, passes, fills)
-    _check_filled(matched, games, season, now)
-    check_games(games, set(native["game_id"]), season, now, "no air yards on incompletions")
+    _refill_boxes(games, passes, matched.filter("filled"))
+    have = set(native["game_id"])
+    _check_filled(matched.filter(pl.col("game_id").is_in(have)), games, season, now)
+    check_games(games, have, season, now, "no air yards on incompletions")
 
 
-def _refill_boxes(games: list[dict[str, Any]], passes: pl.DataFrame, fills: pl.DataFrame) -> None:
-    """The boxes' ``COLUMNS`` over the filled plays, by the function the processor builds them with."""
+def _refill_boxes(games: list[dict[str, Any]], passes: pl.DataFrame, throws: pl.DataFrame) -> None:
+    """The boxes' ``COLUMNS`` over the filled games, by the function the processor builds them with.
+
+    *throws* are every attempt of those games. ``CompAirYds`` counts the NFL's completions, as CPOE does: the two feeds
+    disagree on 12 to 48 throws a season, and ``Comp`` stays on ESPN's flag. An uncharted throw keeps ESPN's yards
+    after catch, which ESPN records, but not the air yards worked out from them.
+    """
     from sportsdataverse.football.box import air_yards_box
 
-    new = fills.select("i", "n", *(f"native_{c}" for c in VALUES), hit=pl.lit(True))
+    values = (*VALUES, "completion")
+    new = throws.select("i", "n", *(f"native_{c}" for c in values), hit=pl.lit(True))
     hit = pl.col("hit").fill_null(False)
+    charted = pl.col("native_air_yards").is_not_null()
     plays = passes.join(new, on=["i", "n"], how="left", maintain_order="left", validate="1:1")
     plays = plays.with_columns(
-        pl.when(hit).then(f"native_{c}").otherwise(c).alias(c) for c in VALUES
+        air_yards=pl.when(hit).then("native_air_yards").otherwise("air_yards"),
+        yards_after_catch=pl.when(charted)
+        .then("native_yards_after_catch")
+        .otherwise("yards_after_catch"),
+        completion=pl.when(hit).then("native_completion").otherwise("completion"),
     )
     for (i,), game in plays.filter(hit.any().over("i")).group_by("i", maintain_order=True):
         for box, player in BOXES.items():
@@ -248,7 +285,10 @@ def _round(value: float | int | None) -> float | int | None:
 def _check_filled(
     matched: pl.DataFrame, games: list[dict[str, Any]], season: int, now: datetime
 ) -> None:
-    """Log what stayed on ESPN's numbers; raise when that is too much of the season to be the known gaps."""
+    """Log what stayed on ESPN's numbers; raise when that is too much of the season to be the known gaps.
+
+    *matched* are the games the native season holds; :func:`check_games` reports the ones it does not.
+    """
     by_game = matched.group_by("i", maintain_order=True).agg(pl.col("filled").first(), att=pl.len())
     left = [games[i] for i in by_game.filter(~pl.col("filled"))["i"]]
     late = [f["nflverse_game_id"] for f in left if not _recent(f, now)]
@@ -257,7 +297,8 @@ def _check_filled(
         (pl.col("filled") & pl.col("native_air_yards").is_not_null()).mean()
     )
     share = part.item() if part.height else None
-    log.info(
+    log.log(
+        logging.WARNING if late else logging.INFO,
         "season %s: air yards on %s of the attempts due, %d recent and %d older games not filled %s",
         season,
         "none" if share is None else f"{share:.2%}",

@@ -28,8 +28,10 @@ on:
     # and lost that race on 2026-09-15 and 09-22, so Monday night shipped a week late -- the
     # same move nfl_pbp_cron.yml already made. Daily (was Tuesdays only, 2026-10-11): Thursday,
     # Saturday and Sunday games land the next day instead of the next Tuesday, ahead of
-    # sdv-db's 11:00 ET nightly ingest.
-    - cron: '0 20 * 9-12,1,2 *'
+    # sdv-db's 11:00 ET nightly ingest. :45, so nfl_pbp_cron.yml (20:00) has usually published
+    # the season's nfl_model_pbp first: the air yards on incompletions and CPOE are read from it. A
+    # game it does not have yet keeps ESPN's numbers until the next day's run.
+    - cron: '45 20 * 9-12,1,2 *'
   workflow_dispatch:
     inputs:
       start_year:

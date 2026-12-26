@@ -34,6 +34,7 @@ from nfl_espn_build.config import (
     USAGE_LEADERBOARD_ORDER,
 )
 from nfl_espn_build.ingest import EspnStore, resolve_raw_root
+from nfl_espn_build.native_cpoe import NativeMatchError
 from nfl_espn_build.process import process_season
 from nfl_espn_build.publish import (
     DEFAULT_REPO,
@@ -166,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
             written = build_season(
                 datasets, season, cache_dir=args.cache_dir, out=args.out, store=store, held=held
             )
-        except (QAGateError, UsageGateError) as exc:
+        except (NativeMatchError, QAGateError, UsageGateError) as exc:
             # not published; the next season still runs. Drop the held pbp so a later
             # season's rolling_windows fetches the published one as history instead.
             gate_failed.append(season)

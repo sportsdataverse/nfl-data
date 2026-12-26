@@ -38,6 +38,21 @@ The full 2014 cut requires 268 games including the Pro Bowl. The incomplete
 NYJ at BUF postponement (400554331) has no team statistics and is excluded
 from the completed-game count. No completed 2014 stubs are allowed.
 
+## 2004 week 5, the six games of October 10
+
+ESPN's summaries of 241010006, 241010011, 241010017, 241010018, 241010023 and
+241010034 stop after 13 to 20 plays. Its Core play lists are whole, with the
+same words and ids. `python/nfl_espn_build/data/core_plays_2004.json.gz` holds
+them as served on December 26, 2026, and `core_plays.py` rebuilds the drives.
+The Core drive lists are cut off too, so a play's drive comes from its id.
+
+As in every other 2004 summary, the kickoff that starts a half or overtime is
+left out. Three places are corrected from the native play-by-play. Two catches
+(plays 2410100110808 and 2410100173001) start a yard farther out, because from
+ESPN's spot they read as touchdowns. In TB at NO, New Orleans has a first down
+at the 3 after a third-quarter penalty, where ESPN has a turnover on downs.
+Raise `CORE_REV` with any change here so that the cached finals rebuild.
+
 ## 2005 week 2, Giants at New Orleans
 
 Event 250919018 maps to `2005_02_NYG_NO`. Both the archived and live ESPN

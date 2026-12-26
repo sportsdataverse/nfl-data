@@ -148,11 +148,14 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   than `failed`, so the season's other games still build and publish: a box-only final (box score,
   drives, header; no plays; QA `no_plays_frame`), in `team_box`, `player_box`, `drives` and `qa`
   but never in `pbp` or the play-derived datasets.
-  **Truncated feeds** (21 games: 2002 ×2, 2003 ×12 mostly week 1, 2004 ×6, 2007 ×1; e.g.
+  **Truncated feeds** (15 games: 2002 ×2, 2003 ×12 mostly week 1, 2007 ×1; e.g.
   `230907009` = 17 plays over 4 drives) are different: sdv-py's corrupt-pbp check (<50 plays)
   returns the raw plays but no `plays_frame`, while the box score is complete. Their final IS
   written; `qa.qa_row(None)` gives a `no_plays_frame` verdict (`ok` and counts null, outside
-  the error-free share) and the tally labels them `partial`, never `failed`.
+  the error-free share) and the tally labels them `partial`, never `failed`. The six of
+  October 10, 2004 were such games: `core_plays.py` rebuilds their drives from ESPN's core play
+  lists, kept in `python/nfl_espn_build/data/core_plays_2004.json.gz`; a final of theirs without the
+  current `CORE_REV` is never current.
 - **Shield thin games (1999–2002).** api.nfl.com serves `driveChart.plays` as GAME_START/END_GAME
   plus a stray play for every 2000–2001 game, 2002 weeks 1–15 and six late-1999 games; a re-scrape
   returns the same. `native_pbp.cli._backfill_thin_games` swaps each ≤2002 game under 100 rows for

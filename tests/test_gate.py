@@ -101,6 +101,7 @@ def test_truncated_games_are_capped_at_the_observed_count():
     partial = _frame(game_play_number=[None, None, None], end_of_half=[None, None, None])
     assert _checks(partial, 2003)["partial_games_over_observed"] == 0  # 1 of the 12 measured
     assert _checks(partial, 2015)["partial_games_over_observed"] == 1  # none measured
+    assert _checks(partial, 2004)["partial_games_over_observed"] == 1  # its six are rebuilt whole
 
 
 def test_a_reversal_whose_touchdown_was_nullified_is_still_held_to_td_play():

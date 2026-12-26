@@ -29,7 +29,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from nfl_espn_build import phi_was
+from nfl_espn_build import core_plays, phi_was
 
 log = logging.getLogger(__name__)
 
@@ -137,7 +137,7 @@ class EspnStore:
                 self._read(stem + ".drives.json"),
                 self.plays(season, event_id),
             )
-        return body
+        return core_plays.restore(body, event_id)
 
     @cached_property
     def _recovery_participants(self) -> list[dict[str, Any]]:

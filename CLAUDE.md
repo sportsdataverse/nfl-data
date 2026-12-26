@@ -210,10 +210,11 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   game left on ESPN's numbers (the preseason, the Pro Bowl, `2007_15_IND_OAK`, `2008_02_PHI_DAL`): its boxes have
   no `AirYds` / `aDOT` and its players no season `adot`. So **publish `nfl_model_pbp` before the ESPN family**
   (the order for a full rebuild is under *Native family after the same bump*). In a filled game a throw the NFL did
-  not chart has no air yards, and `CompAirYds` counts the NFL's completions, as CPOE does (`Comp` / `CompPct` stay on ESPN's flag). When the native season
+  not chart has no air yards, and `CompAirYds` counts the NFL's completions, as CPOE does (`Comp` / `CompPct` stay on ESPN's flag);
+  `AirYdsPct`, those over ESPN's receiving yards, is empty on a row where the two disagree on a completion. When the native season
   cannot be read, has under 97% of its attempts filled, or lacks more than 16 games older than four days, a reprocess fails that season
   (`SDV_PY_MODELS_STRICT`) and the daily job holds every dataset with air yards (`native_air_yards.DATASETS`), builds the rest and ends with exit 3.
-  With 16 such games or fewer the reprocess still fails, and the daily job logs an error and publishes. Both scripts set `SDV_PY_NFL_CACHE=memory`:
+  With 16 such games or fewer, or when only one or two uncharted games put the season under 97%, the reprocess still fails, and the daily job logs an error and publishes. Both scripts set `SDV_PY_NFL_CACHE=memory`:
   the loaders' disk cache keeps a season for a day, so it could answer with the `nfl_model_pbp` from before a rebuild.
 - `espn_nfl_adv_passing`'s `xComp` / `xCompPct` / `CPOE` / `CPOE_att` come from `nfl_espn_build/native_cpoe.py`: at
   build time each ESPN attempt takes its `cp` from the `nfl_model_pbp` row of the same play (2006 on). CPOE averages

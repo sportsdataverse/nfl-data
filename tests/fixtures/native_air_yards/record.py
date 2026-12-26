@@ -13,6 +13,7 @@ module asks for.
 * 2011_09_BAL_PIT, 2009_17_NYG_MIN: the ESPN event ids do not end in GSIS play ids.
 * 2008_02_PHI_DAL: nor here, and ESPN's plays are out of order.
 * 2012_04_OAK_DEN: play ids, but ESPN flags the wrong throws as complete.
+* 2009_13_TB_CAR: ESPN and the NFL disagree on one of Antonio Bryant's catches.
 * 2007_15_IND_OAK: the NFL charted under half of its throws.
 * 2026_PRE1_DET_CIN: a 2026 preseason game, not in the native season.
 """
@@ -30,7 +31,7 @@ BASE = "https://github.com/sportsdataverse/sportsdataverse-data/releases/downloa
 GAMES = {
     2007: ["2007_15_IND_OAK"],
     2008: ["2008_02_PHI_DAL"],
-    2009: ["2009_17_NYG_MIN"],
+    2009: ["2009_13_TB_CAR", "2009_17_NYG_MIN"],
     2011: ["2011_09_BAL_PIT", "2011_10_BUF_DAL"],
     2012: ["2012_04_OAK_DEN"],
     2025: ["2025_02_CLE_BAL"],

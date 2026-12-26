@@ -12,7 +12,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 from nfl_espn_build import build, cli, native_air_yards, native_cpoe
-from nfl_espn_build.native_air_yards import COLUMNS, DATASETS, attach_native_air_yards
+from nfl_espn_build.native_air_yards import BOXES, COLUMNS, DATASETS, attach_native_air_yards
 from nfl_espn_build.native_cpoe import NativeGamesLate, NativeMatchError, NativeSeasonMissing
 
 FIX = Path(__file__).parent / "fixtures" / "native_air_yards"
@@ -92,6 +92,44 @@ def test_completed_air_yards_count_the_nfls_completions(games, native):
     got = sum(r["CompAirYds"] or 0 for r in final["advBoxScore"]["pass"])
     espn = sum(p["air_yards"] or 0 for p in _attempts(final) if p["completion"])
     assert got == caught["air_yards"].sum() != espn
+
+
+def test_a_share_of_receiving_yards_needs_the_same_completions(games, native):
+    """The NFL's completed air yards over ESPN's receiving yards: empty where the two count different catches."""
+    seen = set()
+    for game in ("2009_13_TB_CAR", "2012_04_OAK_DEN", "2025_02_CLE_BAL"):
+        final = _fill(games[game], native)
+        caught = set(
+            native.filter((pl.col("game_id") == game) & pl.col("completion"))["play_id"].to_list()
+        )
+        for box, player in BOXES.items():
+            for row in final["advBoxScore"][box]:
+                mine = [
+                    p
+                    for p in _attempts(final)
+                    if (p["pos_team"], p[player]) == (row["pos_team"], row[player])
+                ]
+                yards = sum(p["yds_receiving"] or 0 for p in mine)
+                if row[player] is None or row["CompAirYds"] is None or not yards:
+                    continue
+                same = all(
+                    bool(p["completion"]) == (native_cpoe._play_id(final["id"], p) in caught)
+                    for p in mine
+                )
+                if same:
+                    assert row["AirYdsPct"] == pytest.approx(row["CompAirYds"] / yards, abs=0.0051)
+                else:
+                    assert row["AirYdsPct"] is None
+                    assert row["AirYds"] is not None and row["YAC"] is not None
+                seen.add((box, same))
+    assert seen == {(b, s) for b in BOXES for s in (True, False)}
+    # 102 completed air yards by the NFL's count, a 40-yard catch ESPN lacks among them, over ESPN's 78 yards
+    bryant = next(
+        r
+        for r in games["2009_13_TB_CAR"]["advBoxScore"]["receiver"]
+        if r["receiver_player_name"] == "A.Bryant"
+    )
+    assert (bryant["CompAirYds"], bryant["AirYdsPct"]) == (102, None)
 
 
 def test_an_uncharted_throw_of_a_filled_game_has_no_air_yards(games, native):
@@ -208,19 +246,51 @@ def _copies(final: dict, native: pl.DataFrame, n: int) -> tuple[list[dict], pl.D
 
 
 def test_a_season_that_lost_its_charting_fails_past_the_grace_period(games, native, caplog):
+    def without(first: str) -> pl.DataFrame:
+        return season.with_columns(air_yards=pl.when(pl.col("game_id") < first).then("air_yards"))
+
     finals, season = _copies(games["2025_02_CLE_BAL"], native, 14)
-    bare = season.with_columns(
-        air_yards=pl.when(pl.col("game_id") != "2025_02_G13").then("air_yards")
-    )
-    with pytest.raises(NativeMatchError, match="floor 97%") as failed:
-        attach_native_air_yards(finals, 2025, bare, NOW)
+    with pytest.raises(NativeMatchError, match="floor 97%, with 3 games") as failed:
+        attach_native_air_yards(finals, 2025, without("2025_02_G11"), NOW)
     assert not isinstance(failed.value, NativeGamesLate)  # a daily run holds the files
-    # the same gap in a game of yesterday is only late
+    # one or two games the NFL left uncharted are late instead: a daily run publishes the others
+    for first, n in (("2025_02_G12", 2), ("2025_02_G13", 1)):
+        finals, _ = _copies(games["2025_02_CLE_BAL"], native, 14)
+        with pytest.raises(NativeGamesLate, match=f"floor 97%, with {n} games"):
+            attach_native_air_yards(finals, 2025, without(first), NOW)
+        assert [set(_sources(f)) for f in finals] == [{"nfl"}] * (14 - n) + [{"espn", None}] * n
+    # nothing at all when the game was yesterday's
+    bare = without("2025_02_G13")
+    assert [r.levelname for r in caplog.records] == ["WARNING"] * 3
+    caplog.clear()
     finals, _ = _copies(games["2025_02_CLE_BAL"], native, 14)
     finals[-1]["header"]["competitions"][0]["date"] = (NOW - timedelta(days=1)).isoformat()
     attach_native_air_yards(finals, 2025, bare, NOW)
     assert set(_sources(finals[-1])) == {"espn", None}
-    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
+def test_one_uncharted_game_does_not_hide_a_worse_gap(games, native, monkeypatch):
+    one = pl.col("game_id") == "2025_02_G13"
+    # throws missing across the other games too, each still over a game's own floor
+    finals, season = _copies(games["2025_02_CLE_BAL"], native, 14)
+    thin = season.with_columns(
+        air_yards=pl.when(~one & (pl.col("play_id").rank("dense").over("game_id") % 10 != 0)).then(
+            "air_yards"
+        )
+    )
+    with pytest.raises(NativeMatchError, match="with 1 games") as failed:
+        attach_native_air_yards(finals, 2025, thin, NOW)
+    assert not isinstance(failed.value, NativeGamesLate)
+    # a season cut short beside it
+    monkeypatch.setattr(native_cpoe, "MAX_LATE_GAMES", 2)
+    finals, season = _copies(games["2025_02_CLE_BAL"], native, 17)
+    short = season.filter(pl.col("game_id") < "2025_02_G14").with_columns(
+        air_yards=pl.when(~one).then("air_yards")
+    )
+    with pytest.raises(NativeMatchError, match="no plays for 3 games") as failed:
+        attach_native_air_yards(finals, 2025, short, NOW)
+    assert not isinstance(failed.value, NativeGamesLate)
 
 
 def test_a_few_late_games_are_late_and_more_are_a_season_cut_short(games, native, monkeypatch):

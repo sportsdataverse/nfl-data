@@ -92,6 +92,31 @@ def test_derived_drives(event, drive, team, result, plays, yards):
     assert (got["offensivePlays"], got["yards"]) == (plays, yards)
 
 
+def _record(d: dict) -> list:
+    ends = [[d[k]["text"], d[k]["yardLine"], d[k]["period"]["number"]] for k in ("start", "end")]
+    clocks = [d[k]["clock"]["displayValue"] for k in ("start", "end")]
+    took = d["timeElapsed"]["displayValue"]
+    return [
+        d["team"]["id"],
+        d["result"],
+        d["offensivePlays"],
+        d["yards"],
+        d["isScore"],
+        *ends,
+        *clocks,
+        took,
+    ]
+
+
+def test_every_derived_drive_keeps_its_record():
+    """All six games' drives as built on December 26, 2026, when the rules were checked against ESPN's own
+    drives of 2004. A change here is a change in the published files: look at it, then save the new records.
+    """
+    want = json.loads((ROOT / "core_drives.json").read_text(encoding="utf-8"))
+    got = {str(g): {str(n): _record(d) for n, d in _drives(g).items()} for g in core_plays.GAMES}
+    assert got == want
+
+
 def test_a_drive_over_a_quarter_break_keeps_its_length():
     # 0:20 of the third quarter to 11:10 of the fourth
     assert _drives(241010017)[26]["timeElapsed"] == {"displayValue": "4:10"}
@@ -116,6 +141,8 @@ def test_the_three_corrections():
         (1, 97),
         (2, 97),
     ]
+    penalty = plays["2410100182210"]
+    assert penalty["end"]["yardsToEndzone"] == incompletion["end"]["yardsToEndzone"] == 3
     assert incompletion["end"]["team"]["id"] == touchdown["start"]["team"]["id"] == "18"
     # and nothing else is touched
     changed = {
@@ -163,7 +190,9 @@ def test_the_game_builds_and_a_cached_stub_does_not_stand(tmp_path):
     process.write_final(path, {k: v for k, v in final.items() if k != "core_rev"})
     assert not process.final_is_current(path)
     with pytest.raises(ValueError, match="stale"):
-        process.load_season_finals(tmp_path, 2004, strict=True)
+        process.load_season_finals(
+            tmp_path, 2004
+        )  # not strict: a cut must not lose the game quietly
     # the stamp is asked of these games only
     process.write_final(path, {**{k: v for k, v in final.items() if k != "core_rev"}, "id": 1})
     assert process.final_is_current(path)

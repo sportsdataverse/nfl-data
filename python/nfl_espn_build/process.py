@@ -459,7 +459,9 @@ def load_season_finals(
         # result. This game is required even for cuts without --gate-season.
         if not _recovery_is_current(final):
             raise ValueError(f"{phi_was.EVENT}: stale recovery source, reprocess 2014")
-        if final.get("processing_version") != processing_version() or not _core_is_current(final):
+        if not _core_is_current(final):  # nor these: without them a cut would lose the whole game
+            raise ValueError(f"{final['id']}: stale core play rebuild, reprocess {season}")
+        if final.get("processing_version") != processing_version():
             stale += 1
             continue
         out.append(final)

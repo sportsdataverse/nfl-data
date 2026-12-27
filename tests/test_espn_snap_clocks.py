@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import polars as pl
 import pytest
 import sportsdataverse.nfl as sdv_nfl
 from nfl_espn_build import cli, nfl_feed, phi_was, process
 from nfl_espn_build.ingest import EspnStore
 from sportsdataverse.errors import NoDataError
-from sportsdataverse.nfl import nfl_pbp
 
 FIX = Path(__file__).parent / "fixtures" / "espn_nfl"
 EVENT, GAME_ID = 401772510, "2025_01_DAL_PHI"
@@ -63,8 +63,6 @@ def _unpublished(season):
 def test_the_feeds_clocks_reach_the_processor(season):
     final, seen, _ = season(lambda s: {GAME_ID: ROWS})
     assert seen == [SNAPS] and final["snap_clocks"] == 8
-    if not hasattr(nfl_pbp, "_scoring_snap_clock"):
-        pytest.skip("this sportsdataverse-py is older than snap_clocks= and ignores it")
     got = {p["id"]: (p["clock.minutes"], p["clock.seconds"]) for p in final["plays"]}
     want = {int(f"{EVENT}{pid}"): (int(t[:2]), int(t[3:])) for pid, (_, t) in SNAPS.items()}
     assert {i: got[i] for i in want} == want
@@ -98,6 +96,52 @@ def test_more_or_corrected_clocks_rebuild_the_final(season):
         final, seen, _ = season(lambda s, rows=rows: {GAME_ID: rows})
         assert len(seen) == n and final["snap_clocks"] == len(rows) == len(seen[-1])
     assert seen[-1][547] == (1, "06:01")
+
+
+def test_strict_requires_a_mapped_final_to_have_clocks_even_with_a_cache(
+    season, monkeypatch, tmp_path
+):
+    final, seen, _ = season(lambda s: {})
+    assert final["snap_clocks"] == 0
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    _, _, tally = season(lambda s: {"2025_01_KC_LAC": ROWS})
+    assert tally.get("failed") == 1 and len(seen) == 1
+    with pytest.raises(ValueError, match="missing or stale snap clocks"):
+        process.load_season_finals(tmp_path, 2025, store=EspnStore(str(FIX)))
+    final, _, tally = season(lambda s: {GAME_ID: ROWS})
+    assert tally["processed"] == 1 and final["snap_clocks"] == 8
+
+
+def test_strict_rechecks_the_cache_against_the_current_feed(season, monkeypatch, tmp_path):
+    final, _, _ = season(lambda s: {GAME_ID: ROWS})
+    store = EspnStore(str(FIX))
+    path = process.final_path(tmp_path, 2025, EVENT)
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    assert process.load_season_finals(tmp_path, 2025, store=store)[0]["snap_clocks"] == 8
+    process.write_final(path, final | {"snap_clocks_rev": None})
+    with pytest.raises(ValueError, match="stale snap clocks"):
+        process.load_season_finals(tmp_path, 2025, store=store)
+    process.write_final(path, final)
+    fewer = {k: v for k, v in ROWS.items() if k != 247}
+    monkeypatch.setattr(nfl_feed, "feed_rows", lambda s: {GAME_ID: fewer})
+    assert not process.final_is_current(path, nfl_feed.snap_clocks(2025)[GAME_ID])
+    with pytest.raises(ValueError, match="stale snap clocks"):
+        process.load_season_finals(tmp_path, 2025, store=store)
+
+
+def test_ambiguous_and_malformed_rows_leave_other_clocks_intact(monkeypatch):
+    # Replay the eight DAL-PHI feed rows with one duplicated key and one malformed clock.
+    rows = [row | {"game_id": GAME_ID} for row in ROWS.values()]
+    rows.append(rows[0] | {"time": None})
+    rows[1]["time"] = "05:61"
+    rows[2]["qtr"] = 99.0
+    monkeypatch.setattr(sdv_nfl, "load_nfl_pbp", lambda *a, **kw: pl.DataFrame(rows))
+    nfl_feed.feed_rows.cache_clear()
+    try:
+        clocks = nfl_feed.snap_clocks(2025)
+        assert clocks[GAME_ID] == {k: v for k, v in SNAPS.items() if k not in (247, 547, 907)}
+    finally:
+        nfl_feed.feed_rows.cache_clear()
 
 
 def test_the_order_of_the_clocks_does_not_change_their_hash():

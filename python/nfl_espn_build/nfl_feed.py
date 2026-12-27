@@ -97,6 +97,17 @@ def feed_rows(season: int) -> dict[str, dict[int, dict[str, Any]]]:
         "yardline_100",
         "qtr",
     )
+    if season >= 2014:
+        # A clock needs no text. Exclude ambiguous play keys even when one copy has no time.
+        import polars as pl
+
+        df = df.select("game_id", "play_id", "qtr", "time")
+        df = df.filter(~pl.struct("game_id", "play_id").is_duplicated())
+        for row in df.drop_nulls().iter_rows(named=True):
+            pid = row["play_id"]
+            if isinstance(pid, (int, float)) and 0 < pid < 10**10 and pid == int(pid):
+                out.setdefault(row["game_id"], {})[int(pid)] = row
+        return out
     for r in df.select(cols).iter_rows(named=True):
         if r["play_id"] is not None and r["desc"]:
             out.setdefault(r["game_id"], {})[int(r["play_id"])] = r
@@ -248,7 +259,15 @@ def snap_clocks(season: int) -> dict[str, dict[int, tuple[int, str]]]:
         log.warning("season %s: no snap clocks (%s); scoring plays keep ESPN's clock", season, exc)
         return {}
     return {
-        game: {pid: (int(r["qtr"]), r["time"]) for pid, r in rows.items() if r["qtr"] and r["time"]}
+        game: {
+            pid: (int(r["qtr"]), r["time"])
+            for pid, r in rows.items()
+            if isinstance(r["qtr"], (int, float))
+            and 1 <= r["qtr"] <= 6  # regulation and up to double overtime
+            and r["qtr"] == int(r["qtr"])
+            and isinstance(r["time"], str)
+            and re.fullmatch(r"(?:(?:0?[0-9]|1[0-4]):[0-5][0-9]|15:00)", r["time"])
+        }
         for game, rows in games.items()
     }
 

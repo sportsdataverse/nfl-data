@@ -273,7 +273,7 @@ def final_is_current(path: Path, clocks: dict[int, tuple[int, str]] | None = Non
     re-checks the summary, so a game whose play text arrives later gets processed.
     Nor is a feed-season final from before the NFL feed's fill or from an older one
     (``FEED_REV``); a feed that fails to load raises, so no final is written without it.
-    Nor is a final built with other snap clocks than the NFL's ``clocks`` now, unless it had more of them
+    Nor is a final built with other snap clocks than the NFL's ``clocks`` now, unless a daily run had more
     (a feed that lost some does not cost the game its clocks).
     Nor is one of the :data:`core_plays.GAMES` built before its play list was restored.
     """
@@ -287,8 +287,11 @@ def final_is_current(path: Path, clocks: dict[int, tuple[int, str]] | None = Non
         and not final.get("box_only")
         and (final.get("season") not in FEED_TEXT_SEASONS or final.get("feed_rev") == FEED_REV)
         and (
-            (final.get("snap_clocks") or 0) > len(clocks or {})
-            or final.get("snap_clocks_rev") == clocks_rev(clocks)
+            (not strict_inputs() and (final.get("snap_clocks") or 0) > len(clocks or {}))
+            or (
+                (final.get("snap_clocks") or 0) == len(clocks or {})
+                and final.get("snap_clocks_rev") == clocks_rev(clocks)
+            )
         )
         and _core_is_current(final)
     )
@@ -430,6 +433,18 @@ def process_season(
             return {"failed": 1}
         clocks, unread = {}, True  # a game built now keeps ESPN's clock on its scoring plays; the caller exits non-zero
     events = [ev | {"snap_clocks": clocks.get(ev.get("game_id"))} for ev in store.season_events(season)]
+    if season >= 2014 and strict_inputs():
+        missing = [
+            ev["game_id"]
+            for ev in events
+            if ev.get("status") == "STATUS_FINAL"
+            and ev.get("season_type") in (2, 3)
+            and ev.get("game_id")
+            and not ev["snap_clocks"]
+        ]
+        if missing:
+            log.error("season %s: no usable snap clocks for %s", season, missing[:5])
+            return {"failed": len(missing)}
     todo = [
         ev
         for ev in events
@@ -526,6 +541,12 @@ def load_season_finals(
         events = store.season_events(season)
         if out and not any(ev.get("status") for ev in events):
             raise ValueError(f"no crosswalk rows for {season}: cannot tell if a game is missing")
+        current_clocks = None
+        if season >= 2014 and strict_inputs():
+            try:
+                current_clocks = snap_clocks(season)
+            except Exception as exc:  # noqa: BLE001 -- hold this season as in process_season
+                raise ValueError(f"{season}: unreadable NFL snap clocks") from exc
         for ev in events:
             event_id = int(ev["espn_event_id"])
             status, kickoff = ev.get("status"), ev.get("kickoff_utc")
@@ -535,6 +556,16 @@ def load_season_finals(
                 plays = len(final.get("plays") or [])
                 cut_off = plays < MIN_PLAYS or final["qa"].get("status") == NO_PLAYS_FRAME
                 game = ev.get("game_id") and ev.get("season_type") in (2, 3)  # not a Pro Bowl
+                # A strict --no-process cut can see a daily cache built during a feed outage.
+                if game and (finished or stuck) and current_clocks is not None:
+                    clocks = current_clocks.get(ev["game_id"])
+                    if (
+                        not clocks
+                        or final.get("snap_clocks") != len(clocks)
+                        or final.get("snap_clocks_rev") != clocks_rev(clocks)
+                    ):
+                        lost.append(f"{event_id} missing or stale snap clocks")
+                        continue
                 if cut_off and stuck and game and season >= MIN_PLAYS_FIRST_SEASON:
                     lost.append(f"{event_id} {plays} plays")
                 continue

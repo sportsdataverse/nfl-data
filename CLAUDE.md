@@ -235,8 +235,10 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
 - `espn_nfl_pbp` starts a scoring play of 2014 on at the NFL's snap clock: ESPN stamps it with the clock at the end of the
   play. `nfl_feed.snap_clocks` reads `qtr` / `time` from `nfl_model_pbp` once per season and `process.py` passes them to
-  `NFLPlayProcess(snap_clocks=)`, which an older sdv-py ignores. A game with no native rows keeps ESPN's clock. A cached
-  final built with other clocks than there are now is rebuilt, unless it had more. When the native season cannot be read, a
+  `NFLPlayProcess(snap_clocks=)`, which an older sdv-py ignores. A game with no usable native rows keeps ESPN's clock in a daily run.
+  A strict run holds the season if a finished, mapped regular-season or playoff game lacks clocks.
+  Duplicate play IDs and invalid clocks are ignored without losing valid clocks in that game. A cached
+  final built with other clocks than there are now is rebuilt, unless a daily run had more. Strict cuts verify the count and digest against the current feed. When the native season cannot be read, a
   daily run builds on ESPN's clock and ends with exit 3; the next good run repairs it. A strict one fails the season. No `SCHEMA_REV` bump: `nfl_model_pbp` does not move.
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every

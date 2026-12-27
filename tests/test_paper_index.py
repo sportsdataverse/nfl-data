@@ -329,8 +329,9 @@ def test_the_last_regular_week_is_in_and_the_playoff_game_is_not(tmp_path, games
 
 
 class _Resp:
-    def __init__(self, status: int, frame: pl.DataFrame | None = None):
+    def __init__(self, status: int, frame: pl.DataFrame | None = None, **headers: str):
         self.status_code, self.content = status, b""
+        self.headers = {k.replace("_", "-"): v for k, v in headers.items()}
         if frame is not None:
             buf = io.BytesIO()
             frame.write_parquet(buf)
@@ -369,6 +370,33 @@ def test_a_replaced_espn_pbp_is_waited_for(monkeypatch):
     with pytest.raises(AssetMissing, match="play_by_play_2022"):
         stage.load_espn_pbp(SEASON)
     assert waits == list(REPLACING_WAITS)
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_a_rate_limited_read_waits_as_long_as_it_is_told(monkeypatch, status):
+    urls, waits = _answers(
+        monkeypatch, _Resp(status, Retry_After="60"), _Resp(status), _Resp(200, _pbp())
+    )
+    assert stage.load_espn_pbp(SEASON).height == _pbp().height
+    assert waits == [60, 20]  # with no Retry-After, the backoff of the other failures
+
+    urls, waits = _answers(monkeypatch, *[_Resp(status, Retry_After="60")] * 3)
+    with pytest.raises(requests.HTTPError, match=str(status)):
+        stage.load_espn_pbp(SEASON)
+    assert len(urls) == 3 and waits == [60, 60]
+
+    # an hour is not waited for, and asking again sooner would be refused
+    urls, waits = _answers(monkeypatch, _Resp(status, Retry_After="3600"))
+    with pytest.raises(requests.HTTPError, match=str(status)):
+        stage.load_espn_pbp(SEASON)
+    assert len(urls) == 1 and waits == []
+
+
+def test_any_other_client_error_is_final_at_once(monkeypatch):
+    urls, waits = _answers(monkeypatch, _Resp(410))
+    with pytest.raises(requests.HTTPError, match="410"):
+        stage.load_espn_pbp(SEASON)
+    assert len(urls) == 1 and waits == []
 
 
 def _stage_06_without_espn(tmp_path, monkeypatch) -> tuple[list[str], Path]:

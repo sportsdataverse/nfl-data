@@ -65,6 +65,23 @@ def test_eight_passing_stats_still_distinguish_adjusted_qbr_and_rating():
     ]
 
 
+def test_a_wrong_passer_rating_of_2013_is_empty_in_the_eight_value_layout():
+    game = _passing()
+    stats = game["boxscore"]["players"][0]["statistics"][0]
+    # 330905007 (BAL at DEN), Peyton Manning: the rating is 141.1. The second line is right.
+    lines = [
+        ["27/42", "462", "11.0", "7", "0", "3-17", "86.3", "72.9"],
+        ["1/1", "7", "7.0", "0", "0", "0-0", "50.0", "95.8"],
+    ]
+    for athlete, line in zip(stats["athletes"], lines, strict=True):
+        athlete["stats"] = line
+    frame = reshape_player_box(game)
+    assert frame.select("passingYards", "adjQBR", "QBRating").rows() == [
+        ("462", "86.3", None),
+        ("7", "50.0", "95.8"),
+    ]
+
+
 @pytest.mark.parametrize("field", ["name", "keys", "labels"])
 def test_an_unknown_layout_remains_positional(field):
     game = _passing()

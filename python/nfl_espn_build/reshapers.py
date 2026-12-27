@@ -107,7 +107,7 @@ def reshape_team_box(game: dict[str, Any]) -> pl.DataFrame:
 
 # --- player_box -----------------------------------------------------------
 # Some ESPN games (all of 2002-2005, at most 9 a season in 2006-2021, 50 in 2026) omit adjusted QBR from
-# the passing values and labels, while the keys still include it. The last value is the passer rating.
+# the passing values and labels, while the keys still include it. The last value is in the passer rating's place.
 _PASSING_KEYS = [
     "completions/passingAttempts",
     "passingYards",

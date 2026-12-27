@@ -163,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
                     tally["failed"],
                 )
                 continue
+            if tally.get("no_clocks"):  # published on ESPN's clock; the exit code says to run it again
+                held.append(f"snap clocks {season}")
         try:
             written = build_season(
                 datasets, season, cache_dir=args.cache_dir, out=args.out, store=store, held=held

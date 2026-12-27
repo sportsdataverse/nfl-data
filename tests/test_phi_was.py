@@ -79,9 +79,10 @@ def test_recovery(tmp_path):
         2014,
     ).sort("team_id")
     assert games.select("team_id", "won").rows() == [(21, False), (28, True)]
-    # Offline replay of the captured Core page, matched on the other 15 games that week.
+    # Offline replay of the captured Core page, matched on the other 15 games that week. It was 0.25728 while
+    # the eight scores whose text has the snap clock started at ESPN's end clock (sportsdataverse-py #2165).
     assert games["paper_share"].to_list() == pytest.approx(
-        [0.25727916246848465, 0.7427208375315154], abs=1e-9, rel=0
+        [0.2573608367980275, 0.7426391632019725], abs=1e-9, rel=0
     )
 
 

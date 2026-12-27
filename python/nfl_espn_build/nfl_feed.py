@@ -26,9 +26,13 @@ over the whole game).
 from __future__ import annotations
 
 import functools
+import hashlib
+import json
 import logging
 import re
 from typing import Any
+
+from nfl_espn_build.config import strict_inputs
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +97,19 @@ def feed_rows(season: int) -> dict[str, dict[int, dict[str, Any]]]:
         "yardline_100",
         "qtr",
     )
+    if season >= 2014:
+        # A clock needs no text. Exclude ambiguous play keys even when one copy has no time.
+        import polars as pl
+
+        df = df.select("game_id", "play_id", "qtr", "time")
+        df = df.filter(~pl.struct("game_id", "play_id").is_duplicated())
+        for row in df.drop_nulls().iter_rows(named=True):
+            pid = row["play_id"]
+            if isinstance(pid, (int, float)) and 0 < pid < 10**10 and pid == int(pid):
+                out.setdefault(row["game_id"], {})[int(pid)] = row
+        if not out:
+            raise ValueError(f"nfl_model_pbp {season}: no unambiguous snap clocks")
+        return out
     for r in df.select(cols).iter_rows(named=True):
         if r["play_id"] is not None and r["desc"]:
             out.setdefault(r["game_id"], {})[int(r["play_id"])] = r
@@ -222,6 +239,121 @@ def fill_play_text(summary: dict[str, Any], rows: dict[int, dict[str, Any]]) -> 
                 if not isinstance(p, dict) or (p.get("type") or {}).get("text") or p.get("text")
             ]
     return len(match)
+
+
+def snap_clocks(season: int) -> dict[str, dict[int, tuple[int, str]]]:
+    """``{nflverse game_id: {play_id: (qtr, "MM:SS")}}``, the NFL's clock at each snap; ``{}`` before 2014.
+
+    From 2014 on ESPN stamps a scoring play with the clock at its end, and the processor takes the
+    snap clock from here (``NFLPlayProcess(snap_clocks=)``). Raises when the season cannot be read.
+    A season that is not published yet (August to week 1) leaves ESPN's clock, but raises under
+    ``SDV_PY_MODELS_STRICT``: a reprocess covers published seasons only.
+    """
+    from sportsdataverse.errors import NoDataError
+
+    if int(season) < 2014:
+        return {}
+    try:
+        games = feed_rows(int(season))
+    except NoDataError as exc:
+        if strict_inputs():
+            raise
+        log.warning("season %s: no snap clocks (%s); scoring plays keep ESPN's clock", season, exc)
+        return {}
+    clocks = {
+        game: {
+            pid: (int(r["qtr"]), r["time"])
+            for pid, r in rows.items()
+            if isinstance(r["qtr"], (int, float))
+            and 1 <= r["qtr"] <= 6  # regulation and up to double overtime
+            and r["qtr"] == int(r["qtr"])
+            and isinstance(r["time"], str)
+            and re.fullmatch(r"(?:(?:0?[0-9]|1[0-4]):[0-5][0-9]|15:00)", r["time"])
+        }
+        for game, rows in games.items()
+    }
+    if games and not any(clocks.values()):
+        raise ValueError(f"nfl_model_pbp {season}: no usable snap clocks")
+    return clocks
+
+
+# ESPN gave the ten scores of 2014 OAK-SEA its own IDs. Verify the exact capture
+# and independent non-scoring matches in each quarter before allowing text fallback.
+_OAK_SEA_SCORES = {
+    400554385101908901,
+    400554385101959201,
+    400554385101999901,
+    400554385102877501,
+    400554385102994501,
+    400554385103864701,
+    400554385103974101,
+    400554385104854901,
+    400554385104908001,
+    400554385104999903,
+}
+
+
+def score_clocks_covered(
+    event_id: int,
+    game_id: str,
+    final: dict[str, Any],
+    clocks: dict[int, tuple[int, str]],
+) -> bool:
+    """Check the result of the processor's same-quarter and monotonic clock guards."""
+    plays = final.get("plays") or []
+    expected = {
+        int(f"{event_id}{pid}"): (qtr, *map(int, clock.split(":")))
+        for pid, (qtr, clock) in clocks.items()
+    }
+    scores, matched, periods = set(), set(), set()
+    for play in plays:
+        pid = play.get("id")
+        start = (play.get("period.number"), play.get("clock.minutes"), play.get("clock.seconds"))
+        if play.get("scoringPlay"):
+            scores.add(pid)
+            if expected.get(pid) == start:
+                matched.add(pid)
+        elif expected.get(pid) == start:
+            periods.add(start[0])
+    if not scores:
+        from sportsdataverse.validation.pbp_invariants import header_final_score
+
+        # Only an independently confirmed scoreless game needs no scoring flags.
+        scoreboard = header_final_score(final)
+        if (
+            scoreboard == (0, 0)
+            and not final.get("scoringPlays")
+            and not any(
+                play.get(key) not in (None, 0, "0")
+                for play in plays
+                for key in ("homeScore", "awayScore", "end.homeScore", "end.awayScore")
+            )
+        ):
+            return True
+        log.warning("event %s: no scoring flags, header score %s", event_id, scoreboard)
+        return False
+    if scores == matched:
+        return True
+    log.warning(
+        "event %s (%s): %d of %d scores lack a matching NFL snap clock",
+        event_id,
+        game_id,
+        len(scores - matched),
+        len(scores),
+    )
+    return bool(matched) or (
+        event_id == 400554385
+        and game_id == "2014_09_OAK_SEA"
+        and scores == _OAK_SEA_SCORES
+        and periods == {1, 2, 3, 4}
+    )
+
+
+def clocks_rev(clocks: dict[int, tuple[int, str]] | None) -> str | None:
+    """A short hash of one game's snap clocks, None without any."""
+    if not clocks:
+        return None
+    return hashlib.sha256(json.dumps(sorted(clocks.items())).encode()).hexdigest()[:12]
 
 
 def apply_feed_text(summary: dict[str, Any], season: int, nflverse_game_id: str | None) -> int:

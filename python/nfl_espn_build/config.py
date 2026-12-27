@@ -153,12 +153,15 @@ from importlib import metadata
 #:     #2037 reads an overturned pass as ruled and starts 2005 midfield snaps at the 50. #2080 counts ties, and #2086 gives
 #:     target depth from the NFL's air yards (nfl-data #154).
 #:     Rebuild nfl_team_summaries (stage 06) after the ESPN files: deserved_wins and the luck columns read ``havoc``.
+#:     Still 17: scoring plays of 2014 on start at the NFL's snap clock in espn_nfl_* (``nfl_feed.snap_clocks``), so their
+#:     EPA and win probability move a little. nfl_model_pbp does not move.
 SCHEMA_REV = 17
 
 
 def strict_inputs() -> bool:
     """``SDV_PY_MODELS_STRICT`` is on, as in the reprocess scripts: an input that cannot be read fails the
-    season. The daily jobs leave it off and publish without the columns that input feeds."""
+    season. The daily jobs leave it off and publish without the columns that input feeds (or, without the
+    NFL's snap clocks, with ESPN's clock on scoring plays)."""
     return os.environ.get("SDV_PY_MODELS_STRICT", "").strip().lower() in ("1", "true", "yes")
 
 

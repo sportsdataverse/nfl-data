@@ -179,7 +179,10 @@ def _replace_key(frame: pl.DataFrame, column: str, before: int, after: int) -> p
 
 
 def process_ordered(
-    summary: dict[str, Any], participants: pl.DataFrame, odds: dict[str, Any] | None
+    summary: dict[str, Any],
+    participants: pl.DataFrame,
+    odds: dict[str, Any] | None,
+    snap_clocks: dict[int, tuple[int, str]] | None = None,
 ):
     """Apply a private sort key without changing any exported ESPN identity."""
     from sportsdataverse.nfl import NFLPlayProcess
@@ -200,6 +203,7 @@ def process_ordered(
         participants=_replace_key(participants, "play_id", _ERTZ, _SORT_KEY),
         join_participants=False,
         odds_override=odds,
+        snap_clocks=snap_clocks,
     )
     proc.espn_nfl_pbp(summary=working)
     result = proc.run_processing_pipeline()

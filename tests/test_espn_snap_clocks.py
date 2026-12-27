@@ -144,6 +144,15 @@ def test_ambiguous_and_malformed_rows_leave_other_clocks_intact(monkeypatch):
         nfl_feed.feed_rows.cache_clear()
 
 
+def test_a_published_feed_with_no_usable_times_follows_the_outage_path(season, monkeypatch):
+    malformed = {pid: row | {"time": "15:99"} for pid, row in ROWS.items()}
+    final, _, tally = season(lambda s: {GAME_ID: malformed})
+    assert final["snap_clocks"] == 0 and tally["no_clocks"] == 1
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    _, _, tally = season(lambda s: {GAME_ID: malformed})
+    assert tally["failed"] == 1
+
+
 def test_the_order_of_the_clocks_does_not_change_their_hash():
     assert nfl_feed.clocks_rev(SNAPS) == nfl_feed.clocks_rev(dict(reversed(SNAPS.items())))
     assert nfl_feed.clocks_rev({}) is None

@@ -4,6 +4,7 @@ import gzip
 import json
 from pathlib import Path
 
+import polars as pl
 import pytest
 from nfl_espn_build.reshapers import reshape_player_box
 
@@ -37,7 +38,8 @@ def test_passing_without_qbr_keeps_all_seven_values_and_their_names():
     ]
     assert frame.select(keys).rows() == expected
     assert frame.select([f"stat_{i}" for i in range(1, 8)]).rows() == expected
-    assert "adjQBR" not in frame or frame["adjQBR"].null_count() == 2
+    assert frame["adjQBR"].null_count() == 2
+    assert frame.schema["adjQBR"] == pl.String
 
 
 def test_eight_passing_stats_still_distinguish_adjusted_qbr_and_rating():

@@ -107,6 +107,8 @@ def feed_rows(season: int) -> dict[str, dict[int, dict[str, Any]]]:
             pid = row["play_id"]
             if isinstance(pid, (int, float)) and 0 < pid < 10**10 and pid == int(pid):
                 out.setdefault(row["game_id"], {})[int(pid)] = row
+        if not out:
+            raise ValueError(f"nfl_model_pbp {season}: no unambiguous snap clocks")
         return out
     for r in df.select(cols).iter_rows(named=True):
         if r["play_id"] is not None and r["desc"]:
@@ -258,7 +260,7 @@ def snap_clocks(season: int) -> dict[str, dict[int, tuple[int, str]]]:
             raise
         log.warning("season %s: no snap clocks (%s); scoring plays keep ESPN's clock", season, exc)
         return {}
-    return {
+    clocks = {
         game: {
             pid: (int(r["qtr"]), r["time"])
             for pid, r in rows.items()
@@ -270,6 +272,9 @@ def snap_clocks(season: int) -> dict[str, dict[int, tuple[int, str]]]:
         }
         for game, rows in games.items()
     }
+    if games and not any(clocks.values()):
+        raise ValueError(f"nfl_model_pbp {season}: no usable snap clocks")
+    return clocks
 
 
 def clocks_rev(clocks: dict[int, tuple[int, str]] | None) -> str | None:

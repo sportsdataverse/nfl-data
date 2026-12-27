@@ -145,7 +145,7 @@ def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
                         and len(vals) == len(_PASSING_WITHOUT_QBR)
                     ):
                         # Keep the positional fields as well for existing readers.
-                        row.update(zip(keys[:-2] + ["QBRating"], vals, strict=True))
+                        row.update(zip(keys, [*vals[:-1], None, vals[-1]], strict=True))
                 else:
                     row = {}
                 row["category"] = cname
@@ -156,7 +156,11 @@ def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
                 rows.append(row)
     if not rows:
         return pl.DataFrame()
-    return stamp_identity(pl.from_dicts(rows, infer_schema_length=None), game, week=True)
+    frame = pl.from_dicts(rows, infer_schema_length=None)
+    if "adjQBR" in frame and frame.schema["adjQBR"] == pl.Null:
+        # A cut made entirely from games without adjusted QBR keeps its usual string schema.
+        frame = frame.with_columns(pl.col("adjQBR").cast(pl.String))
+    return stamp_identity(frame, game, week=True)
 
 
 # --- drives ---------------------------------------------------------------

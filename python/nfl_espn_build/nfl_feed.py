@@ -277,6 +277,60 @@ def snap_clocks(season: int) -> dict[str, dict[int, tuple[int, str]]]:
     return clocks
 
 
+# ESPN gave the ten scores of 2014 OAK-SEA its own IDs. Verify the exact capture
+# and independent non-scoring matches in each quarter before allowing text fallback.
+_OAK_SEA_SCORES = {
+    400554385101908901,
+    400554385101959201,
+    400554385101999901,
+    400554385102877501,
+    400554385102994501,
+    400554385103864701,
+    400554385103974101,
+    400554385104854901,
+    400554385104908001,
+    400554385104999903,
+}
+
+
+def score_clocks_covered(
+    event_id: int,
+    game_id: str,
+    plays: list[dict[str, Any]],
+    clocks: dict[int, tuple[int, str]],
+) -> bool:
+    """Check the result of the processor's same-quarter and monotonic clock guards."""
+    expected = {
+        int(f"{event_id}{pid}"): (qtr, *map(int, clock.split(":")))
+        for pid, (qtr, clock) in clocks.items()
+    }
+    scores, matched, periods = set(), set(), set()
+    for play in plays:
+        pid = play.get("id")
+        start = (play.get("period.number"), play.get("clock.minutes"), play.get("clock.seconds"))
+        if play.get("scoringPlay"):
+            scores.add(pid)
+            if expected.get(pid) == start:
+                matched.add(pid)
+        elif expected.get(pid) == start:
+            periods.add(start[0])
+    if scores == matched:
+        return True
+    log.warning(
+        "event %s (%s): %d of %d scores lack a matching NFL snap clock",
+        event_id,
+        game_id,
+        len(scores - matched),
+        len(scores),
+    )
+    return bool(matched) or (
+        event_id == 400554385
+        and game_id == "2014_09_OAK_SEA"
+        and scores == _OAK_SEA_SCORES
+        and periods == {1, 2, 3, 4}
+    )
+
+
 def clocks_rev(clocks: dict[int, tuple[int, str]] | None) -> str | None:
     """A short hash of one game's snap clocks, None without any."""
     if not clocks:

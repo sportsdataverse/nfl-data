@@ -237,6 +237,8 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   play. `nfl_feed.snap_clocks` reads `qtr` / `time` from `nfl_model_pbp` once per season and `process.py` passes them to
   `NFLPlayProcess(snap_clocks=)`, which an older sdv-py ignores. A game with no usable native rows keeps ESPN's clock in a daily run.
   A strict run holds the season if a finished, mapped regular-season or playoff game lacks clocks.
+  Scoring games also require a matching score clock. The alternate-ID 2014 OAK-SEA scores are allowed
+  only with the known IDs and independent non-scoring matches in every quarter. Partial matches are logged.
   Duplicate play IDs and invalid clocks are ignored without losing valid clocks in that game. A cached
   final built with other clocks than there are now is rebuilt, unless a daily run had more. Strict cuts verify the count and digest against the current feed. When the native season cannot be read, a
   daily run builds on ESPN's clock and ends with exit 3; the next good run repairs it. A strict one fails the season. No `SCHEMA_REV` bump: `nfl_model_pbp` does not move.

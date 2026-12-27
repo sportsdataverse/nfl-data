@@ -91,7 +91,11 @@ def test_a_final_from_before_the_games_clocks_is_rebuilt_once(season):
 
 def test_more_or_corrected_clocks_rebuild_the_final(season):
     late = ROWS | {547: ROWS[547] | {"time": "05:58"}}
-    feeds = [{pid: late[pid] for pid in list(ROWS)[:5]}, late, ROWS]  # five clocks, eight, one corrected
+    feeds = [
+        {pid: late[pid] for pid in list(ROWS)[:5]},
+        late,
+        ROWS,
+    ]  # five clocks, eight, one corrected
     for n, rows in enumerate(feeds, 1):
         final, seen, _ = season(lambda s, rows=rows: {GAME_ID: rows})
         assert len(seen) == n and final["snap_clocks"] == len(rows) == len(seen[-1])
@@ -129,6 +133,57 @@ def test_strict_rechecks_the_cache_against_the_current_feed(season, monkeypatch,
         process.load_season_finals(tmp_path, 2025, store=store)
 
 
+def test_a_strict_cut_requires_scoring_matches_and_keeps_partial_coverage(
+    season, monkeypatch, tmp_path, caplog
+):
+    store = EspnStore(str(FIX))
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    # The real DAL-PHI opening kickoff cannot attest to a single scoring clock.
+    kickoff = {40: {"play_id": 40, "qtr": 1, "time": "15:00"}}
+    season(lambda s: {GAME_ID: kickoff})
+    with pytest.raises(ValueError, match="no matching scoring snap clocks"):
+        process.load_season_finals(tmp_path, 2025, store=store)
+    subset = {pid: row for pid, row in ROWS.items() if pid != 247}
+    season(lambda s: {GAME_ID: subset})
+    assert process.load_season_finals(tmp_path, 2025, store=store)[0]["snap_clocks"] == 7
+    assert "1 of 8 scores lack a matching NFL snap clock" in caplog.text
+
+
+def test_the_oak_sea_exception_requires_its_scores_and_matching_quarters(caplog):
+    # nfl-raw b60cbd17, 2014/400554385.json.gz. All scoring IDs and a matched
+    # non-scoring play per period, with times from model_pbp_2014.parquet.
+    scores = [
+        (101908901, 1, 9, 10),
+        (101959201, 1, 4, 7),
+        (101999901, 1, 0, 0),
+        (102877501, 2, 12, 24),
+        (102994501, 2, 0, 54),
+        (103864701, 3, 13, 52),
+        (103974101, 3, 2, 58),
+        (104854901, 4, 14, 50),
+        (104908001, 4, 9, 19),
+        (104999903, 4, 1, 52),
+    ]
+    anchors = [(54, 1, 15, 0), (1005, 2, 15, 0), (2361, 3, 15, 0), (3372, 4, 15, 0)]
+    plays = [
+        {
+            "id": int(f"400554385{pid}"),
+            "period.number": qtr,
+            "clock.minutes": mins,
+            "clock.seconds": secs,
+            "scoringPlay": scoring,
+        }
+        for rows, scoring in [(scores, True), (anchors, False)]
+        for pid, qtr, mins, secs in rows
+    ]
+    clocks = {pid: (qtr, "15:00") for pid, qtr, _, _ in anchors}
+    args = (400554385, "2014_09_OAK_SEA")
+    assert nfl_feed.score_clocks_covered(*args, plays, clocks)
+    assert "10 of 10 scores lack a matching NFL snap clock" in caplog.text
+    assert not nfl_feed.score_clocks_covered(*args, plays, {54: clocks[54]})
+    assert not nfl_feed.score_clocks_covered(*args, plays[1:], clocks)
+
+
 def test_ambiguous_and_malformed_rows_leave_other_clocks_intact(monkeypatch):
     # Replay the eight DAL-PHI feed rows with one duplicated key and one malformed clock.
     rows = [row | {"game_id": GAME_ID} for row in ROWS.values()]
@@ -159,7 +214,9 @@ def test_the_order_of_the_clocks_does_not_change_their_hash():
 
 
 @pytest.mark.parametrize(("strict", "code"), [("", cli.HELD_EXIT), ("1", 1)])
-def test_an_unreadable_season_builds_on_espns_clock_unless_strict(tmp_path, monkeypatch, strict, code):
+def test_an_unreadable_season_builds_on_espns_clock_unless_strict(
+    tmp_path, monkeypatch, strict, code
+):
     asked = []
 
     def feed(season):

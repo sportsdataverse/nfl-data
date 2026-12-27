@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 import sportsdataverse.nfl as sdv_nfl
-from nfl_espn_build import nfl_feed, process
+from nfl_espn_build import cli, nfl_feed, phi_was, process
 from nfl_espn_build.ingest import EspnStore
+from sportsdataverse.errors import NoDataError
 from sportsdataverse.nfl import nfl_pbp
 
 FIX = Path(__file__).parent / "fixtures" / "espn_nfl"
@@ -55,6 +56,10 @@ def _unreadable(season):
     raise OSError("release unavailable")
 
 
+def _unpublished(season):
+    raise NoDataError("no such asset")
+
+
 def test_the_feeds_clocks_reach_the_processor(season):
     final, seen, _ = season(lambda s: {GAME_ID: ROWS})
     assert seen == [SNAPS] and final["snap_clocks"] == 8
@@ -65,7 +70,7 @@ def test_the_feeds_clocks_reach_the_processor(season):
     assert {i: got[i] for i in want} == want
 
 
-@pytest.mark.parametrize("feed", [lambda s: {}, lambda s: {"2025_01_KC_LAC": ROWS}, _unreadable])
+@pytest.mark.parametrize("feed", [lambda s: {}, lambda s: {"2025_01_KC_LAC": ROWS}, _unpublished])
 def test_a_game_without_feed_rows_builds_on_espns_clock(season, feed):
     final, seen, tally = season(feed)
     assert tally.get("processed") == 1 and not seen[0] and final["snap_clocks"] == 0
@@ -78,15 +83,62 @@ def test_a_final_from_before_the_games_clocks_is_rebuilt_once(season):
     assert season(lambda s: {GAME_ID: ROWS})[0]["snap_clocks"] == 8
     _, seen, tally = season(lambda s: {GAME_ID: ROWS})
     assert len(seen) == 2 and tally == {"listed": 1, "cached": 1}
-    # a feed that cannot be read later does not cost the game its clocks
-    assert season(_unreadable)[0]["snap_clocks"] == 8 and len(seen) == 2
+    # a feed that cannot be read later, or lost rows, does not cost the game its clocks
+    fewer = {pid: ROWS[pid] for pid in list(ROWS)[:5]}
+    for feed in (_unreadable, _unpublished, lambda s: {GAME_ID: fewer}):
+        final, _, tally = season(feed)
+        assert final["snap_clocks"] == 8 and tally == {"listed": 1, "cached": 1}
+    assert len(seen) == 2
 
 
-def test_only_a_strict_run_fails_on_an_unreadable_feed(monkeypatch):
-    monkeypatch.setattr(nfl_feed, "feed_rows", _unreadable)
+def test_more_or_corrected_clocks_rebuild_the_final(season):
+    late = ROWS | {547: ROWS[547] | {"time": "05:58"}}
+    feeds = [{pid: late[pid] for pid in list(ROWS)[:5]}, late, ROWS]  # five clocks, eight, one corrected
+    for n, rows in enumerate(feeds, 1):
+        final, seen, _ = season(lambda s, rows=rows: {GAME_ID: rows})
+        assert len(seen) == n and final["snap_clocks"] == len(rows) == len(seen[-1])
+    assert seen[-1][547] == (1, "06:01")
+
+
+def test_an_unreadable_feed_fails_the_season_and_builds_nothing(season):
+    final, seen, tally = season(_unreadable)
+    assert final is None and not seen and tally == {"listed": 1, "cached": 0, "failed": 1}
+
+
+def test_an_unreadable_season_does_not_stop_the_next_one(tmp_path, monkeypatch):
+    asked = []
+
+    def feed(season):
+        asked.append(season)
+        return _unreadable(season) if season == 2025 else {}
+
+    monkeypatch.setattr(nfl_feed, "feed_rows", feed)
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    dirs = ["--cache-dir", str(tmp_path / "c"), "--out", str(tmp_path / "o"), "--raw-dir", str(FIX)]
+    assert cli.main(["--dataset", "team_box", "-s", "2025", "-e", "2026", *dirs]) == 1
+    assert asked == [2025, 2026] and not list(tmp_path.rglob("team_box_2025*"))
+
+
+def test_an_unpublished_season_raises_only_in_a_strict_run(monkeypatch):
+    monkeypatch.setattr(nfl_feed, "feed_rows", _unpublished)
     monkeypatch.delenv("SDV_PY_MODELS_STRICT", raising=False)
-    assert nfl_feed.snap_clocks(2025) == {} == nfl_feed.snap_clocks(2013)
+    assert nfl_feed.snap_clocks(2025) == {}
     monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
     assert nfl_feed.snap_clocks(2013) == {}  # never read before 2014
-    with pytest.raises(OSError):
+    with pytest.raises(NoDataError):
         nfl_feed.snap_clocks(2025)
+
+
+def test_the_recovered_phi_was_game_gets_its_clocks_too(monkeypatch):
+    class Stop(Exception):
+        pass
+
+    def spy(*args, **kwargs):
+        raise Stop(kwargs["snap_clocks"])
+
+    monkeypatch.setattr(sdv_nfl, "NFLPlayProcess", spy)
+    store = EspnStore(str(FIX.parent / "espn_recovery"))
+    summary, plays = store.summary(2014, phi_was.EVENT), store.plays(2014, phi_was.EVENT)
+    with pytest.raises(Stop) as got:
+        process.build_final(summary, plays, phi_was.EVENT, clocks=SNAPS)
+    assert got.value.args == (SNAPS,)

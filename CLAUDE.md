@@ -236,7 +236,8 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
 - `espn_nfl_pbp` starts a scoring play of 2014 on at the NFL's snap clock: ESPN stamps it with the clock at the end of the
   play. `nfl_feed.snap_clocks` reads `qtr` / `time` from `nfl_model_pbp` once per season and `process.py` passes them to
   `NFLPlayProcess(snap_clocks=)`, which an older sdv-py ignores. A game with no native rows keeps ESPN's clock. A cached
-  final built with fewer clocks than there are now is rebuilt. No `SCHEMA_REV` bump: `nfl_model_pbp` does not move.
+  final built with other clocks than there are now is rebuilt, unless it had more. When the native season cannot be read, a
+  season with games to build fails and is not published. No `SCHEMA_REV` bump: `nfl_model_pbp` does not move.
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing
@@ -255,7 +256,7 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   Reconcile any split from the verified build or restore the prior snapshot. Remove only the marker
   once the run is stopped and both destinations agree, or the log confirms no upload began.
 - **Native family after the same bump:** `bash scripts/reprocess_nfl_model_pbp.sh -s 1999 -e 2026`, run
-  before the espn chain, which reads the published `nfl_model_pbp` (air yards, CPOE, the 2005-2008 play text). Stage 06's
+  before the espn chain, which reads the published `nfl_model_pbp` (air yards, CPOE, the 2005-2008 play text, the snap clocks from 2014). Stage 06's
   luck columns are the one thing here that reads `espn_nfl_pbp`: when the ESPN chain's EPA moved, publish stage 06 again
   afterward for 2002 on (`nfl_data_06_team_summaries --seasons YYYY --pbp-dir <the season's model_pbp dir> --publish`),
   commit `nfl/team_summaries/`, and rerun the ledger `--check`. Per season: ingest, build + publish
@@ -264,8 +265,9 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   `nfl/<table>/` files, commit + push; then player-stats / team-stats over the range and a ledger `--check` over 1999..current.
   **When native air yards moved or are new, run the ESPN chain again for those seasons after this one** (`bash
   scripts/reprocess_espn_nfl.sh -s YYYY -e YYYY`): `pbp`, `adv_passing`, `adv_receiving` and the usage tables all read them. The
-  cached finals are current, so it only cuts, gates, publishes and commits. The ESPN chain's EPA does not read air yards, so
-  stage 06's luck columns stand and the native chain is not needed a second time.
+  cached finals are current unless a game's snap clocks changed (2014 on), so it mostly just cuts, gates, publishes and commits.
+  The ESPN chain's EPA does not read air yards, so stage 06's luck columns stand and the native chain is not needed a second
+  time, unless the log says games were processed: their EPA can move, so publish stage 06 again for those seasons.
   When only the native probabilities moved, recut the affected ESPN passing seasons from the same cached
   finals with `SDV_PY_NFL_CACHE=memory python -m nfl_espn_build --dataset adv_passing --no-process --cache-dir .cache/nfl_espn_final --out nfl/espn -s YYYY -e YYYY --publish`
   under the same `PYTHONPATH=python` and venv. Verify the passing tag and tracked file agree, then commit

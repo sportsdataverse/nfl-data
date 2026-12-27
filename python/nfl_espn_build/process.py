@@ -39,6 +39,7 @@ from nfl_espn_build.nfl_feed import (
     FEED_TEXT_SEASONS,
     TEXT_SOURCE,
     apply_feed_text,
+    clocks_rev,
     snap_clocks,
 )
 from nfl_espn_build.qa import NO_PLAYS_FRAME, qa_row
@@ -225,6 +226,7 @@ def build_final(
         play_participants=parts.to_dicts() if parts is not None and parts.height else [],
         box_only=box_only,
         snap_clocks=len(clocks or {}),
+        snap_clocks_rev=clocks_rev(clocks),
     )
     # the report-only QA verdict rides in the final, so every dataset cut --
     # including a `--no-process` rebuild -- reads it instead of re-validating
@@ -264,14 +266,15 @@ def _recovery_is_current(final: dict[str, Any]) -> bool:
     )
 
 
-def final_is_current(path: Path, clocks: int = 0) -> bool:
+def final_is_current(path: Path, clocks: dict[int, tuple[int, str]] | None = None) -> bool:
     """True when a cached final exists and carries the current processing version.
 
     A box-only final never is: it costs no processor run to rebuild, and the rebuild
     re-checks the summary, so a game whose play text arrives later gets processed.
     Nor is a feed-season final from before the NFL feed's fill or from an older one
     (``FEED_REV``); a feed that fails to load raises, so no final is written without it.
-    Nor is a final built with fewer of the NFL's snap clocks than the ``clocks`` there are now.
+    Nor is a final built with other snap clocks than the NFL's ``clocks`` now, unless it had more of them
+    (a feed that lost some does not cost the game its clocks).
     Nor is one of the :data:`core_plays.GAMES` built before its play list was restored.
     """
     if not path.exists():
@@ -283,7 +286,10 @@ def final_is_current(path: Path, clocks: int = 0) -> bool:
         and _recovery_is_current(final)
         and not final.get("box_only")
         and (final.get("season") not in FEED_TEXT_SEASONS or final.get("feed_rev") == FEED_REV)
-        and (final.get("snap_clocks") or 0) >= clocks
+        and (
+            (final.get("snap_clocks") or 0) > len(clocks or {})
+            or final.get("snap_clocks_rev") == clocks_rev(clocks)
+        )
         and _core_is_current(final)
     )
 
@@ -415,20 +421,27 @@ def process_season(
     """Bring the season's cached finals up to date. Returns a status tally."""
     t0 = time.time()
     # read once here, not in each worker: the build reads the same season again from the loaders' cache
-    clocks = snap_clocks(season)
+    unread = None
+    try:
+        clocks = snap_clocks(season)
+    except Exception as exc:  # noqa: BLE001 -- network / release availability; the next season still runs
+        clocks, unread = {}, exc
     events = [ev | {"snap_clocks": clocks.get(ev.get("game_id"))} for ev in store.season_events(season)]
     todo = [
         ev
         for ev in events
         if reprocess
         or not final_is_current(
-            final_path(cache_dir, season, int(ev["espn_event_id"])), len(ev["snap_clocks"] or {})
+            final_path(cache_dir, season, int(ev["espn_event_id"])), ev["snap_clocks"]
         )
     ]
     tally = {"listed": len(events), "cached": len(events) - len(todo)}
     if not todo:
         log.info("season %s: %d finals current, nothing to process", season, len(events))
         return tally
+    if unread is not None:  # built now, their scoring plays would get ESPN's late clock and be published
+        log.error("season %s: snap clocks unreadable, %d event(s) not built: %r", season, len(todo), unread)
+        return tally | {"failed": len(todo)}
     log.info(
         "season %s: processing %d of %d events (workers=%d)",
         season,

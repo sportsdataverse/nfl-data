@@ -444,7 +444,7 @@ NOT_PLAYED = {"STATUS_POSTPONED", "STATUS_CANCELED", "STATUS_SUSPENDED", "STATUS
 #: nfl-raw captures once a day, near 17-18 UTC: a run just before it sees yesterday's games unfinished
 CAPTURE_LAG = timedelta(days=2)
 #: fewer plays is a cut-off feed: 2009-2026 games have 133 or more (2009_08_JAX_TEN), ESPN's truncated
-#: ones 0 to 49. The last of those is 2008_20_BAL_PIT, so no published season before 2009 is held to it
+#: ones 0 to 51. The last of those is 2008_20_BAL_PIT, so no published season before 2009 is held to it
 MIN_PLAYS, MIN_PLAYS_FIRST_SEASON = 100, 2009
 
 
@@ -514,6 +514,7 @@ def load_season_finals(
         if lost:
             raise ValueError(
                 f"{len(lost)} game(s) without a current cached final {lost[:5]}, reprocess "
-                f"{season} (one with a status or a play count needs a new nfl-raw capture first)"
+                f"{season} (one with a status or a play count needs a new nfl-raw capture first: "
+                "nfl_espn_01_summary_scrape.py --no-skip-existing, the daily run keeps finals)"
             )
     return out

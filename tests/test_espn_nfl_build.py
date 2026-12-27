@@ -1406,7 +1406,7 @@ def test_a_cut_off_final_is_refused(cut_off, tmp_path):
 @pytest.mark.parametrize(
     "row",
     [
-        _due("STATUS_FINAL", 47),  # the feed can still fill up at the next capture
+        _due("STATUS_FINAL", 47),  # not two days past kickoff yet
         {"season_type": 1},
         {"season_type": 3, "game_id": None},  # a Pro Bowl
     ],

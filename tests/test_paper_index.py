@@ -515,6 +515,42 @@ def test_stage_06_uploads_nothing_when_the_published_luck_cannot_be_read(tmp_pat
     assert tags == []
 
 
+@pytest.mark.parametrize("damage", ["column gone", "one luck value", "one games count"])
+def test_stage_06_uploads_nothing_over_a_partly_missing_published_luck(
+    tmp_path, monkeypatch, damage
+):
+    from nfl_team_summaries import __main__ as cli
+
+    published = pl.read_parquet(FIX / "team_summaries_2025_luck.parquet")
+    column = "paper_index_games_n" if damage == "one games count" else "luck_z"
+    first = pl.int_range(pl.len()) == 0
+    broken = (
+        published.drop(column)
+        if damage == "column gone"
+        else published.with_columns(pl.when(~first).then(pl.col(column)).alias(column))
+    )
+    argv, _ = _stage_06_without_espn(tmp_path, monkeypatch)
+    tags = _uploads(monkeypatch)
+    _answers(monkeypatch, _Resp(200, broken))
+    with pytest.raises(ValueError, match=rf"team_summaries 2025 is missing luck values.*{column}"):
+        cli.main(argv)
+    assert tags == []
+
+
+def test_a_team_that_has_not_played_yet_keeps_its_null_luck(monkeypatch):
+    """Week 1 in progress, or its game postponed: null luck and no games, beside teams that have both."""
+    published = pl.read_parquet(FIX / "team_summaries_2025_luck.parquet")
+    played = pl.int_range(pl.len()) > 0
+    values = [c for c in LUCK_COLUMNS if not c.startswith("paper_index")]
+    counts = ["paper_index_games_n", "paper_index_wins"]
+    published = published.with_columns(
+        pl.when(played).then(pl.col(values)), pl.when(played).then(pl.col(counts)).otherwise(0)
+    )
+    _answers(monkeypatch, _Resp(200, published))
+    kept = stage.keep_published_luck(published.drop(LUCK_COLUMNS), 2025)
+    assert_frame_equal(kept.select(LUCK_COLUMNS), published.select(LUCK_COLUMNS), check_dtypes=False)
+
+
 def test_stage_06_hands_the_shares_the_plays_own_game_ids(tmp_path, monkeypatch):
     """Through the stage-06 CLI: the ids that cut the shares are exactly the game ids of
     the plays the tables aggregate (a playoff game in the pbp is in neither), and the luck
@@ -683,15 +719,18 @@ def test_ids_that_stopped_agreeing_raise_but_a_preseason_only_pbp_does_not(tmp_p
     foreign = pl.Series(["2022_01_AAA_BBB", "2022_02_CCC_DDD"])
     with pytest.raises(ValueError, match="holds none of the 2 games"):
         season_games(SEASON, foreign, _pbp_dir(tmp_path))
-    # August: the published pbp holds preseason games only and the plays are week 1.
+    # The published pbp holds preseason games only and the plays are week 1.
     # Nothing to sum yet is not an error; the count says so and a warning names it.
     preseason = _pbp().with_columns(seasonType=pl.lit(1, dtype=pl.Int64))
     with caplog.at_level(logging.WARNING):
         table = attach_luck(
-            _teams(), season_games(SEASON, foreign, _pbp_dir(tmp_path, preseason)), SEASON
+            _teams(), season_games(SEASON, foreign[:1], _pbp_dir(tmp_path, preseason)), SEASON
         )
     assert table["paper_index_games_n"].unique().to_list() == [0]
-    assert "lacks 2 of the 2 games" in caplog.text
+    assert "lacks 1 of the 1 games" in caplog.text
+    # after week 1 the same file would null luck that is already published
+    with pytest.raises(ValueError, match="preseason-only file after week 1"):
+        season_games(SEASON, foreign, _pbp_dir(tmp_path, preseason))
 
 
 def test_a_pbp_behind_the_plays_warns_with_the_count(tmp_path, caplog):

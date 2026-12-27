@@ -137,8 +137,9 @@ def paper_index_span(season: int) -> str:
 def load_espn_pbp(season: int, source_dir: str | Path | None = None) -> pl.DataFrame:
     """One season of ``espn_nfl_pbp``, the columns this stage reads: a local
     ``play_by_play_{season}.parquet`` if ``source_dir`` holds one, else the release
-    asset. ``espn_nfl_cron.yml`` replaces that asset at the hour stage 06 reads it, so a
-    404 is waited out (``REPLACING_WAITS``); a download that still fails raises."""
+    asset. ``espn_nfl_cron.yml`` starts 45 minutes after the job that runs stage 06 and either
+    can start late, so that asset may be being replaced: a 404 is waited out
+    (``REPLACING_WAITS``); a download that still fails raises."""
     cols = [*_sdv().PBP_COLUMNS, "nflverse_game_id"]
     if source_dir is not None:
         local = Path(source_dir) / f"play_by_play_{season}.parquet"
@@ -217,8 +218,9 @@ def season_games(
         TypeError: ``game_ids`` is not text (nflverse ids are).
         ValueError: a scored game carries no ``nflverse_game_id`` or two of them (it
             could not be placed, and a partial sum must not be published); or the
-            pbp holds regular-season or postseason games yet none of ``game_ids`` --
-            the ids stopped agreeing, or the file is another season's.
+            pbp holds none of ``game_ids``, though it has regular-season or postseason
+            games (the ids stopped agreeing, or the file is another season's) or
+            ``game_ids`` go past week 1 (a preseason-only file is normal only until then).
     """
     if season < FLOOR:
         return _NO_GAMES
@@ -242,11 +244,12 @@ def season_games(
     kept = games.join(ids, on="game_id", how="left", validate="m:1").filter(
         pl.col("nflverse_game_id").is_in(wanted.implode())
     )
-    if kept.height == 0 and games.filter(pl.col("season_type") != 1).height:
+    past_week_1 = (wanted.str.slice(5, 2) > "01").any()
+    if kept.height == 0 and (past_week_1 or games.filter(pl.col("season_type") != 1).height):
         raise ValueError(
-            f"espn_nfl_pbp {season} holds none of the {wanted.len()} games the "
-            "summaries cover, though it has regular-season or postseason games: the "
-            "nflverse ids no longer agree, or this is not the season's file"
+            f"espn_nfl_pbp {season} holds none of the {wanted.len()} games the summaries "
+            "cover: it is a preseason-only file after week 1, the nflverse ids no longer "
+            "agree, or this is not the season's file"
         )
     missing = (~wanted.is_in(pbp["nflverse_game_id"].unique().implode())).sum()
     if missing:
@@ -336,15 +339,26 @@ def keep_published_luck(team_data: pl.DataFrame, season: int) -> pl.DataFrame | 
     Raises:
         requests.RequestException: the published file could not be read, so what an
             upload would wipe is unknown. The caller must not publish.
+        ValueError: the published file has only some of the luck columns, or a team with
+            scored games and a null among them. The caller must not publish.
     """
     try:
         published = read_url(SUMMARIES_URL.format(season=season), missing_waits=REPLACING_WAITS)
     except AssetMissing:
         return None
-    if (
-        not set(LUCK_COLUMNS) <= set(published.columns)
-        or not published["paper_index_games_n"].sum()
-    ):
+    absent = [c for c in LUCK_COLUMNS if c not in published.columns]
+    if len(absent) == len(LUCK_COLUMNS):
+        return None
+    # a team with no scored game has null luck and games_n 0
+    scored = pl.col("paper_index_games_n").is_null() | (pl.col("paper_index_games_n") > 0)
+    broken = absent or [
+        s.name for s in published.filter(scored).select(LUCK_COLUMNS) if s.null_count()
+    ]
+    if broken:
+        raise ValueError(
+            f"the published team_summaries {season} is missing luck values in {broken}"
+        )
+    if not published["paper_index_games_n"].sum():
         return None
     return team_data.join(
         published.select("team_id", *LUCK_COLUMNS), on="team_id", how="left", validate="1:1"

@@ -265,6 +265,7 @@ def _play(
     play_type = {"pass": "pass", "sack": "pass", "scramble": "run", "run": "run"}.get(kind, kind)
     return {
         "season_type": "REG",
+        "game_date": "2025-09-07",
         "season": 2025,
         "game_id": gid,
         "play_id": play_id,
@@ -1725,7 +1726,7 @@ def test_cli_publishes_the_seven_even_when_the_splits_fail(tmp_path, monkeypatch
     monkeypatch.setattr(cli, "load_espn_game_ids", crosswalk)
     # the luck columns read espn_nfl_pbp, a release download: none offline, and their
     # own tests are tests/test_paper_index.py
-    monkeypatch.setattr(cli, "season_games", lambda season, game_ids, pbp_dir: _NO_GAMES)
+    monkeypatch.setattr(cli, "season_games", lambda *args: _NO_GAMES)
     uploaded: list[str] = []
     monkeypatch.setattr(
         artifacts,

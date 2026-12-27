@@ -54,6 +54,7 @@ import argparse
 import logging
 import sys
 import warnings
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -199,8 +200,17 @@ def build_paper_index_games(season: int, pbp_dir: str | Path | None = None) -> p
             raise ValueError(f"paper_index_games {season}: {feed_loss}") from feed_loss
 
 
+#: finished games ESPN has no play-by-play of
+KNOWN_ABSENT = ("2003_01_OAK_TEN", "2005_02_NYG_NO", "2008_20_BAL_PIT")
+#: the ESPN file is rebuilt daily after stage 06 has run, so a game can be two days old before it is in
+ESPN_LAG = timedelta(days=2)
+
+
 def season_games(
-    season: int, game_ids: pl.Series, pbp_dir: str | Path | None = None
+    season: int,
+    game_ids: pl.Series,
+    pbp_dir: str | Path | None = None,
+    game_dates: pl.Series | None = None,
 ) -> pl.DataFrame:
     """The Paper Index rows the luck columns sum: ``season``'s scored games among ``game_ids``.
 
@@ -212,7 +222,8 @@ def season_games(
 
     ``espn_nfl_pbp`` is published by another workflow than ``nfl_model_pbp``. When
     it is behind, the games it lacks are simply not summed -- ``paper_index_games_n``
-    is the count that did enter -- and a warning says how many.
+    is the count that did enter -- and a warning says how many. ``game_dates``
+    (``YYYY-MM-DD``, one per ``game_ids``) limits that to :data:`ESPN_LAG`.
 
     Raises:
         TypeError: ``game_ids`` is not text (nflverse ids are).
@@ -220,7 +231,9 @@ def season_games(
             could not be placed, and a partial sum must not be published); or the
             pbp holds none of ``game_ids``, though it has regular-season or postseason
             games (the ids stopped agreeing, or the file is another season's) or
-            ``game_ids`` go past week 1 (a preseason-only file is normal only until then).
+            ``game_ids`` go past week 1 (a preseason-only file is normal only until then);
+            or it lacks a game played more than :data:`ESPN_LAG` ago, but for
+            :data:`KNOWN_ABSENT`: its sums would replace fuller published ones.
     """
     if season < FLOOR:
         return _NO_GAMES
@@ -251,7 +264,18 @@ def season_games(
             "cover: it is a preseason-only file after week 1, the nflverse ids no longer "
             "agree, or this is not the season's file"
         )
-    missing = (~wanted.is_in(pbp["nflverse_game_id"].unique().implode())).sum()
+    lacks = ~game_ids.is_in(pbp["nflverse_game_id"].unique().implode())
+    if game_dates is not None:
+        cutoff = str(datetime.now(UTC).date() - ESPN_LAG)
+        late = game_ids.filter(
+            lacks & ~game_ids.is_in(KNOWN_ABSENT) & (game_dates < cutoff).fill_null(False)
+        ).unique()
+        if late.len():
+            raise ValueError(
+                f"espn_nfl_pbp {season} lacks {late.len()} game(s) played before {cutoff} "
+                f"({', '.join(late.sort()[:5])}): it is out of date, so its luck is not used"
+            )
+    missing = game_ids.filter(lacks).n_unique()
     if missing:
         logging.warning(
             "season %s: espn_nfl_pbp lacks %d of the %d games the summaries cover; the luck "

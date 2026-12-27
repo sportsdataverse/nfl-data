@@ -74,7 +74,7 @@ def test_a_failed_paper_index_stops_a_strict_run_before_any_upload(monkeypatch, 
     from nfl_model_publish import artifacts
 
     uploads = []
-    frame = pl.DataFrame({"game_id": ["g"]})
+    frame = pl.DataFrame({"game_id": ["g"], "game_date": ["2024-09-08"]})
     monkeypatch.setattr(artifacts, "upload_artifacts", lambda *a, **k: uploads.append(a) or {})
     monkeypatch.setattr(summaries, "load_model_pbp", lambda *a, **k: frame)
     monkeypatch.setattr(summaries, "prepare_plays", lambda *a, **k: frame)
@@ -92,7 +92,7 @@ def test_failed_opponent_splits_stop_a_strict_run_before_any_upload(monkeypatch,
     from nfl_model_publish import artifacts
 
     uploads = []
-    frame = pl.DataFrame({"game_id": ["g"]})
+    frame = pl.DataFrame({"game_id": ["g"], "game_date": ["2024-09-08"]})
     monkeypatch.setattr(artifacts, "upload_artifacts", lambda *a, **k: uploads.append(a) or {"uploaded": 1})
     for name in ("load_model_pbp", "prepare_plays", "filter_season_types", "attach_luck"):
         monkeypatch.setattr(summaries, name, lambda *a, **k: frame)

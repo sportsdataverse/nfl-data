@@ -9,6 +9,7 @@ without an ESPN file. A caller that knows the asset has another writer passes
 
 from __future__ import annotations
 
+import contextlib
 import io
 import logging
 import time
@@ -47,6 +48,7 @@ def read_url(
             over :data:`MAX_RETRY_AFTER`.
     """
     import requests
+    from urllib3.exceptions import InvalidHeader
     from urllib3.util.retry import Retry
 
     waits = iter(missing_waits)
@@ -71,7 +73,8 @@ def read_url(
                 resp.raise_for_status()
                 return pl.read_parquet(io.BytesIO(resp.content), columns=columns)
             failures += 1
-            asked = Retry().get_retry_after(resp)
+            with contextlib.suppress(InvalidHeader):  # unreadable: the normal wait
+                asked = Retry().get_retry_after(resp)
             if failures >= tries or (asked or 0) > MAX_RETRY_AFTER:
                 resp.raise_for_status()
         time.sleep(asked or 10 * 2 ** (failures - 1))

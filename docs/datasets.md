@@ -355,8 +355,9 @@ the running snapshot, and an as-of-week sum can be taken from the per-game table
 Read them with care. `paper_index_wins` (= `luck_wins + deserved_wins`) is the team's wins over
 `paper_index_games_n` games, not its official record. Luck includes home field (the
 share has no intercept; sdv-py's `deserved_wins` docstring has the measured size).
-`espn_nfl_pbp` is published by a different workflow than `nfl_model_pbp`: when it is a
-week behind, the luck columns sum the games it holds and `paper_index_games_n` shows it.
+`espn_nfl_pbp` is published by a different workflow than `nfl_model_pbp`: when it is up to
+two days behind, the luck columns sum the games it holds and `paper_index_games_n` shows it;
+further behind, they keep their last published values.
 
 **Not model features.** All seven columns are derived from game outcomes. They are
 attached after the conference percentiles and `nfl_league_averages` are built, and

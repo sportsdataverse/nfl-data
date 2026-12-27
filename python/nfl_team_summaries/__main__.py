@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         # outcome-derived columns; and cut by the plays' own game ids, so they
         # cover the games the play metrics cover (no playoff game by default).
         try:
-            games = season_games(season, plays["game_id"], args.espn_pbp_dir)
+            games = season_games(season, plays["game_id"], args.espn_pbp_dir, plays["game_date"])
         except Exception:
             # espn_nfl_pbp is another workflow's asset. Its being absent (week 1 of a
             # new season), late or broken must not take the seven play tables down

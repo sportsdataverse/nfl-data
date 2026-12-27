@@ -766,6 +766,11 @@ def test_an_out_of_date_pbp_does_not_replace_fuller_luck(tmp_path, caplog):
     early = _pbp_dir(tmp_path, _pbp().filter(pl.col("nflverse_game_id") < "2022_05"))
     with pytest.raises(ValueError, match=r"lacks 4 game\(s\) played before .*2022_07_NYG_JAX"):
         season_games(SEASON, pl.Series(REG_IDS), early, _days_ago(90, 70, 50, 20, 5, 3))
+    undated = pl.Series([None] * 6, dtype=pl.Utf8)  # the build's schedule lookup failed
+    with pytest.raises(ValueError, match=r"lacks 4 game\(s\) .* or undated"):
+        season_games(SEASON, pl.Series(REG_IDS), early, undated)
+    assert season_games(SEASON, pl.Series(REG_IDS), _pbp_dir(tmp_path), undated).height
+    early = _pbp_dir(tmp_path, _pbp().filter(pl.col("nflverse_game_id") < "2022_05"))
     # a Sunday still not in it on Tuesday (UTC) is the normal order of the two daily jobs
     with caplog.at_level(logging.WARNING):
         kept = season_games(SEASON, pl.Series(REG_IDS), early, _days_ago(90, 70, 2, 2, 1, 0))

@@ -1449,6 +1449,13 @@ def test_a_framed_final_under_100_plays_is_refused(built, tmp_path):
         process.load_season_finals(tmp_path / "cache", 2025, store=store)
 
 
+def test_a_season_the_crosswalk_does_not_list_is_refused(built, tmp_path):
+    store = _library(tmp_path)
+    (Path(store.root) / "crosswalk" / "games.json").write_text("[]")
+    with pytest.raises(ValueError, match="no crosswalk rows for 2025"):
+        process.load_season_finals(built[0], 2025, store=store)
+
+
 def test_the_crosswalk_is_read_once(tmp_path):
     store = _library(tmp_path)
     before = store.season_events(2025)

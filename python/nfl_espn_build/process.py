@@ -490,7 +490,10 @@ def load_season_finals(
         have = {int(final["id"]): final for final in out}
         overdue = (datetime.now(UTC) - CAPTURE_LAG).strftime("%Y-%m-%dT%H:%MZ")
         lost = []
-        for ev in store.season_events(season):
+        events = store.season_events(season)
+        if out and not any(ev.get("status") for ev in events):
+            raise ValueError(f"no crosswalk rows for {season}: cannot tell if a game is missing")
+        for ev in events:
             event_id = int(ev["espn_event_id"])
             status, kickoff = ev.get("status"), ev.get("kickoff_utc")
             finished = status == "STATUS_FINAL"

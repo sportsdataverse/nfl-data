@@ -232,7 +232,7 @@ def season_games(
             pbp holds none of ``game_ids``, though it has regular-season or postseason
             games (the ids stopped agreeing, or the file is another season's) or
             ``game_ids`` go past week 1 (a preseason-only file is normal only until then);
-            or it lacks a game played more than :data:`ESPN_LAG` ago, but for
+            or it lacks a game undated or played over :data:`ESPN_LAG` ago, but for
             :data:`KNOWN_ABSENT`: its sums would replace fuller published ones.
     """
     if season < FLOOR:
@@ -268,11 +268,11 @@ def season_games(
     if game_dates is not None:
         cutoff = str(datetime.now(UTC).date() - ESPN_LAG)
         late = game_ids.filter(
-            lacks & ~game_ids.is_in(KNOWN_ABSENT) & (game_dates < cutoff).fill_null(False)
+            lacks & ~game_ids.is_in(KNOWN_ABSENT) & (game_dates < cutoff).fill_null(True)
         ).unique()
         if late.len():
             raise ValueError(
-                f"espn_nfl_pbp {season} lacks {late.len()} game(s) played before {cutoff} "
+                f"espn_nfl_pbp {season} lacks {late.len()} game(s) played before {cutoff} or undated "
                 f"({', '.join(late.sort()[:5])}): it is out of date, so its luck is not used"
             )
     missing = game_ids.filter(lacks).n_unique()

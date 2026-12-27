@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -392,6 +393,13 @@ def test_a_rate_limited_read_waits_as_long_as_it_is_told(monkeypatch, status):
     assert len(urls) == 1 and waits == []
 
 
+@pytest.mark.parametrize("header", ["soon", "1.5", "-1"])
+def test_an_unreadable_retry_after_gets_the_normal_wait(monkeypatch, header):
+    _, waits = _answers(monkeypatch, _Resp(429, Retry_After=header), _Resp(200, _pbp()))
+    assert stage.load_espn_pbp(SEASON).height == _pbp().height
+    assert waits == [10]
+
+
 def test_any_other_client_error_is_final_at_once(monkeypatch):
     urls, waits = _answers(monkeypatch, _Resp(410))
     with pytest.raises(requests.HTTPError, match="410"):
@@ -417,7 +425,7 @@ def _stage_06_without_espn(tmp_path, monkeypatch) -> tuple[list[str], Path]:
     monkeypatch.setattr(cli, "load_rosters", lambda season: _roster())
     monkeypatch.setattr(cli, "load_espn_game_ids", _espn_game_ids)
 
-    def no_asset(season, game_ids, pbp_dir):
+    def no_asset(season, game_ids, pbp_dir, game_dates):
         raise AssetMissing(".../play_by_play_2025.parquet")
 
     monkeypatch.setattr(cli, "season_games", no_asset)
@@ -575,7 +583,8 @@ def test_stage_06_hands_the_shares_the_plays_own_game_ids(tmp_path, monkeypatch)
     monkeypatch.setattr(cli, "load_espn_game_ids", _espn_game_ids)
     seen: dict = {}
 
-    def fake_season_games(season, game_ids, pbp_dir):
+    def fake_season_games(season, game_ids, pbp_dir, game_dates):
+        assert len(game_dates) == len(game_ids) and game_dates.dtype == pl.Utf8
         seen["ids"] = sorted(game_ids.unique().to_list())
         seen["dir"] = pbp_dir
         return stage._NO_GAMES
@@ -745,6 +754,27 @@ def test_a_pbp_behind_the_plays_warns_with_the_count(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         _luck(tmp_path)
     assert "lacks" not in caplog.text  # the tie is in the pbp: unscored is not missing
+
+
+def _days_ago(*days: int) -> pl.Series:
+    today = datetime.now(UTC).date()
+    return pl.Series([str(today - timedelta(days=d)) for d in days], dtype=pl.Utf8)
+
+
+def test_an_out_of_date_pbp_does_not_replace_fuller_luck(tmp_path, caplog):
+    """Only weeks 1-4 in the ESPN file at week 16: stage 06 keeps the published luck on this error."""
+    early = _pbp_dir(tmp_path, _pbp().filter(pl.col("nflverse_game_id") < "2022_05"))
+    with pytest.raises(ValueError, match=r"lacks 4 game\(s\) played before .*2022_07_NYG_JAX"):
+        season_games(SEASON, pl.Series(REG_IDS), early, _days_ago(90, 70, 50, 20, 5, 3))
+    # a Sunday still not in it on Tuesday (UTC) is the normal order of the two daily jobs
+    with caplog.at_level(logging.WARNING):
+        kept = season_games(SEASON, pl.Series(REG_IDS), early, _days_ago(90, 70, 2, 2, 1, 0))
+    assert kept["game_id"].n_unique() == 2 and "lacks 4 of the 6 games" in caplog.text
+
+
+def test_a_game_espn_never_had_does_not_stop_its_season(tmp_path):
+    ids = pl.Series([*REG_IDS, "2003_01_OAK_TEN", "2005_02_NYG_NO", "2008_20_BAL_PIT"])
+    assert season_games(SEASON, ids, _pbp_dir(tmp_path), _days_ago(*[900] * 9)).height
 
 
 def test_keep_floor_warning_fails_stage_09_and_only_warns_in_stage_06(tmp_path):

@@ -87,7 +87,7 @@ def test_a_final_from_before_the_games_clocks_is_rebuilt_once(season):
     fewer = {pid: ROWS[pid] for pid in list(ROWS)[:5]}
     for feed in (_unreadable, _unpublished, lambda s: {GAME_ID: fewer}):
         final, _, tally = season(feed)
-        assert final["snap_clocks"] == 8 and tally == {"listed": 1, "cached": 1}
+        assert final["snap_clocks"] == 8 and tally["cached"] == 1
     assert len(seen) == 2
 
 
@@ -100,12 +100,13 @@ def test_more_or_corrected_clocks_rebuild_the_final(season):
     assert seen[-1][547] == (1, "06:01")
 
 
-def test_an_unreadable_feed_fails_the_season_and_builds_nothing(season):
-    final, seen, tally = season(_unreadable)
-    assert final is None and not seen and tally == {"listed": 1, "cached": 0, "failed": 1}
+def test_the_order_of_the_clocks_does_not_change_their_hash():
+    assert nfl_feed.clocks_rev(SNAPS) == nfl_feed.clocks_rev(dict(reversed(SNAPS.items())))
+    assert nfl_feed.clocks_rev({}) is None
 
 
-def test_an_unreadable_season_does_not_stop_the_next_one(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("strict", "code"), [("", cli.HELD_EXIT), ("1", 1)])
+def test_an_unreadable_season_builds_on_espns_clock_unless_strict(tmp_path, monkeypatch, strict, code):
     asked = []
 
     def feed(season):
@@ -113,10 +114,12 @@ def test_an_unreadable_season_does_not_stop_the_next_one(tmp_path, monkeypatch):
         return _unreadable(season) if season == 2025 else {}
 
     monkeypatch.setattr(nfl_feed, "feed_rows", feed)
-    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    monkeypatch.setattr(process, "schedule_lines", lambda season: {})
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", strict)
     dirs = ["--cache-dir", str(tmp_path / "c"), "--out", str(tmp_path / "o"), "--raw-dir", str(FIX)]
-    assert cli.main(["--dataset", "team_box", "-s", "2025", "-e", "2026", *dirs]) == 1
-    assert asked == [2025, 2026] and not list(tmp_path.rglob("team_box_2025*"))
+    assert cli.main(["--dataset", "team_box", "-s", "2025", "-e", "2026", *dirs]) == code
+    assert asked == [2025, 2026]  # the next season still runs
+    assert bool(list(tmp_path.rglob("team_box_2025.parquet"))) == (not strict)
 
 
 def test_an_unpublished_season_raises_only_in_a_strict_run(monkeypatch):
@@ -126,7 +129,7 @@ def test_an_unpublished_season_raises_only_in_a_strict_run(monkeypatch):
     monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
     assert nfl_feed.snap_clocks(2013) == {}  # never read before 2014
     with pytest.raises(NoDataError):
-        nfl_feed.snap_clocks(2025)
+        nfl_feed.snap_clocks(2014)
 
 
 def test_the_recovered_phi_was_game_gets_its_clocks_too(monkeypatch):

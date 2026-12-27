@@ -237,7 +237,7 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   play. `nfl_feed.snap_clocks` reads `qtr` / `time` from `nfl_model_pbp` once per season and `process.py` passes them to
   `NFLPlayProcess(snap_clocks=)`, which an older sdv-py ignores. A game with no native rows keeps ESPN's clock. A cached
   final built with other clocks than there are now is rebuilt, unless it had more. When the native season cannot be read, a
-  season with games to build fails and is not published. No `SCHEMA_REV` bump: `nfl_model_pbp` does not move.
+  daily run builds on ESPN's clock and ends with exit 3; the next good run repairs it. A strict one fails the season. No `SCHEMA_REV` bump: `nfl_model_pbp` does not move.
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing

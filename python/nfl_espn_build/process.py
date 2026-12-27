@@ -421,11 +421,14 @@ def process_season(
     """Bring the season's cached finals up to date. Returns a status tally."""
     t0 = time.time()
     # read once here, not in each worker: the build reads the same season again from the loaders' cache
-    unread = None
+    unread = False
     try:
         clocks = snap_clocks(season)
     except Exception as exc:  # noqa: BLE001 -- network / release availability; the next season still runs
-        clocks, unread = {}, exc
+        log.error("season %s: snap clocks unreadable: %r", season, exc)
+        if strict_inputs():
+            return {"failed": 1}
+        clocks, unread = {}, True  # a game built now keeps ESPN's clock on its scoring plays; the caller exits non-zero
     events = [ev | {"snap_clocks": clocks.get(ev.get("game_id"))} for ev in store.season_events(season)]
     todo = [
         ev
@@ -436,12 +439,11 @@ def process_season(
         )
     ]
     tally = {"listed": len(events), "cached": len(events) - len(todo)}
+    if unread:
+        tally["no_clocks"] = 1
     if not todo:
         log.info("season %s: %d finals current, nothing to process", season, len(events))
         return tally
-    if unread is not None:  # built now, their scoring plays would get ESPN's late clock and be published
-        log.error("season %s: snap clocks unreadable, %d event(s) not built: %r", season, len(todo), unread)
-        return tally | {"failed": len(todo)}
     log.info(
         "season %s: processing %d of %d events (workers=%d)",
         season,

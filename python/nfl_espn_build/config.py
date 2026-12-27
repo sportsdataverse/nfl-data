@@ -160,7 +160,8 @@ SCHEMA_REV = 17
 
 def strict_inputs() -> bool:
     """``SDV_PY_MODELS_STRICT`` is on, as in the reprocess scripts: an input that cannot be read fails the
-    season. The daily jobs leave it off and publish without the columns that input feeds."""
+    season. The daily jobs leave it off and publish without the columns that input feeds (or, without the
+    NFL's snap clocks, with ESPN's clock on scoring plays)."""
     return os.environ.get("SDV_PY_MODELS_STRICT", "").strip().lower() in ("1", "true", "yes")
 
 

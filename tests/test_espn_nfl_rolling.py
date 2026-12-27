@@ -157,7 +157,7 @@ def test_only_a_pbp_written_earlier_in_the_run_counts_as_fresh(tmp_path, monkeyp
     from nfl_espn_build import build
 
     seen: list[bool] = []
-    monkeypatch.setattr(build, "load_season_finals", lambda cache_dir, season: [])
+    monkeypatch.setattr(build, "load_season_finals", lambda cache_dir, season, **k: [])
     monkeypatch.setattr(build, "attach_crosswalk", lambda finals, store, season: None)
     monkeypatch.setattr(
         build, "dataset_frame", lambda spec, finals, usage: pl.DataFrame({"x": [1]})

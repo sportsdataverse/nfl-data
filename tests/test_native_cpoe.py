@@ -128,7 +128,7 @@ def test_a_failed_match_holds_the_passing_box_and_builds_the_rest(cle_bal, monke
     def behind(finals, season):
         raise NativeMatchError("no native season")
 
-    monkeypatch.setattr(build, "load_season_finals", lambda cache, season: finals)
+    monkeypatch.setattr(build, "load_season_finals", lambda cache, season, **k: finals)
     monkeypatch.setattr(
         build,
         "dataset_frame",

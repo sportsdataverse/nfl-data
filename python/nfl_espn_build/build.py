@@ -423,13 +423,10 @@ def build_season(
     caller must fail the run.
     """
     boards = any(REGISTRY[name].aggregate for name in datasets)
-    if boards:
-        try:
-            finals = load_season_finals(cache_dir, season, strict=True)
-        except ValueError as exc:
-            raise UsageGateError(f"season {season}: {exc}") from exc
-    else:
-        finals = load_season_finals(cache_dir, season)
+    try:
+        finals = load_season_finals(cache_dir, season, strict=boards, store=store)
+    except ValueError as exc:
+        raise UsageGateError(f"season {season}: {exc}") from exc
     attach_crosswalk(finals, store, season)
     log.info("season %s: %d cached finals", season, len(finals))
     written: dict[str, Path | None] = {}

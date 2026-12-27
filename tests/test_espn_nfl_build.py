@@ -1277,6 +1277,54 @@ def test_postponed_stub_keeps_no_final(tmp_path):
     assert not stale.exists() and process.load_season_finals(cache, 2025) == []
 
 
+PRO_BOWL = 401831718
+
+
+def _library(tmp_path: Path, **statuses: str) -> EspnStore:
+    """The fixture game's library with the 2025 Pro Bowl's real summary and one listed game per ``statuses``."""
+    root = _raw_root(tmp_path, _fixture_summary())
+    pro_bowl = Path(__file__).parent / "fixtures" / "espn_nfl_pro_bowl" / f"{PRO_BOWL}.json.gz"
+    (root / "raw" / "2025" / pro_bowl.name).write_bytes(pro_bowl.read_bytes())
+    listing = root / "crosswalk" / "games.json"
+    (game,) = json.loads(listing.read_text())
+    rows = [game, {**game, "espn_event_id": PRO_BOWL, "game_id": None}]
+    rows += [{**game, "espn_event_id": int(i[1:]), "status": s} for i, s in statuses.items()]
+    listing.write_text(json.dumps(rows))
+    return EspnStore(str(root))
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_a_cache_without_a_listed_finished_game_is_refused(built, tmp_path, strict):
+    cache, _ = built
+    store = _library(tmp_path, e401772511="STATUS_FINAL")  # listed as finished; no summary, no final
+    with pytest.raises(ValueError, match=r"1 finished game\(s\) without .*401772511.*reprocess 2025"):
+        process.load_season_finals(cache, 2025, strict=strict, store=store)
+    with pytest.raises(ValueError, match=f"{EVENT}, 401772511"):
+        process.load_season_finals(tmp_path / "empty", 2025, strict=strict, store=store)
+
+
+def test_a_season_missing_a_finished_game_is_not_built(built, tmp_path):
+    cache, _ = built
+    store = _library(tmp_path, e401772511="STATUS_FINAL")
+    for dataset in ("drives", "usage_players"):  # a per-game cut and a season board
+        with pytest.raises(build.UsageGateError, match="401772511"):
+            build.build_season([dataset], 2025, cache_dir=cache, out=tmp_path / "out", store=store)
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_game_with_nothing_to_cache_does_not_stop_the_season(built, tmp_path):
+    """The 2025 Pro Bowl is listed as finished with no play text and no box score: no final is kept."""
+    cache, _ = built
+    store = _library(
+        tmp_path,
+        e401772511="STATUS_SCHEDULED",
+        e401772512="STATUS_IN_PROGRESS",
+        e401772513="STATUS_POSTPONED",
+    )
+    (final,) = process.load_season_finals(cache, 2025, strict=True, store=store)
+    assert final["id"] == EVENT
+
+
 def test_a_polars_panic_fails_its_game_not_the_run(tmp_path, monkeypatch):
     """A Rust panic is no ``Exception``: 2005 BUF-NO (251002018) raised one and would have ended the backfill."""
 

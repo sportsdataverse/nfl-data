@@ -326,7 +326,7 @@ def test_one_game_missing_past_the_grace_period_fails_at_any_size(games, native)
 
 
 def test_a_run_that_reads_no_throw_does_not_need_the_native_season(monkeypatch, tmp_path):
-    monkeypatch.setattr(build, "load_season_finals", lambda cache, season: [])
+    monkeypatch.setattr(build, "load_season_finals", lambda cache, season, **k: [])
     monkeypatch.setattr(build, "attach_native_air_yards", lambda *a: pytest.fail("read"))
     monkeypatch.setattr(build, "careers_frame", lambda *a, **k: pl.DataFrame({"coach": ["A"]}))
     monkeypatch.setattr(

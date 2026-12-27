@@ -439,13 +439,17 @@ def process_season(
 
 
 def load_season_finals(
-    cache_dir: str | Path, season: int, *, strict: bool = False
+    cache_dir: str | Path, season: int, *, strict: bool = False, store: EspnStore | None = None
 ) -> list[dict[str, Any]]:
     """Every CURRENT-version cached final of ``season``, oldest event id first.
 
     A final left behind by an older sdv-py (a game whose reprocess failed) is
     skipped and counted, never mixed into a dataset cut. With strict=True, reject
     partial caches before the season boards and their own inputs can both omit a game.
+
+    With ``store``, a game its crosswalk lists as ``STATUS_FINAL`` and the cache has no current
+    final of is a ``ValueError`` in any season. A game not finished yet is not asked for, nor one
+    the processor keeps no final of (no play text and no box score: eight Pro Bowls).
     """
     d = Path(cache_dir) / str(season)
     out, stale = [], 0
@@ -469,4 +473,23 @@ def load_season_finals(
         raise ValueError(f"{stale} stale cached final(s), reprocess {season}")
     if stale:
         log.warning("season %s: %d stale cached final(s) skipped (reprocess them)", season, stale)
+    if store is not None:
+        have = {int(final["id"]) for final in out}
+        lost = []
+        for ev in store.season_events(season):
+            event_id = int(ev["espn_event_id"])
+            if ev.get("status") != "STATUS_FINAL" or event_id in have:
+                continue
+            summary = store.summary(season, event_id)
+            if (
+                summary is None
+                or summary_has_play_text(summary)
+                or summary_has_box_score(summary)
+            ):
+                lost.append(event_id)
+        if lost:
+            raise ValueError(
+                f"{len(lost)} finished game(s) without a current cached final {lost[:5]}, "
+                f"reprocess {season}"
+            )
     return out

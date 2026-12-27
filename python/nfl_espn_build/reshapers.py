@@ -107,7 +107,7 @@ def reshape_team_box(game: dict[str, Any]) -> pl.DataFrame:
 
 # --- player_box -----------------------------------------------------------
 # Some ESPN games (all of 2002-2005, at most 9 a season in 2006-2021, 50 in 2026) omit adjusted QBR from
-# the passing values and labels, while the keys still include it. The last value is the passer rating.
+# the passing values and labels, while the keys still include it. The last value is in the passer rating's place.
 _PASSING_KEYS = [
     "completions/passingAttempts",
     "passingYards",
@@ -122,7 +122,7 @@ _PASSING_WITHOUT_QBR = ["C/ATT", "YDS", "AVG", "TD", "INT", "SACKS", "RTG"]
 
 
 def _passer_rating(vals: list[str]) -> str | None:
-    """The last value, or None where it is not the NFL rating of the others (ESPN's 2013 ratings)."""
+    """The last value, or None where it is not the NFL rating of the others (586 of 625 rows of 2013)."""
     try:
         comp, att = (int(x) for x in vals[0].split("/"))
         yards, td, ints, last = int(vals[1]), int(vals[3]), int(vals[4]), float(vals[-1])
@@ -152,6 +152,8 @@ def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
                 vals = [_chr(x) for x in (a.get("stats") or [])]
                 if len(keys) == len(vals) and len(keys) > 0:
                     row: dict[str, Any] = dict(zip(keys, vals))
+                    if cname == "passing" and keys == _PASSING_KEYS:
+                        row["QBRating"] = _passer_rating(vals)
                 elif len(vals) > 0:
                     row = {f"stat_{i + 1}": v for i, v in enumerate(vals)}
                     if (

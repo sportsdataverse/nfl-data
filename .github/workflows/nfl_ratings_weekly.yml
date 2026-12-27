@@ -48,6 +48,14 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v8.1.0
 
+      # Moves uv.lock to sportsdataverse-py's newest main for this run only (the daily ESPN job commits it) before the install below.
+      # It fails open: if any of that breaks, the old pin stays and the job goes on.
+      - name: Refresh the sportsdataverse-py lock
+        uses: sportsdataverse/.github/actions/sdv-lock-refresh@main
+        with:
+          working-directory: nfl-data
+          push: "false"
+
       - name: Sync deps
         working-directory: nfl-data/python
         run: uv sync

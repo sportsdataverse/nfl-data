@@ -54,7 +54,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: write   # the lock refresh commits uv.lock
 
 jobs:
   build:
@@ -67,6 +67,11 @@ jobs:
         uses: astral-sh/setup-uv@v8.1.0
         with:
           python-version: '3.12'
+
+      # Moves uv.lock to sportsdataverse-py's newest main, and commits and pushes it, before the install below.
+      # It fails open: if any of that breaks, the old pin stays and the job goes on.
+      - name: Refresh the sportsdataverse-py lock
+        uses: sportsdataverse/.github/actions/sdv-lock-refresh@main
 
       - name: Install dependencies
         run: uv sync --frozen

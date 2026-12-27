@@ -106,7 +106,7 @@ def reshape_team_box(game: dict[str, Any]) -> pl.DataFrame:
 
 
 # --- player_box -----------------------------------------------------------
-# Some ESPN games (all of 2002-2005, a few a season later, 401873053 in 2026) omit adjusted QBR from
+# Some ESPN games (all of 2002-2005, at most 9 a season in 2006-2021, 50 in 2026) omit adjusted QBR from
 # the passing values and labels, while the keys still include it. The last value is the passer rating.
 _PASSING_KEYS = [
     "completions/passingAttempts",
@@ -122,7 +122,7 @@ _PASSING_WITHOUT_QBR = ["C/ATT", "YDS", "AVG", "TD", "INT", "SACKS", "RTG"]
 
 
 def _passer_rating(vals: list[str]) -> str | None:
-    """The last value, or None where it is not the NFL rating of the others (the 2013 Rams home games)."""
+    """The last value, or None where it is not the NFL rating of the others (ESPN's 2013 ratings)."""
     try:
         comp, att = (int(x) for x in vals[0].split("/"))
         yards, td, ints, last = int(vals[1]), int(vals[3]), int(vals[4]), float(vals[-1])

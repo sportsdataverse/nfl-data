@@ -237,6 +237,7 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   play. `nfl_feed.snap_clocks` reads `qtr` / `time` from `nfl_model_pbp` once per season and `process.py` passes them to
   `NFLPlayProcess(snap_clocks=)`, which an older sdv-py ignores. A game with no usable native rows keeps ESPN's clock in a daily run.
   A strict run holds the season if a finished, mapped regular-season or playoff game lacks clocks.
+  A game without scoring flags requires a confirmed 0-0 header and no conflicting score evidence.
   Scoring games also require a matching score clock. The alternate-ID 2014 OAK-SEA scores are allowed
   only with the known IDs and independent non-scoring matches in every quarter. Partial matches are logged.
   Duplicate play IDs and invalid clocks are ignored without losing valid clocks in that game. A cached

@@ -296,10 +296,11 @@ _OAK_SEA_SCORES = {
 def score_clocks_covered(
     event_id: int,
     game_id: str,
-    plays: list[dict[str, Any]],
+    final: dict[str, Any],
     clocks: dict[int, tuple[int, str]],
 ) -> bool:
     """Check the result of the processor's same-quarter and monotonic clock guards."""
+    plays = final.get("plays") or []
     expected = {
         int(f"{event_id}{pid}"): (qtr, *map(int, clock.split(":")))
         for pid, (qtr, clock) in clocks.items()
@@ -314,6 +315,23 @@ def score_clocks_covered(
                 matched.add(pid)
         elif expected.get(pid) == start:
             periods.add(start[0])
+    if not scores:
+        from sportsdataverse.validation.pbp_invariants import header_final_score
+
+        # Only an independently confirmed scoreless game needs no scoring flags.
+        scoreboard = header_final_score(final)
+        if (
+            scoreboard == (0, 0)
+            and not final.get("scoringPlays")
+            and not any(
+                play.get(key) not in (None, 0, "0")
+                for play in plays
+                for key in ("homeScore", "awayScore", "end.homeScore", "end.awayScore")
+            )
+        ):
+            return True
+        log.warning("event %s: no scoring flags, header score %s", event_id, scoreboard)
+        return False
     if scores == matched:
         return True
     log.warning(

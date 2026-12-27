@@ -567,7 +567,7 @@ def load_season_finals(
                     ):
                         lost.append(f"{event_id} missing or stale snap clocks")
                         continue
-                    if not score_clocks_covered(event_id, ev["game_id"], final.get("plays") or [], clocks):
+                    if not score_clocks_covered(event_id, ev["game_id"], final, clocks):
                         lost.append(f"{event_id} no matching scoring snap clocks")
                         continue
                 if cut_off and stuck and game and season >= MIN_PLAYS_FIRST_SEASON:

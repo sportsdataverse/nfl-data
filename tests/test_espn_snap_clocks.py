@@ -178,10 +178,38 @@ def test_the_oak_sea_exception_requires_its_scores_and_matching_quarters(caplog)
     ]
     clocks = {pid: (qtr, "15:00") for pid, qtr, _, _ in anchors}
     args = (400554385, "2014_09_OAK_SEA")
-    assert nfl_feed.score_clocks_covered(*args, plays, clocks)
+    assert nfl_feed.score_clocks_covered(*args, {"plays": plays}, clocks)
     assert "10 of 10 scores lack a matching NFL snap clock" in caplog.text
-    assert not nfl_feed.score_clocks_covered(*args, plays, {54: clocks[54]})
-    assert not nfl_feed.score_clocks_covered(*args, plays[1:], clocks)
+    assert not nfl_feed.score_clocks_covered(*args, {"plays": plays}, {54: clocks[54]})
+    assert not nfl_feed.score_clocks_covered(*args, {"plays": plays[1:]}, clocks)
+
+
+def test_lost_flags_require_independent_evidence_of_a_scoreless_game():
+    # Captured scoreless header only. This postponed event is separately excluded by the store.
+    store = EspnStore(str(FIX.parent / "espn_recovery"))
+    header = store.summary(2014, 400554331)["header"]
+    assert nfl_feed.score_clocks_covered(400554331, "", {"header": header}, {})
+
+    # 2023 MIN-LV had just one score, a field goal with 2:00 at the snap.
+    args = (401547588, "2023_14_MIN_LV")
+    clocks = {3852: (4, "02:00")}
+    score = {
+        "id": 4015475883852,
+        "period.number": 4,
+        "clock.minutes": 2,
+        "clock.seconds": 0,
+        "scoringPlay": True,
+        "homeScore": 0,
+        "awayScore": 3,
+    }
+    assert nfl_feed.score_clocks_covered(*args, {"plays": [score]}, clocks)
+    assert not nfl_feed.score_clocks_covered(*args, {"plays": []}, clocks)
+    for lost in (False, None):
+        final = {"plays": [score | {"scoringPlay": lost}]}
+        assert not nfl_feed.score_clocks_covered(*args, final, clocks)
+        assert not nfl_feed.score_clocks_covered(*args, final | {"header": header}, clocks)
+    summary = EspnStore(str(FIX)).summary(2025, EVENT)
+    assert not nfl_feed.score_clocks_covered(EVENT, GAME_ID, {"header": summary["header"]}, SNAPS)
 
 
 def test_ambiguous_and_malformed_rows_leave_other_clocks_intact(monkeypatch):

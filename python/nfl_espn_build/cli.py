@@ -244,7 +244,6 @@ def main(argv: list[str] | None = None) -> int:
                 seasons[-1],
                 cache_dir=args.cache_dir,
                 out=args.out,
-                store=store,
                 coach_written=frozenset(coach_written),
             )
         except RuntimeError as exc:  # a coach-season history gap: publish nothing, fail the run

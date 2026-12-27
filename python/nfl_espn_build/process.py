@@ -25,6 +25,7 @@ import logging
 import multiprocessing as mp
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -438,14 +439,30 @@ def process_season(
     return tally
 
 
+#: ESPN statuses of a game that leaves no final, however long ago it was due
+NOT_PLAYED = {"STATUS_POSTPONED", "STATUS_CANCELED", "STATUS_SUSPENDED", "STATUS_FORFEIT"}
+#: nfl-raw captures once a day, near 17-18 UTC: a run just before it sees yesterday's games unfinished
+CAPTURE_LAG = timedelta(days=2)
+#: fewer plays is a cut-off feed: 2009-2026 games have 133 or more (2009_08_JAX_TEN), ESPN's truncated
+#: ones 0 to 51. The last of those is 2008_20_BAL_PIT, so no published season before 2009 is held to it
+MIN_PLAYS, MIN_PLAYS_FIRST_SEASON = 100, 2009
+
+
 def load_season_finals(
-    cache_dir: str | Path, season: int, *, strict: bool = False
+    cache_dir: str | Path, season: int, *, strict: bool = False, store: EspnStore | None = None
 ) -> list[dict[str, Any]]:
     """Every CURRENT-version cached final of ``season``, oldest event id first.
 
     A final left behind by an older sdv-py (a game whose reprocess failed) is
     skipped and counted, never mixed into a dataset cut. With strict=True, reject
     partial caches before the season boards and their own inputs can both omit a game.
+
+    With ``store``, a game its crosswalk lists as ``STATUS_FINAL``, or in any other status but
+    :data:`NOT_PLAYED` more than :data:`CAPTURE_LAG` after kickoff (the raw file is stuck), and
+    the cache has no current final of is a ``ValueError`` in any season. So is, from
+    :data:`MIN_PLAYS_FIRST_SEASON`, a regular-season or playoff game whose final has no plays frame
+    or under :data:`MIN_PLAYS` plays that long after kickoff. Not asked for: a finished event with
+    no nflverse id, play text or box score (eight Pro Bowls), which gets no final.
     """
     d = Path(cache_dir) / str(season)
     out, stale = [], 0
@@ -469,4 +486,38 @@ def load_season_finals(
         raise ValueError(f"{stale} stale cached final(s), reprocess {season}")
     if stale:
         log.warning("season %s: %d stale cached final(s) skipped (reprocess them)", season, stale)
+    if store is not None:
+        have = {int(final["id"]): final for final in out}
+        overdue = (datetime.now(UTC) - CAPTURE_LAG).strftime("%Y-%m-%dT%H:%MZ")
+        lost = []
+        events = store.season_events(season)
+        if out and not any(ev.get("status") for ev in events):
+            raise ValueError(f"no crosswalk rows for {season}: cannot tell if a game is missing")
+        for ev in events:
+            event_id = int(ev["espn_event_id"])
+            status, kickoff = ev.get("status"), ev.get("kickoff_utc")
+            finished = status == "STATUS_FINAL"
+            stuck = status not in NOT_PLAYED and kickoff and kickoff < overdue
+            if final := have.get(event_id):
+                plays = len(final.get("plays") or [])
+                cut_off = plays < MIN_PLAYS or final["qa"].get("status") == NO_PLAYS_FRAME
+                game = ev.get("game_id") and ev.get("season_type") in (2, 3)  # not a Pro Bowl
+                if cut_off and stuck and game and season >= MIN_PLAYS_FIRST_SEASON:
+                    lost.append(f"{event_id} {plays} plays")
+                continue
+            if not (finished or stuck):
+                continue
+            if finished and not ev.get("game_id"):
+                summary = store.summary(season, event_id)
+                if summary and not (
+                    summary_has_play_text(summary) or summary_has_box_score(summary)
+                ):
+                    continue
+            lost.append(event_id if finished else f"{event_id} {status}")
+        if lost:
+            raise ValueError(
+                f"{len(lost)} game(s) without a current cached final {lost[:5]}, reprocess "
+                f"{season} (one with a status or a play count needs a new nfl-raw capture first: "
+                "nfl_espn_01_summary_scrape.py --no-skip-existing, the daily run keeps finals)"
+            )
     return out

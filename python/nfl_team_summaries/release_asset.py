@@ -9,6 +9,7 @@ without an ESPN file. A caller that knows the asset has another writer passes
 
 from __future__ import annotations
 
+import contextlib
 import io
 import logging
 import time
@@ -17,8 +18,11 @@ from collections.abc import Sequence
 import polars as pl
 
 #: seconds between looks at an asset that answers 404 while its own workflow may be replacing
-#: it: longer in total than an upload with all its retries (``nfl_model_publish.artifacts.gh_retry``)
+#: it: 3m45s in all, enough for an upload that ``nfl_model_publish.artifacts.gh_retry`` repeats
+#: (90 s of waits), not for one that pauses for a rate limit
 REPLACING_WAITS = (15, 30, 60, 120)
+#: the longest ``Retry-After`` (seconds) worth waiting for; a longer one fails at once
+MAX_RETRY_AFTER = 300
 
 
 class AssetMissing(FileNotFoundError):
@@ -34,18 +38,23 @@ def read_url(
 ) -> pl.DataFrame:
     """The parquet release asset at ``url``.
 
-    A dropped connection or a 5xx is retried, ``tries`` requests in all. A 404 is looked at
+    A dropped connection, a 5xx or a rate limit (403, 429) is retried, ``tries`` requests in
+    all, after the response's ``Retry-After`` if it has one. A 404 is looked at
     again after each of ``missing_waits`` (seconds); those looks do not use up ``tries``.
 
     Raises:
         AssetMissing: still a 404 after the last wait.
-        requests.RequestException: the last try failed, or any other 4xx.
+        requests.RequestException: the last try failed, any other 4xx, or a ``Retry-After``
+            over :data:`MAX_RETRY_AFTER`.
     """
     import requests
+    from urllib3.exceptions import InvalidHeader
+    from urllib3.util.retry import Retry
 
     waits = iter(missing_waits)
     failures = 0
     while True:
+        asked = None
         try:
             resp = requests.get(url, timeout=300)
         except requests.RequestException:
@@ -60,10 +69,12 @@ def read_url(
                 logging.warning("%s answers 404; looking again in %ss", url, wait)
                 time.sleep(wait)
                 continue
-            if resp.status_code < 500:
+            if resp.status_code < 500 and resp.status_code not in (403, 429):
                 resp.raise_for_status()
                 return pl.read_parquet(io.BytesIO(resp.content), columns=columns)
             failures += 1
-            if failures >= tries:
+            with contextlib.suppress(InvalidHeader):  # unreadable: the normal wait
+                asked = Retry().get_retry_after(resp)
+            if failures >= tries or (asked or 0) > MAX_RETRY_AFTER:
                 resp.raise_for_status()
-        time.sleep(10 * 2 ** (failures - 1))
+        time.sleep(asked or 10 * 2 ** (failures - 1))

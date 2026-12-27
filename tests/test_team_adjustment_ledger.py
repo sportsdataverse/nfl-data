@@ -362,7 +362,7 @@ def test_read_url_retries_transient_failures_and_reports_a_missing_asset(monkeyp
 
     class Resp:
         def __init__(self, status, content=b""):
-            self.status_code, self.content = status, content
+            self.status_code, self.content, self.headers = status, content, {}
 
         def raise_for_status(self):
             if self.status_code >= 400:

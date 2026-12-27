@@ -30,6 +30,8 @@ import logging
 import re
 from typing import Any
 
+from nfl_espn_build.config import strict_inputs
+
 log = logging.getLogger(__name__)
 
 #: seasons whose ESPN plays get their text from the NFL feed
@@ -222,6 +224,28 @@ def fill_play_text(summary: dict[str, Any], rows: dict[int, dict[str, Any]]) -> 
                 if not isinstance(p, dict) or (p.get("type") or {}).get("text") or p.get("text")
             ]
     return len(match)
+
+
+def snap_clocks(season: int) -> dict[str, dict[int, tuple[int, str]]]:
+    """``{nflverse game_id: {play_id: (qtr, "MM:SS")}}``, the NFL's clock at each snap; ``{}`` before 2014.
+
+    From 2014 on ESPN stamps a scoring play with the clock at its end, and the processor takes the
+    snap clock from here (``NFLPlayProcess(snap_clocks=)``). A season that cannot be read leaves
+    ESPN's clock, or raises under ``SDV_PY_MODELS_STRICT`` like every other input.
+    """
+    if int(season) < 2014:
+        return {}
+    try:
+        games = feed_rows(int(season))
+    except Exception as exc:  # noqa: BLE001 -- network / release availability
+        if strict_inputs():
+            raise
+        log.warning("season %s: no snap clocks (%r); scoring plays keep ESPN's clock", season, exc)
+        return {}
+    return {
+        game: {pid: (int(r["qtr"]), r["time"]) for pid, r in rows.items() if r["qtr"] and r["time"]}
+        for game, rows in games.items()
+    }
 
 
 def apply_feed_text(summary: dict[str, Any], season: int, nflverse_game_id: str | None) -> int:

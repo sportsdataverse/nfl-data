@@ -49,6 +49,14 @@ FIXTURE_SCHEDULE = pl.DataFrame(
 REAL_COACH_GAMES = tendencies_mod.coach_games
 
 
+@pytest.fixture(scope="module", autouse=True)
+def no_snap_clocks():
+    """Offline: a season's snap clocks come from a release (tests/test_espn_snap_clocks.py covers them)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(process, "snap_clocks", lambda season: {})
+        yield
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     # offline: the schedule lookup is stubbed so the build never hits a release URL

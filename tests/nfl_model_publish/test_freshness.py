@@ -1,12 +1,14 @@
 """The pre-publish freshness gate (``nfl_model_publish freshness``) and its wiring.
 
 ``nfl_schedule_2026_scores_20261119.csv`` is nflverse's 2026 schedule as
-``load_nfl_schedule([2026])`` served it on 2026-11-19 (weeks 1-10 scored, 150 games).
+``load_nfl_schedule([2026])`` served it on 2026-11-19 (weeks 1-10 scored, 150 games);
+``gameday`` was added from the 2026-12-27 schedule.
 The stale build it must refuse is the one published that day: weeks 1-4 only.
 """
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import polars as pl
@@ -21,9 +23,14 @@ DONE = SCHEDULE.filter(pl.col("home_score").is_not_null())
 
 
 def _built(through_week: int) -> pl.DataFrame:
-    # two plays a game, as the gate only reads game_id + week
+    # game_id + week are all the gate reads; 131 rows is the shortest finished game of 1999-2026 (2023_18_CHI_GB)
     games = DONE.filter(pl.col("week") <= through_week).select("game_id", "week")
-    return pl.concat([games, games])
+    return pl.concat([games] * 131)
+
+
+def _cut(built: pl.DataFrame, game_id: str, rows: int) -> pl.DataFrame:
+    game = pl.col("game_id") == game_id
+    return pl.concat([built.filter(~game), built.filter(game).head(rows)])
 
 
 def test_build_through_the_newest_completed_week_passes():
@@ -50,6 +57,30 @@ def test_unplayed_and_extra_built_games_are_fine():
     assert season_problems(2026, pl.concat([_built(10), extra]), SCHEDULE) == []
 
 
+@pytest.mark.parametrize("rows", [1, 99])
+def test_a_finished_game_with_only_a_few_rows_is_refused(rows):
+    # 2026_10_KC_ATL, played Sunday 2026-11-15
+    built = _cut(_built(10), "2026_10_KC_ATL", rows)
+    (problem,) = season_problems(2026, built, SCHEDULE, today=date(2026, 11, 17))
+    assert f"1 completed games with under 100 rows: 2026_10_KC_ATL ({rows})" in problem
+    assert season_problems(2026, _cut(built, "2026_10_KC_ATL", 0), SCHEDULE) != []
+
+
+@pytest.mark.parametrize("today", [date(2026, 11, 15), date(2026, 11, 16)])
+def test_a_game_that_ended_after_the_daily_capture_does_not_stop_the_publish(today):
+    # Every Sunday: the job starts near 23:00 UTC (or past midnight) with the early games over, on raw files
+    # captured before kickoff. On 2026-12-25 2026_16_GB_CHI published that way, finished and one row long.
+    built = _cut(_built(10), "2026_10_KC_ATL", 1)
+    assert season_problems(2026, built, SCHEDULE, today=today) == []
+
+
+def test_a_thin_game_the_schedule_does_not_score_is_fine():
+    # not started, in progress, postponed or suspended (2022_17_BUF_CIN has two rows): no final score, no claim
+    extra = pl.DataFrame({"game_id": ["2026_11_IND_HOU"], "week": [11]})
+    built = pl.concat([_built(10), extra])
+    assert season_problems(2026, built, SCHEDULE, today=date(2026, 12, 27)) == []
+
+
 def test_known_absent_2000_games_are_not_required():
     schedule = pl.DataFrame(
         {
@@ -58,9 +89,10 @@ def test_known_absent_2000_games_are_not_required():
             "week": [3, 6, 6],
             "home_score": [42, 13, 24],
             "away_score": [10, 20, 16],
+            "gameday": ["2000-09-17", "2000-10-08", "2000-10-08"],
         }
     )
-    built = pl.DataFrame({"game_id": ["2000_06_NE_IND"], "week": [6]})
+    built = pl.DataFrame({"game_id": ["2000_06_NE_IND"] * 131, "week": [6] * 131})
     assert season_problems(2000, built, schedule) == []
 
 

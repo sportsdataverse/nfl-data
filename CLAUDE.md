@@ -171,8 +171,9 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   only when `summary.phase` starts with `FINAL`, never writes a shell, and lists seasons through
   the contents API with `GITHUB_TOKEN`/`GH_TOKEN` when set. `nfl_model_publish freshness
   --parquet-dir` exits 1 when a built season's newest week trails the nflverse schedule's newest
-  completed week or a completed game is missing (`freshness.KNOWN_ABSENT`: the two 2000 games
-  with no data); the cron and `reprocess_nfl_model_pbp.sh` run it before publishing. On
+  completed week, or a completed game is missing (`freshness.KNOWN_ABSENT`: the two 2000 games
+  with no data) or has under 100 rows more than a day after it was played (`CAPTURE_LAG`: a game that ends
+  after the day's nfl-raw capture is one pre-game row until the next one); the cron and `reprocess_nfl_model_pbp.sh` run it before publishing. On
   2026-11-19 207 shells cached 2026-10-09 published 2026 with weeks 1-4 only.
 - **No NGS scraper here.** NextGen Stats lives in sdv-py (`load_nfl_nextgen_stats`); references to
   "ngs" in this repo are PBP feature columns, not a producer.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -1280,24 +1281,30 @@ def test_postponed_stub_keeps_no_final(tmp_path):
 PRO_BOWL = 401831718
 
 
-def _library(tmp_path: Path, **statuses: str) -> EspnStore:
-    """The fixture game's library with the 2025 Pro Bowl's real summary and one listed game per ``statuses``."""
+def _library(tmp_path: Path, **listed: dict) -> EspnStore:
+    """The fixture game's library with the 2025 Pro Bowl's real summary and the crosswalk rows ``listed``."""
     root = _raw_root(tmp_path, _fixture_summary())
     pro_bowl = Path(__file__).parent / "fixtures" / "espn_nfl_pro_bowl" / f"{PRO_BOWL}.json.gz"
     (root / "raw" / "2025" / pro_bowl.name).write_bytes(pro_bowl.read_bytes())
     listing = root / "crosswalk" / "games.json"
     (game,) = json.loads(listing.read_text())
-    rows = [game, {**game, "espn_event_id": PRO_BOWL, "game_id": None}]
-    rows += [{**game, "espn_event_id": int(i[1:]), "status": s} for i, s in statuses.items()]
+    listed = {f"e{PRO_BOWL}": {"game_id": None}, **listed}
+    rows = [game] + [{**game, "espn_event_id": int(i[1:]), **row} for i, row in listed.items()]
     listing.write_text(json.dumps(rows))
     return EspnStore(str(root))
+
+
+def _due(status: str, hours: float) -> dict:
+    """The crosswalk fields of a game in ``status`` whose kickoff was ``hours`` ago."""
+    kickoff = datetime.now(UTC) - timedelta(hours=hours)
+    return {"status": status, "kickoff_utc": kickoff.strftime("%Y-%m-%dT%H:%MZ")}
 
 
 @pytest.mark.parametrize("strict", [False, True])
 def test_a_cache_without_a_listed_finished_game_is_refused(built, tmp_path, strict):
     cache, _ = built
-    store = _library(tmp_path, e401772511="STATUS_FINAL")  # listed as finished; no summary, no final
-    with pytest.raises(ValueError, match=r"1 finished game\(s\) without .*401772511.*reprocess 2025"):
+    store = _library(tmp_path, e401772511={})  # listed as finished; no summary, no final
+    with pytest.raises(ValueError, match=r"^1 game\(s\) without .*401772511.*reprocess 2025"):
         process.load_season_finals(cache, 2025, strict=strict, store=store)
     with pytest.raises(ValueError, match=f"{EVENT}, 401772511"):
         process.load_season_finals(tmp_path / "empty", 2025, strict=strict, store=store)
@@ -1305,24 +1312,75 @@ def test_a_cache_without_a_listed_finished_game_is_refused(built, tmp_path, stri
 
 def test_a_season_missing_a_finished_game_is_not_built(built, tmp_path):
     cache, _ = built
-    store = _library(tmp_path, e401772511="STATUS_FINAL")
+    store = _library(tmp_path, e401772511={})
     for dataset in ("drives", "usage_players"):  # a per-game cut and a season board
         with pytest.raises(build.UsageGateError, match="401772511"):
             build.build_season([dataset], 2025, cache_dir=cache, out=tmp_path / "out", store=store)
     assert not (tmp_path / "out").exists()
 
 
-def test_a_game_with_nothing_to_cache_does_not_stop_the_season(built, tmp_path):
-    """The 2025 Pro Bowl is listed as finished with no play text and no box score: no final is kept."""
+def test_careers_still_run_when_the_last_season_is_refused(built, tmp_path, monkeypatch):
+    """They read the coach seasons, not the finals of the season just refused."""
+    cache, out = built
+    store = _library(tmp_path, e401772511={})
+    sent: list[Path] = []
+    monkeypatch.setattr(rolling, "tag_seasons", lambda dataset: [2025])
+    cur = build.output_path(REGISTRY["coach_tendencies"], 2025, out)
+
+    def fake_download(dataset, seasons, out_root):
+        for s in seasons:
+            p = rolling.season_path(dataset, s, out_root)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(cur.read_bytes())
+
+    monkeypatch.setattr(rolling, "download_missing", fake_download)
+    monkeypatch.setattr(
+        "nfl_espn_build.cli.publish_files", lambda tag, files, **kw: sent.extend(files)
+    )
+    args = ["--dataset", "tendencies", "-s", "2025", "--no-process", "--raw-dir", store.root]
+    args += ["--cache-dir", str(cache), "--out", str(tmp_path / "out"), "--publish", "--dry-run"]
+    assert main(args) == 1  # red for the refused season
+    assert [f.name for f in sent] == ["coach_careers.parquet"]
+
+
+def test_a_real_game_espn_emptied_is_refused(built, tmp_path):
+    """No play text and no box score excuses only an event with no nflverse id (a Pro Bowl)."""
     cache, _ = built
+    store = _library(tmp_path, **{f"e{PRO_BOWL}": {"game_id": "2025_18_DAL_PHI"}})
+    with pytest.raises(ValueError, match=f"^1 game.*{PRO_BOWL}"):
+        process.load_season_finals(cache, 2025, store=store)
+
+
+@pytest.mark.parametrize("status", ["STATUS_SCHEDULED", "STATUS_IN_PROGRESS", "STATUS_DELAYED"])
+def test_a_game_stuck_on_an_unfinished_file_is_refused(built, tmp_path, status):
+    """nfl-raw stood still from 2026-10-26 to 2026-11-04: week 8 stayed ``STATUS_SCHEDULED``."""
+    cache, _ = built
+    store = _library(tmp_path, e401772511=_due(status, 49))
+    with pytest.raises(ValueError, match=f"401772511 {status}.*new nfl-raw capture"):
+        process.load_season_finals(cache, 2025, store=store)
+
+
+def test_games_that_owe_no_final_do_not_stop_the_season(built, tmp_path):
+    """The 2025 Pro Bowl has nothing to cache; the others are not over, were not played, or ended after
+    the last daily capture. 47 hours covers a run just before it and a midnight (TBD) kickoff."""
+    cache, _ = built
+    never = ("POSTPONED", "CANCELED", "SUSPENDED", "FORFEIT")
     store = _library(
         tmp_path,
-        e401772511="STATUS_SCHEDULED",
-        e401772512="STATUS_IN_PROGRESS",
-        e401772513="STATUS_POSTPONED",
+        e401772511=_due("STATUS_SCHEDULED", -24),
+        e401772512=_due("STATUS_SCHEDULED", 47),
+        e401772513=_due("STATUS_IN_PROGRESS", 27),
+        **{f"e40177252{i}": _due(f"STATUS_{s}", 24 * 90) for i, s in enumerate(never)},
     )
     (final,) = process.load_season_finals(cache, 2025, strict=True, store=store)
     assert final["id"] == EVENT
+
+
+def test_the_crosswalk_is_read_once(tmp_path):
+    store = _library(tmp_path)
+    before = store.season_events(2025)
+    (Path(store.root) / "crosswalk" / "games.json").write_text("[]")  # a push while the run goes on
+    assert store.season_events(2025) == before
 
 
 def test_a_polars_panic_fails_its_game_not_the_run(tmp_path, monkeypatch):

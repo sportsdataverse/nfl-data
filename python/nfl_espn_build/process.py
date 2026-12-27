@@ -25,6 +25,7 @@ import logging
 import multiprocessing as mp
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -438,6 +439,12 @@ def process_season(
     return tally
 
 
+#: ESPN statuses of a game that leaves no final, however long ago it was due
+NOT_PLAYED = {"STATUS_POSTPONED", "STATUS_CANCELED", "STATUS_SUSPENDED", "STATUS_FORFEIT"}
+#: nfl-raw captures once a day, near 17-18 UTC: a run just before it sees yesterday's games unfinished
+CAPTURE_LAG = timedelta(days=2)
+
+
 def load_season_finals(
     cache_dir: str | Path, season: int, *, strict: bool = False, store: EspnStore | None = None
 ) -> list[dict[str, Any]]:
@@ -447,9 +454,10 @@ def load_season_finals(
     skipped and counted, never mixed into a dataset cut. With strict=True, reject
     partial caches before the season boards and their own inputs can both omit a game.
 
-    With ``store``, a game its crosswalk lists as ``STATUS_FINAL`` and the cache has no current
-    final of is a ``ValueError`` in any season. A game not finished yet is not asked for, nor one
-    the processor keeps no final of (no play text and no box score: eight Pro Bowls).
+    With ``store``, a game its crosswalk lists as ``STATUS_FINAL``, or in any other status but
+    :data:`NOT_PLAYED` more than :data:`CAPTURE_LAG` after kickoff (the raw file is stuck), and
+    the cache has no current final of is a ``ValueError`` in any season. Not asked for: a finished
+    event with no nflverse id, play text or box score (eight Pro Bowls), which gets no final.
     """
     d = Path(cache_dir) / str(season)
     out, stale = [], 0
@@ -475,21 +483,25 @@ def load_season_finals(
         log.warning("season %s: %d stale cached final(s) skipped (reprocess them)", season, stale)
     if store is not None:
         have = {int(final["id"]) for final in out}
+        overdue = (datetime.now(UTC) - CAPTURE_LAG).strftime("%Y-%m-%dT%H:%MZ")
         lost = []
         for ev in store.season_events(season):
             event_id = int(ev["espn_event_id"])
-            if ev.get("status") != "STATUS_FINAL" or event_id in have:
+            status, kickoff = ev.get("status"), ev.get("kickoff_utc")
+            finished = status == "STATUS_FINAL"
+            stuck = status not in NOT_PLAYED and kickoff and kickoff < overdue
+            if event_id in have or not (finished or stuck):
                 continue
-            summary = store.summary(season, event_id)
-            if (
-                summary is None
-                or summary_has_play_text(summary)
-                or summary_has_box_score(summary)
-            ):
-                lost.append(event_id)
+            if finished and not ev.get("game_id"):
+                summary = store.summary(season, event_id)
+                if summary and not (
+                    summary_has_play_text(summary) or summary_has_box_score(summary)
+                ):
+                    continue
+            lost.append(event_id if finished else f"{event_id} {status}")
         if lost:
             raise ValueError(
-                f"{len(lost)} finished game(s) without a current cached final {lost[:5]}, "
-                f"reprocess {season}"
+                f"{len(lost)} game(s) without a current cached final {lost[:5]}, reprocess "
+                f"{season} (one not STATUS_FINAL needs a new nfl-raw capture first)"
             )
     return out

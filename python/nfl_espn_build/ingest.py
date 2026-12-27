@@ -101,9 +101,14 @@ class EspnStore:
                 return json.load(fh)
         return json.loads(p.read_text(encoding="utf-8"))
 
-    def crosswalk_games(self) -> list[dict[str, Any]]:
+    @cached_property
+    def _crosswalk(self) -> list[dict[str, Any]]:
+        # one snapshot per run: a push between two reads would list games the first never saw
         rows = self._read("crosswalk/games.json")
         return list(rows) if isinstance(rows, list) else []
+
+    def crosswalk_games(self) -> list[dict[str, Any]]:
+        return self._crosswalk
 
     def season_events(self, season: int) -> list[dict[str, Any]]:
         """Every captured event of ``season`` from the crosswalk, oldest first.

@@ -542,7 +542,7 @@ def load_season_finals(
         if out and not any(ev.get("status") for ev in events):
             raise ValueError(f"no crosswalk rows for {season}: cannot tell if a game is missing")
         current_clocks = None
-        if season >= 2014 and strict_inputs():
+        if have and season >= 2014 and strict_inputs():
             try:
                 current_clocks = snap_clocks(season)
             except Exception as exc:  # noqa: BLE001 -- hold this season as in process_season

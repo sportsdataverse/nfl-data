@@ -208,7 +208,8 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   `espn_nfl_cron.yml`. Processing is ~8 s a game: only a completed game (`state == "post"`) is
   cached, and a cached final is rebuilt when its stamp differs from the installed sdv-py. A season
   is refused when a finished game has no current final, or one is still unfinished in the crosswalk
-  two days after kickoff (postponed, canceled, suspended and forfeited games aside).
+  two days after kickoff (postponed, canceled, suspended and forfeited games aside), or, from 2009,
+  its final then has under 100 plays (`MIN_PLAYS`).
   Fixture: `tests/fixtures/espn_nfl` (one real game, laid out like the raw library).
 - **Air yards of the ESPN family** come from `nfl_model_pbp` too (2006 on), filled at build time by
   `nfl_espn_build/native_air_yards.py`: `air_yards` / `yards_after_catch` in `pbp`, the five air-yards columns of `adv_passing`

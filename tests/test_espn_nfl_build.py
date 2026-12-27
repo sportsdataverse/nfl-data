@@ -1376,6 +1376,79 @@ def test_games_that_owe_no_final_do_not_stop_the_season(built, tmp_path):
     assert final["id"] == EVENT
 
 
+@pytest.fixture(scope="module", params=[0, 1, 3])
+def cut_off(request, tmp_path_factory):
+    """The fixture game's final made from its first drives only (0, 9 and 35 plays)."""
+    tmp = tmp_path_factory.mktemp("cut_off")
+    summary = _fixture_summary()
+    summary["drives"]["previous"] = summary["drives"]["previous"][: request.param]
+    row = {"espn_event_id": EVENT, "game_id": "2025_01_DAL_PHI"}
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(process, "schedule_lines", lambda season: {})
+        process._process_one((str(_raw_root(tmp, summary)), 2025, row, str(tmp / "cache")))
+    return tmp / "cache"
+
+
+def _relisted(tmp_path: Path, **row) -> EspnStore:
+    """The library with the fixture game's own crosswalk row changed."""
+    store = _library(tmp_path)
+    listing = Path(store.root) / "crosswalk" / "games.json"
+    game, *others = json.loads(listing.read_text())
+    listing.write_text(json.dumps([{**game, **row}, *others]))
+    return store
+
+
+def test_a_cut_off_final_is_refused(cut_off, tmp_path):
+    with pytest.raises(ValueError, match=rf"'{EVENT} (0|9|35) plays'"):
+        process.load_season_finals(cut_off, 2025, store=_library(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _due("STATUS_FINAL", 47),  # the feed can still fill up at the next capture
+        {"season_type": 1},
+        {"season_type": 3, "game_id": None},  # a Pro Bowl
+    ],
+)
+def test_a_cut_off_final_that_is_new_or_no_game_is_accepted(cut_off, tmp_path, row):
+    store = _relisted(tmp_path, **row)
+    assert len(process.load_season_finals(cut_off, 2025, store=store)) == 1
+
+
+def test_the_truncated_games_of_2002_to_2008_stay_accepted(cut_off, tmp_path):
+    """ESPN's own library is cut off there (2003 week 1, 2008_20_BAL_PIT), and those seasons are published."""
+    store = _relisted(tmp_path, season=2008, season_type=3)
+    (cut_off / "2008").mkdir(exist_ok=True)
+    for path in (cut_off / "2025").glob("*.json.gz"):
+        (cut_off / "2008" / path.name).write_bytes(path.read_bytes())
+    assert len(process.load_season_finals(cut_off, 2008, store=store)) == 1
+
+
+def test_a_full_game_the_processor_could_not_frame_is_refused(built, tmp_path):
+    cache, _ = built
+    final = process.read_final(process.final_path(cache, 2025, EVENT))
+    final["qa"] = {"status": process.NO_PLAYS_FRAME}
+    path = process.final_path(tmp_path / "cache", 2025, EVENT)
+    path.parent.mkdir(parents=True)
+    process.write_final(path, final)
+    with pytest.raises(ValueError, match=rf"'{EVENT} 1\d\d plays'"):
+        process.load_season_finals(tmp_path / "cache", 2025, store=_library(tmp_path))
+
+
+def test_a_framed_final_under_100_plays_is_refused(built, tmp_path):
+    cache, _ = built
+    final = process.read_final(process.final_path(cache, 2025, EVENT))
+    path = process.final_path(tmp_path / "cache", 2025, EVENT)
+    path.parent.mkdir(parents=True)
+    store = _library(tmp_path)
+    process.write_final(path, {**final, "plays": final["plays"][:100]})
+    assert process.load_season_finals(tmp_path / "cache", 2025, store=store)
+    process.write_final(path, {**final, "plays": final["plays"][:99]})
+    with pytest.raises(ValueError, match=f"'{EVENT} 99 plays'"):
+        process.load_season_finals(tmp_path / "cache", 2025, store=store)
+
+
 def test_the_crosswalk_is_read_once(tmp_path):
     store = _library(tmp_path)
     before = store.season_events(2025)

@@ -443,6 +443,9 @@ def process_season(
 NOT_PLAYED = {"STATUS_POSTPONED", "STATUS_CANCELED", "STATUS_SUSPENDED", "STATUS_FORFEIT"}
 #: nfl-raw captures once a day, near 17-18 UTC: a run just before it sees yesterday's games unfinished
 CAPTURE_LAG = timedelta(days=2)
+#: fewer plays is a cut-off feed: 2009-2026 games have 133 or more (2009_08_JAX_TEN), ESPN's truncated
+#: ones 0 to 49. The last of those is 2008_20_BAL_PIT, so no published season before 2009 is held to it
+MIN_PLAYS, MIN_PLAYS_FIRST_SEASON = 100, 2009
 
 
 def load_season_finals(
@@ -456,8 +459,10 @@ def load_season_finals(
 
     With ``store``, a game its crosswalk lists as ``STATUS_FINAL``, or in any other status but
     :data:`NOT_PLAYED` more than :data:`CAPTURE_LAG` after kickoff (the raw file is stuck), and
-    the cache has no current final of is a ``ValueError`` in any season. Not asked for: a finished
-    event with no nflverse id, play text or box score (eight Pro Bowls), which gets no final.
+    the cache has no current final of is a ``ValueError`` in any season. So is, from
+    :data:`MIN_PLAYS_FIRST_SEASON`, a regular-season or playoff game whose final has no plays frame
+    or under :data:`MIN_PLAYS` plays that long after kickoff. Not asked for: a finished event with
+    no nflverse id, play text or box score (eight Pro Bowls), which gets no final.
     """
     d = Path(cache_dir) / str(season)
     out, stale = [], 0
@@ -482,7 +487,7 @@ def load_season_finals(
     if stale:
         log.warning("season %s: %d stale cached final(s) skipped (reprocess them)", season, stale)
     if store is not None:
-        have = {int(final["id"]) for final in out}
+        have = {int(final["id"]): final for final in out}
         overdue = (datetime.now(UTC) - CAPTURE_LAG).strftime("%Y-%m-%dT%H:%MZ")
         lost = []
         for ev in store.season_events(season):
@@ -490,7 +495,14 @@ def load_season_finals(
             status, kickoff = ev.get("status"), ev.get("kickoff_utc")
             finished = status == "STATUS_FINAL"
             stuck = status not in NOT_PLAYED and kickoff and kickoff < overdue
-            if event_id in have or not (finished or stuck):
+            if final := have.get(event_id):
+                plays = len(final.get("plays") or [])
+                cut_off = plays < MIN_PLAYS or final["qa"].get("status") == NO_PLAYS_FRAME
+                game = ev.get("game_id") and ev.get("season_type") in (2, 3)  # not a Pro Bowl
+                if cut_off and stuck and game and season >= MIN_PLAYS_FIRST_SEASON:
+                    lost.append(f"{event_id} {plays} plays")
+                continue
+            if not (finished or stuck):
                 continue
             if finished and not ev.get("game_id"):
                 summary = store.summary(season, event_id)
@@ -502,6 +514,6 @@ def load_season_finals(
         if lost:
             raise ValueError(
                 f"{len(lost)} game(s) without a current cached final {lost[:5]}, reprocess "
-                f"{season} (one not STATUS_FINAL needs a new nfl-raw capture first)"
+                f"{season} (one with a status or a play count needs a new nfl-raw capture first)"
             )
     return out

@@ -233,6 +233,10 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   or damaged game, or a season under a floor, holds back `adv_passing` alone: the other datasets and stage 09 still run (a season that cannot be read
   holds the other air-yards datasets too, `pbp` among them, and then stage 09 is skipped),
   the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
+- `espn_nfl_pbp` starts a scoring play of 2014 on at the NFL's snap clock: ESPN stamps it with the clock at the end of the
+  play. `nfl_feed.snap_clocks` reads `qtr` / `time` from `nfl_model_pbp` once per season and `process.py` passes them to
+  `NFLPlayProcess(snap_clocks=)`, which an older sdv-py ignores. A game with no native rows keeps ESPN's clock. A cached
+  final built with fewer clocks than there are now is rebuilt. No `SCHEMA_REV` bump: `nfl_model_pbp` does not move.
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every
   dataset (stale finals reprocess), gate with G-NFL-1 (`python -m nfl_espn_build.gate`; a failing

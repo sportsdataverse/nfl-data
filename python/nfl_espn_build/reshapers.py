@@ -106,8 +106,8 @@ def reshape_team_box(game: dict[str, Any]) -> pl.DataFrame:
 
 
 # --- player_box -----------------------------------------------------------
-# ESPN 401873053 and peers omit adjusted QBR from the passing values and labels,
-# while the keys still include it. The last value is the passer rating.
+# Some ESPN games (all of 2002-2005, a few a season later, 401873053 in 2026) omit adjusted QBR from
+# the passing values and labels, while the keys still include it. The last value is the passer rating.
 _PASSING_KEYS = [
     "completions/passingAttempts",
     "passingYards",
@@ -119,6 +119,22 @@ _PASSING_KEYS = [
     "QBRating",
 ]
 _PASSING_WITHOUT_QBR = ["C/ATT", "YDS", "AVG", "TD", "INT", "SACKS", "RTG"]
+
+
+def _passer_rating(vals: list[str]) -> str | None:
+    """The last value, or None where it is not the NFL rating of the others (the 2013 Rams home games)."""
+    try:
+        comp, att = (int(x) for x in vals[0].split("/"))
+        yards, td, ints, last = int(vals[1]), int(vals[3]), int(vals[4]), float(vals[-1])
+    except (AttributeError, TypeError, ValueError):  # a blank or "--"
+        return None
+    parts = (
+        ((comp / att - 0.3) * 5, (yards / att - 3) / 4, td / att * 20, 2.375 - ints / att * 25)
+        if att
+        else ()
+    )
+    rating = sum(min(max(p, 0), 2.375) for p in parts) / 6 * 100
+    return vals[-1] if abs(rating - last) < 0.11 else None  # ESPN rounds or cuts to one decimal
 
 
 def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
@@ -145,7 +161,7 @@ def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
                         and len(vals) == len(_PASSING_WITHOUT_QBR)
                     ):
                         # Keep the positional fields as well for existing readers.
-                        row.update(zip(keys, [*vals[:-1], None, vals[-1]], strict=True))
+                        row.update(zip(keys, [*vals[:-1], None, _passer_rating(vals)], strict=True))
                 else:
                     row = {}
                 row["category"] = cname
@@ -157,9 +173,9 @@ def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
     if not rows:
         return pl.DataFrame()
     frame = pl.from_dicts(rows, infer_schema_length=None)
-    if "adjQBR" in frame and frame.schema["adjQBR"] == pl.Null:
-        # A cut made entirely from games without adjusted QBR keeps its usual string schema.
-        frame = frame.with_columns(pl.col("adjQBR").cast(pl.String))
+    # A cut made entirely from games without adjusted QBR, or with no right rating, keeps its usual string schema.
+    empty = [c for c in ("adjQBR", "QBRating") if frame.schema.get(c) == pl.Null]
+    frame = frame.with_columns(pl.col(empty).cast(pl.String)) if empty else frame
     return stamp_identity(frame, game, week=True)
 
 

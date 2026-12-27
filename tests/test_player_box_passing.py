@@ -42,6 +42,19 @@ def test_passing_without_qbr_keeps_all_seven_values_and_their_names():
     assert frame.schema["adjQBR"] == pl.String
 
 
+def test_a_last_value_that_is_not_the_passer_rating_stays_positional():
+    game, palmer = _passing(), ["26/40", "327", "8.2", "2", "1", "4-23", "60.4"]
+    # 330908014 (ARI at STL, 2013), Carson Palmer: the rating is 96.6
+    game["boxscore"]["players"][0]["statistics"][0]["athletes"][0]["stats"] = palmer
+    frame = reshape_player_box(game)
+    assert frame.select("passingYards", "QBRating", "stat_7").rows()[0] == ("327", None, "60.4")
+    assert frame["QBRating"][1] == "95.8"
+    palmer[6] = "--"
+    assert reshape_player_box(game)["QBRating"].to_list() == [None, "95.8"]
+    game["boxscore"]["players"][0]["statistics"][0]["athletes"].pop()
+    assert reshape_player_box(game).schema["QBRating"] == pl.String
+
+
 def test_eight_passing_stats_still_distinguish_adjusted_qbr_and_rating():
     with gzip.open(FIX / "espn_nfl/raw/2025/401772510.json.gz") as src:
         raw = json.load(src)

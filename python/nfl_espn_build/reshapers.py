@@ -106,6 +106,21 @@ def reshape_team_box(game: dict[str, Any]) -> pl.DataFrame:
 
 
 # --- player_box -----------------------------------------------------------
+# ESPN 401873053 and peers omit adjusted QBR from the passing values and labels,
+# while the keys still include it. The last value is the passer rating.
+_PASSING_KEYS = [
+    "completions/passingAttempts",
+    "passingYards",
+    "yardsPerPassAttempt",
+    "passingTouchdowns",
+    "interceptions",
+    "sacks-sackYardsLost",
+    "adjQBR",
+    "QBRating",
+]
+_PASSING_WITHOUT_QBR = ["C/ATT", "YDS", "AVG", "TD", "INT", "SACKS", "RTG"]
+
+
 def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
     """One row per athlete per stat category; the category ``keys`` become columns."""
     groups = _dig(game, "boxscore", "players")
@@ -123,6 +138,14 @@ def reshape_player_box(game: dict[str, Any]) -> pl.DataFrame:
                     row: dict[str, Any] = dict(zip(keys, vals))
                 elif len(vals) > 0:
                     row = {f"stat_{i + 1}": v for i, v in enumerate(vals)}
+                    if (
+                        cname == "passing"
+                        and keys == _PASSING_KEYS
+                        and cat.get("labels") == _PASSING_WITHOUT_QBR
+                        and len(vals) == len(_PASSING_WITHOUT_QBR)
+                    ):
+                        # Keep the positional fields as well for existing readers.
+                        row.update(zip(keys[:-2] + ["QBRating"], vals, strict=True))
                 else:
                     row = {}
                 row["category"] = cname

@@ -1,0 +1,67 @@
+{
+  "id": 401873053,
+  "season": 2026,
+  "boxscore": {
+    "players": [
+      {
+        "team": {
+          "id": "8"
+        },
+        "statistics": [
+          {
+            "name": "passing",
+            "labels": [
+              "C/ATT",
+              "YDS",
+              "AVG",
+              "TD",
+              "INT",
+              "SACKS",
+              "RTG"
+            ],
+            "keys": [
+              "completions/passingAttempts",
+              "passingYards",
+              "yardsPerPassAttempt",
+              "passingTouchdowns",
+              "interceptions",
+              "sacks-sackYardsLost",
+              "adjQBR",
+              "QBRating"
+            ],
+            "athletes": [
+              {
+                "athlete": {
+                  "id": "3046779"
+                },
+                "stats": [
+                  "20/31",
+                  "303",
+                  "9.8",
+                  "3",
+                  "2",
+                  "2-7",
+                  "101.9"
+                ]
+              },
+              {
+                "athlete": {
+                  "id": "3044720"
+                },
+                "stats": [
+                  "1/1",
+                  "7",
+                  "7.0",
+                  "0",
+                  "0",
+                  "0-0",
+                  "95.8"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

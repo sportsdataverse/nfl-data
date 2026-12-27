@@ -217,13 +217,15 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   `AirYdsPct`, those over ESPN's receiving yards, is empty on a row where the two disagree on a completion. When the native season
   cannot be read, has under 97% of its attempts filled, or lacks more than 16 games older than four days, a reprocess fails that season
   (`SDV_PY_MODELS_STRICT`) and the daily job holds every dataset with air yards (`native_air_yards.DATASETS`), builds the rest and ends with exit 3.
+  `pbp` is one of them, so the daily job skips stage 09 for that season, which reads the `pbp` this run wrote.
   With 16 such games or fewer, or when only one or two uncharted games put the season under 97%, the reprocess still fails, and the daily job logs an error and publishes. Both scripts set `SDV_PY_NFL_CACHE=memory`:
   the loaders' disk cache keeps a season for a day, so it could answer with the `nfl_model_pbp` from before a rebuild.
 - `espn_nfl_adv_passing`'s `xComp` / `xCompPct` / `CPOE` / `CPOE_att` come from `nfl_espn_build/native_cpoe.py`: at
   build time each ESPN attempt takes its `cp` from the `nfl_model_pbp` row of the same play (2006 on). CPOE averages
   over the `CPOE_att` scored attempts, so it is not `CompPct - xCompPct`, and is null under 70% coverage. Where the feeds
   disagree on a completion, the native one counts (`Comp` / `CompPct` stay on ESPN's flag). A game may wait four days for its native plays; after that a missing
-  or damaged game, or a season under a floor, holds back `adv_passing` alone (a season that cannot be read holds the other air-yards datasets too): the other datasets and stage 09 still run,
+  or damaged game, or a season under a floor, holds back `adv_passing` alone: the other datasets and stage 09 still run (a season that cannot be read
+  holds the other air-yards datasets too, `pbp` among them, and then stage 09 is skipped),
   the published file stays, and the run ends with exit 3 (`cli.HELD_EXIT`).
 - **Reprocess after an sdv-py lock bump:** `bash scripts/reprocess_espn_nfl.sh -s 2002 -e 2026`
   (detached on the droplet; `tail -f logs/reprocess_espn_nfl_*.log`). Per season, in order: build every

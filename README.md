@@ -422,3 +422,20 @@ The data in this repository and its releases is licensed under the [Creative Com
 The license covers SportsDataverse's rights in the data: how it was collected, cleaned, joined and modeled. It doesn't grant rights a source holds itself, such as league or team names and logos or a provider's own terms, and it doesn't cover betting lines or odds that appear in the data.
 
 How this applies to private research, commercial use and upstream providers' terms: see [DATA-USE.md](https://github.com/sportsdataverse/sportsdataverse-data/blob/main/DATA-USE.md).
+
+### Offline runtime check for frozen NFL jobs
+
+After all install steps, from the checkout root, use the same interpreter and
+import environment as the proposed job. Supply the **two reviewed full Git
+commit IDs** for nfl-data and sportsdataverse-py from the release plan.
+
+~~~sh
+python -B python/nfl_runtime_check.py --producer "$PRODUCER_SHA" --library "$SDV_SHA"
+~~~
+
+A zero exit prints both revisions and SHA-256 digests for the imported NFL play
+and player WAR modules. Stop if HEAD, tracked or untracked code, the lock,
+the installed Git revision or an import check disagrees. The command does not
+sync, fetch, process games or publish. Use this for the frozen Git installation
+only. It does not check models, data, operational readiness or release approval.
+Run it again after any change to the checkout or interpreter.

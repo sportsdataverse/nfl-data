@@ -1,6 +1,7 @@
 """Exercise the frozen git installation and reject missing or mutated receipts."""
 
 import json
+import os
 import subprocess
 import sys
 from importlib import metadata
@@ -12,9 +13,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = (ROOT / "uv.lock").read_bytes()
 DIST = metadata.distribution("sportsdataverse")
-DIRECT_URL = DIST.read_text("direct_url.json")
+FROZEN = pytest.mark.skipif(
+    os.environ.get("NFL_DATA_ALLOW_SDV_DRIFT") == "1",
+    reason="explicit developer override allows a different local installation",
+)
 
 
+@FROZEN
 def test_frozen_install(tmp_path):
     # A new Git repository avoids depending on the developer's branch or uncommitted work.
     (tmp_path / "uv.lock").write_bytes(LOCK)
@@ -52,8 +57,6 @@ def test_frozen_install(tmp_path):
     ]
 
     def run(*args):
-        import os
-
         path = os.pathsep.join([str(tmp_path / "python"), str(ROOT / "python")])
         return subprocess.run(
             args,
@@ -73,16 +76,21 @@ def test_frozen_install(tmp_path):
     assert wrong_checkout.returncode and "producer revision differs" in wrong_checkout.stderr
     wrong_pin = run(*cmd[:-1], head)
     assert wrong_pin.returncode and "uv.lock differs" in wrong_pin.stderr
+    shadow = tmp_path / "nfl_espn_build"
+    shadow.mkdir()
+    (shadow / "__init__.py").write_bytes((package / "__init__.py").read_bytes())
+    shadowed = run(*cmd)
+    assert shadowed.returncode and "another checkout" in shadowed.stderr
     (package / "local.py").write_bytes(b"")
     dirty = run(*cmd)
     assert dirty.returncode and "local changes" in dirty.stderr
 
 
 def test_mutated_installation_receipt(monkeypatch):
-    assert guard._installed(DIST) == guard._locked(LOCK)
-    info = json.loads(DIRECT_URL)
-    del info["vcs_info"]["commit_id"]
+    info = {"vcs_info": {"vcs": "git", "commit_id": guard._locked(LOCK)}}
     monkeypatch.setattr(DIST, "read_text", lambda _: json.dumps(info))
+    assert guard._installed(DIST) == guard._locked(LOCK)
+    del info["vcs_info"]["commit_id"]
     with pytest.raises(ValueError, match="installed revision"):
         guard._installed(DIST)
 

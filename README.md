@@ -426,11 +426,12 @@ How this applies to private research, commercial use and upstream providers' ter
 ### Offline runtime check for frozen NFL jobs
 
 After all install steps, from the checkout root, use the same interpreter and
-import environment as the proposed job. Supply the **two reviewed full Git
+import environment as the proposed job, including its PYTHONPATH. Use module
+execution to retain the job’s checkout-root search order. Supply the **two reviewed full Git
 commit IDs** for nfl-data and sportsdataverse-py from the release plan.
 
 ~~~sh
-python -B python/nfl_runtime_check.py --producer "$PRODUCER_SHA" --library "$SDV_SHA"
+python -B -m nfl_runtime_check --producer "$PRODUCER_SHA" --library "$SDV_SHA"
 ~~~
 
 A zero exit prints both revisions and SHA-256 digests for the imported NFL play

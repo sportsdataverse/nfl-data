@@ -124,3 +124,23 @@ def test_shadowed_module(monkeypatch):
     monkeypatch.setattr(guard, "import_module", lambda _: guard)
     with pytest.raises(ValueError, match="outside the recorded installation"):
         guard._verify_module(guard._MODULES[0], files)
+
+
+@pytest.mark.parametrize("raw", ["null", "[]", "{", '{"vcs_info": null}', '{"vcs_info": []}'])
+def test_invalid_direct_url_is_a_cli_failure(monkeypatch, capsys, raw):
+    monkeypatch.setattr(DIST, "read_text", lambda _: raw)
+    monkeypatch.setattr(guard, "check", lambda *_: guard._installed(DIST))
+    monkeypatch.setattr(sys, "argv", ["check", "--producer", "a", "--library", "b"])
+    assert guard.main() == 1
+    captured = capsys.readouterr()
+    assert not captured.out and captured.err.startswith("runtime check failed:")
+
+
+def test_bad_path_is_a_cli_failure(monkeypatch, capsys):
+    def missing(*args):
+        raise FileNotFoundError("missing import path")
+
+    monkeypatch.setattr(guard, "check", missing)
+    monkeypatch.setattr(sys, "argv", ["check", "--producer", "a", "--library", "b"])
+    assert guard.main() == 1
+    assert capsys.readouterr().err == "runtime check failed: missing import path\n"

@@ -42,8 +42,10 @@ def _locked(lock: bytes) -> str:
 
 def _installed(dist: metadata.Distribution) -> str:
     receipt = json.loads(dist.read_text("direct_url.json") or "{}")
+    if not isinstance(receipt, dict):
+        raise ValueError("invalid direct_url.json metadata")
     vcs = receipt.get("vcs_info", {})
-    if vcs.get("vcs") != "git":
+    if not isinstance(vcs, dict) or vcs.get("vcs") != "git":
         raise ValueError("cannot prove a git install from direct_url.json")
     return _revision(vcs.get("commit_id"), "installed revision")
 
@@ -115,6 +117,7 @@ def main() -> int:
         AttributeError,
         ImportError,
         OSError,
+        RuntimeError,
         subprocess.CalledProcessError,
     ) as exc:
         print(f"runtime check failed: {exc}", file=sys.stderr)

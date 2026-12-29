@@ -2236,7 +2236,7 @@ wheels = [
 [[package]]
 name = "sportsdataverse"
 version = "0.2.0"
-source = { git = "https://github.com/sportsdataverse/sportsdataverse-py?rev=main#bbe42204f67dde3c7539b1e59f35090366c551ec" }
+source = { git = "https://github.com/sportsdataverse/sportsdataverse-py?rev=main#6a12c8ef9bb9008af1baddca520f3ba80664f31d" }
 dependencies = [
     { name = "beautifulsoup4" },
     { name = "cyclopts" },

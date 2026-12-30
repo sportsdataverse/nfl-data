@@ -6,6 +6,7 @@ duplicate source rows (Denver and the Jets, 2007) to exercise deduplication.
 """
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import polars as pl
@@ -50,11 +51,17 @@ def _raise(exc):
 
 
 def test_a_strict_build_waits_for_no_roster_but_stops_on_a_failed_read(monkeypatch):
-    """nflverse answers 404 for a season's roster until it publishes one (2027, on 2026-12-30)."""
+    """nflverse answers 404 for a season's roster until it publishes one (2027, on 2026-12-30).
+
+    A past season's roster that is gone still stops: the season 2000 takes its numbers from it.
+    """
+    year = datetime.now(timezone.utc).year
     monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
-    monkeypatch.setattr(nfl, "load_nfl_rosters", _raise(NoDataError("404: roster_2027.parquet")))
-    with pytest.warns(RuntimeWarning, match="roster lookup failed for 2027"):
-        assert _build_jersey_lookup(2027) is None
+    monkeypatch.setattr(nfl, "load_nfl_rosters", _raise(NoDataError("404: no roster")))
+    with pytest.warns(RuntimeWarning, match=f"roster lookup failed for {year}"):
+        assert _build_jersey_lookup(year) is None
+    with pytest.raises(NoDataError):
+        _build_jersey_lookup(2000)
     monkeypatch.setattr(nfl, "load_nfl_rosters", _raise(AssetFetchError("503")))
     with pytest.raises(AssetFetchError):
-        _build_jersey_lookup(2027)
+        _build_jersey_lookup(year)

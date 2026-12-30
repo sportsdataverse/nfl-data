@@ -516,7 +516,7 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
     number retains a null entry, blocking an incorrect season fallback.
     Degrades to ``None`` (null jersey columns) with a ``RuntimeWarning`` if a roster
     can't be loaded, unless :func:`strict_inputs`. A roster nflverse has not published yet
-    (a new season) never fails the build: play text has carried the numbers since 2003.
+    (this year's season) never fails the build: play text has carried the numbers since 2003.
     """
 
     def _one_number(r: pl.DataFrame, key: list[str]) -> pl.DataFrame:
@@ -546,7 +546,8 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
             out = pl.concat([_one_number(weekly, ["gsis_id", "week"]), out])
         return out
     except Exception as exc:  # network / schema / loader failure → degrade, unless strict
-        if strict_inputs() and not isinstance(exc, NoDataError):
+        unpublished = isinstance(exc, NoDataError) and season >= datetime.now(timezone.utc).year
+        if strict_inputs() and not unpublished:
             raise
         warnings.warn(
             f"native_pbp build: roster lookup failed for {season} "

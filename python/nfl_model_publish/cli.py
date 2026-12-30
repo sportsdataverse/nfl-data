@@ -82,6 +82,9 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import sys
+
+import requests
 
 from .artifacts import upload_artifacts
 
@@ -445,14 +448,19 @@ def main(argv=None) -> int:
     elif args.cmd == "scoring-models":
         from . import scoring_models as sm
 
-        digests = sm.published_digests(sm.fetch_manifest())
-        if args.cache_key:
-            print(sm.cache_key(digests))
-            return 0
         try:
+            digests = sm.published_digests(sm.fetch_manifest())
+            if args.cache_key:
+                print(sm.cache_key(digests))
+                return 0
             fetched = sm.refresh(digests)
-        except (ValueError, FileNotFoundError) as exc:
-            print(f"scoring-models: {exc}")
+        except (ValueError, FileNotFoundError, requests.RequestException) as exc:
+            # stderr: the workflow reads stdout into the cache key
+            print(
+                f"scoring-models: {exc}\nRun the job again. If it fails the same way, the "
+                "nfl_model_artifacts release and its MANIFEST.json disagree: publish both again.",
+                file=sys.stderr,
+            )
             return 1
         print(
             f"scoring-models: {len(digests)} match the release's manifest "

@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import requests
 import sportsdataverse.dl_utils as dl_utils
 import yaml
 from nfl_model_publish import cli, scoring_models
@@ -110,7 +111,18 @@ def test_the_command_prints_only_the_key_and_exits_1_on_a_bad_model(cached, monk
     )
     assert asked == []
     assert cli.main(["scoring-models"]) == 1
-    assert "release manifest says" in capsys.readouterr().out
+    out, err = capsys.readouterr()
+    assert out == "" and "release manifest says" in err and "Run the job again" in err
+
+
+def test_an_unreadable_manifest_says_what_to_do_and_prints_no_key(monkeypatch, capsys):
+    def refused():
+        raise requests.HTTPError("403 Client Error: Forbidden for url: MANIFEST.json")
+
+    monkeypatch.setattr(scoring_models, "fetch_manifest", refused)
+    assert cli.main(["scoring-models", "--cache-key"]) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and "403" in err and "Run the job again" in err
 
 
 def test_the_daily_build_checks_its_models_and_is_strict():

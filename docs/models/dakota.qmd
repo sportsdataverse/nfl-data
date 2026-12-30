@@ -340,7 +340,7 @@ parent models.
 - **Resolved (2026-09-01, PR #29):** *no dedicated gate.* `validate_dakota`
   gates the blend's premise (CPOE YoY r), its payoff (dakota YoY r and its
   margin over EPA) and its fidelity to the published nflfastR GAM. On the
-  republished data (2026-12-15, `{python} g['n_pairs']` passer-season pairs):
+  republished data (recorded again 2026-12-30, `{python} g['n_pairs']` passer-season pairs):
   CPOE `{python} f"{g['cpoe_yoy']:.4f}"` (floor `{python} f"{DAKOTA_CPOE_STABILITY_FLOOR:.2f}"`),
   `{python} f"{g['premise_margin']:+.4f}"` over EPA (floor `{python} f"{DAKOTA_PREMISE_MARGIN_FLOOR:.2f}"`), dakota
   `{python} f"{g['dakota_yoy']:.4f}"` (floor `{python} f"{DAKOTA_STABILITY_FLOOR:.2f}"`) at a

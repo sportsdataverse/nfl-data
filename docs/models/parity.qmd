@@ -221,7 +221,8 @@ read `models/fourth_down/punt_window.json`.
 
 **`wpa` ≈ 0.89.** `wpa` is the per-play first difference of `wp`. The derivation
 is **exact** — fed nflverse's own `wp`, the reconstruction correlates **1.0**.
-The ≈0.89 against nflverse's `wpa` is a **signal-to-noise ceiling**: tiny per-play
+The ≈0.89 against nflverse's `wpa` (recorded in June; the rare-branch table
+below has the 2025 file as published today) is a **signal-to-noise ceiling**: tiny per-play
 WP disagreements (the residual after r-0.997 `wp` agreement) are amplified by
 first-differencing.
 
@@ -372,18 +373,11 @@ How to read this, because several of these numbers look alarming and are not:
   | overtime | `{python} f"{_b['overtime']['wp_bias']:+.4f}"` | `{python} f"{_b['overtime']['wp_mae']:.4f}"` |
 
   Onside kicks carry a systematic
-  ~`{python} f"{abs(_b['onside kicks']['wp_bias']) * 100:.0f}"`-point WP bias, and **overtime is
-  materially divergent**: its MAE is roughly
-  `{python} f"{_b['overtime']['wp_mae'] / _b['all plays']['wp_mae']:.0f}"`× the
-  all-plays figure. Correlation hid that, and so would the aggregate — a
-  branch-sized error is invisible in a
-  `{python} f"{_b['all plays']['n']:,}"`-play average.
+  ~`{python} f"{abs(_b['onside kicks']['wp_bias']) * 100:.0f}"`-point WP bias. Correlation hides that, and so would the
+  aggregate: a branch-sized error is invisible in a `{python} f"{_b['all plays']['n']:,}"`-play average.
 
-  **The overtime gap no longer measures the bug traced in the next section.**
-  Since nflfastR #644, live nflverse no longer publishes the sudden-death form
-  in overtime, and sdv-py now follows it (the note under "Why overtime
-  diverged"). The gap here is the published file, built before that change; it
-  closes when `nfl_model_pbp` is republished.
+  **The overtime gap is closed.** Until the December 30, 2026 republish this row read a `wp` MAE of 0.1046, because the
+  published file was built before sdv-py followed nflfastR #644 (the note under "Why overtime diverged").
 - **PATs and two-point tries are the same artifact, deliberately.** Both models
   feature-substitute these rows (down→1, ydstogo→10, fixed yardline), so
   predicted `ep` is near-constant across the branch by construction — on

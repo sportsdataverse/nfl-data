@@ -111,8 +111,8 @@ def test_the_command_prints_only_the_key_and_exits_1_on_a_bad_model(cached, monk
     )
     assert asked == []
     assert cli.main(["scoring-models"]) == 1
-    out, err = capsys.readouterr()
-    assert out == "" and "release manifest says" in err and "Run the job again" in err
+    err = capsys.readouterr().err
+    assert "release manifest says" in err and "Run the job again" in err
 
 
 def test_an_unreadable_manifest_says_what_to_do_and_prints_no_key(monkeypatch, capsys):

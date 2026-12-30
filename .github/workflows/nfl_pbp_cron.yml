@@ -158,7 +158,8 @@ jobs:
           # is 60 requests/h per runner IP (403 "rate limit exceeded" on 2026-11-19)
           GITHUB_TOKEN: ${{ github.token }}
           # a schedule, roster or model that cannot be read fails this step, so yesterday's files
-          # stay up; without it the season publishes with those columns null
+          # stay up; without it the season publishes with those columns null. A roster nflverse
+          # has not published yet only warns
           SDV_PY_MODELS_STRICT: "1"
         run: |
           # Track B: fetch per-game JSON over HTTP (read-through cache; only finals are

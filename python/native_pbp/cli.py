@@ -26,6 +26,7 @@ from pathlib import Path
 
 import polars as pl
 from nfl_espn_build.config import processing_version, strict_inputs
+from sportsdataverse.errors import NoDataError
 
 from native_pbp.identities import restore_1999_identities, restore_2012_miami_rushers
 from native_pbp.repeats import build_playstats_season as _build_playstats_season
@@ -514,7 +515,8 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
     player-week the weekly roster lacks. A key with conflicting numbers or a malformed
     number retains a null entry, blocking an incorrect season fallback.
     Degrades to ``None`` (null jersey columns) with a ``RuntimeWarning`` if a roster
-    can't be loaded, unless :func:`strict_inputs`.
+    can't be loaded, unless :func:`strict_inputs`. A roster nflverse has not published yet
+    (a new season) never fails the build: play text has carried the numbers since 2003.
     """
 
     def _one_number(r: pl.DataFrame, key: list[str]) -> pl.DataFrame:
@@ -544,7 +546,7 @@ def _build_jersey_lookup(season: int) -> pl.DataFrame | None:
             out = pl.concat([_one_number(weekly, ["gsis_id", "week"]), out])
         return out
     except Exception as exc:  # network / schema / loader failure → degrade, unless strict
-        if strict_inputs():
+        if strict_inputs() and not isinstance(exc, NoDataError):
             raise
         warnings.warn(
             f"native_pbp build: roster lookup failed for {season} "

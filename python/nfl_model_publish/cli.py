@@ -29,6 +29,8 @@ Usage::
 
     python -m nfl_model_publish freshness --parquet-dir <dir>
 
+    python -m nfl_model_publish scoring-models [--cache-key]
+
     python -m nfl_model_publish playstats \\
         --parquet-dir <dir> \\
         [--tag nfl_play_stats] \\
@@ -232,6 +234,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--parquet-dir", required=True, help="Directory containing model_pbp_*.parquet files."
     )
 
+    sm = sub.add_parser(
+        "scoring-models",
+        help="Make the cached models `--enrich` downloads match the release's MANIFEST.json, "
+        "or exit 1 (run before the build).",
+    )
+    sm.add_argument(
+        "--cache-key",
+        action="store_true",
+        help="Only print a cache key made from the published sha256s; download nothing.",
+    )
+
     psx = sub.add_parser(
         "playstats",
         help="Upload pre-built long-format play-stats parquet to a release.",
@@ -429,6 +442,22 @@ def main(argv=None) -> int:
             print("freshness: refusing to publish an incomplete build")
             return 1
         print(f"freshness: {args.parquet_dir} covers every completed game")
+    elif args.cmd == "scoring-models":
+        from . import scoring_models as sm
+
+        digests = sm.published_digests(sm.fetch_manifest())
+        if args.cache_key:
+            print(sm.cache_key(digests))
+            return 0
+        try:
+            fetched = sm.refresh(digests)
+        except (ValueError, FileNotFoundError) as exc:
+            print(f"scoring-models: {exc}")
+            return 1
+        print(
+            f"scoring-models: {len(digests)} match the release's manifest "
+            f"(downloaded: {', '.join(fetched) or 'none'})"
+        )
     elif args.cmd == "playstats":
         res = upload_artifacts(
             args.parquet_dir,

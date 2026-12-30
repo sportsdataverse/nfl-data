@@ -192,8 +192,10 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   fallback and 403'd after the whole build, while the pbp cron published fine the same morning
   on the standard name. Neither workflow carries a fallback now — an absent secret must fail
   as an absent secret, before the build rather than after it.
-- **`--enrich` downloads ~34 MB of model artifacts** on first use (cached under
-  `~/.cache/sportsdataverse`); the cron caches that path.
+- **`--enrich` downloads ~104 MB of model artifacts** (xYAC and the fourth-down pair) on first use, cached under
+  `~/.cache/sportsdataverse`, and never checks them against the release again. The cron names its cache after the
+  release manifest's sha256s and runs `python -m nfl_model_publish scoring-models` before the build, which replaces a
+  copy that differs or stops the run. Run the same command by hand after a retrain on any machine that builds.
 - `R/` is a small dataset-parity publish toolchain (`write_dataset`/`publish_dataset` via piggyback);
   the Python path is the primary pipeline.
 
@@ -251,7 +253,8 @@ refits EP, the registration refuses the refit, and that stops the whole publish,
   reruns a list. Bump `SCHEMA_REV` first when the change moves `nfl_model_pbp`; for an ESPN-only change the new sdv-py commit
   in the version is enough, and a bump would fail `pbp-manifest --check` for every play-by-play season.
   Both reprocess scripts run from `main` only and set `SDV_PY_MODELS_STRICT=1`: a schedule, roster or Paper
-  Index read that fails stops the season instead of publishing it with nulls (the daily jobs still degrade).
+  Index read that fails stops the season instead of publishing it with nulls. The daily play-by-play build
+  (`nfl_pbp_cron.yml`, that step only) is strict too; the daily ESPN job still degrades.
   Start with a clean index. The manual script records the season in
   `git rev-parse --git-path espn-nfl-reprocess.pending` until the Git handoff succeeds.
   After interruption, check the log and the recorded season before retrying, including from another

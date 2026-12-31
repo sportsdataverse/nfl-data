@@ -29,6 +29,8 @@ Usage::
 
     python -m nfl_model_publish freshness --parquet-dir <dir>
 
+    python -m nfl_model_publish scoring-models [--cache-key]
+
     python -m nfl_model_publish playstats \\
         --parquet-dir <dir> \\
         [--tag nfl_play_stats] \\
@@ -80,6 +82,9 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import sys
+
+import requests
 
 from .artifacts import upload_artifacts
 
@@ -230,6 +235,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fr.add_argument(
         "--parquet-dir", required=True, help="Directory containing model_pbp_*.parquet files."
+    )
+
+    sm = sub.add_parser(
+        "scoring-models",
+        help="Make the cached models `--enrich` downloads match the release's MANIFEST.json, "
+        "or exit 1 (run before the build).",
+    )
+    sm.add_argument(
+        "--cache-key",
+        action="store_true",
+        help="Only print a cache key made from the published sha256s; download nothing.",
     )
 
     psx = sub.add_parser(
@@ -429,6 +445,27 @@ def main(argv=None) -> int:
             print("freshness: refusing to publish an incomplete build")
             return 1
         print(f"freshness: {args.parquet_dir} covers every completed game")
+    elif args.cmd == "scoring-models":
+        from . import scoring_models as sm
+
+        try:
+            digests = sm.published_digests(sm.fetch_manifest())
+            if args.cache_key:
+                print(sm.cache_key(digests))
+                return 0
+            fetched = sm.refresh(digests)
+        except (ValueError, FileNotFoundError, requests.RequestException) as exc:
+            # stderr: the workflow reads stdout into the cache key
+            print(
+                f"scoring-models: {exc}\nRun the job again. If it fails the same way, the "
+                "nfl_model_artifacts release and its MANIFEST.json disagree: publish both again.",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"scoring-models: {len(digests)} match the release's manifest "
+            f"(downloaded: {', '.join(fetched) or 'none'})"
+        )
     elif args.cmd == "playstats":
         res = upload_artifacts(
             args.parquet_dir,

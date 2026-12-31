@@ -6,12 +6,14 @@ duplicate source rows (Denver and the Jets, 2007) to exercise deduplication.
 """
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import polars as pl
 import pytest
 import sportsdataverse.nfl as nfl
 from native_pbp.cli import _build_jersey_lookup
+from sportsdataverse.errors import AssetFetchError, NoDataError
 
 _ROSTERS = json.loads((Path(__file__).parents[1] / "fixtures" / "jersey_rosters.json").read_text())
 
@@ -39,3 +41,27 @@ def test_malformed_weekly_jersey_blocks_only_its_own_key(monkeypatch, year):
         assert numbers["00-0022134", 8] is None
         assert numbers["00-0022134", 9] == 72
         assert numbers["00-0019596", 13] == 12
+
+
+def _raise(exc):
+    def load(years):
+        raise exc
+
+    return load
+
+
+def test_a_strict_build_waits_for_no_roster_but_stops_on_a_failed_read(monkeypatch):
+    """nflverse answers 404 for a season's roster until it publishes one (2027, on 2026-12-30).
+
+    A past season's roster that is gone still stops: the season 2000 takes its numbers from it.
+    """
+    year = datetime.now(timezone.utc).year
+    monkeypatch.setenv("SDV_PY_MODELS_STRICT", "1")
+    monkeypatch.setattr(nfl, "load_nfl_rosters", _raise(NoDataError("404: no roster")))
+    with pytest.warns(RuntimeWarning, match=f"roster lookup failed for {year}"):
+        assert _build_jersey_lookup(year) is None
+    with pytest.raises(NoDataError):
+        _build_jersey_lookup(2000)
+    monkeypatch.setattr(nfl, "load_nfl_rosters", _raise(AssetFetchError("503")))
+    with pytest.raises(AssetFetchError):
+        _build_jersey_lookup(year)

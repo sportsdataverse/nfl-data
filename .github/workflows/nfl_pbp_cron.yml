@@ -99,16 +99,27 @@ jobs:
         run: |
           uv run --no-sync python -c "from sportsdataverse.nfl.ep_wp import calculate_xyac, enrich_nfl_pbp; print('ep_wp surface OK')"
 
-      # ── 8. Cache the sportsdataverse model artifacts (~34 MB) ────────────
-      # enrich_nfl_pbp downloads the EP/WP/CP/xYAC model files on first use
-      # and caches them under ~/.cache/sportsdataverse.  A fixed cache key
-      # means the models are re-used across runs; bump the key suffix when
-      # new model artifacts are published (e.g. "v1" → "v2").
+      # ── 8. The model files the build downloads (~104 MB) ─────────────────
+      # enrich_nfl_pbp downloads the xYAC and fourth-down models on first use, keeps them
+      # under ~/.cache/sportsdataverse and never looks at the release again. The cache key
+      # comes from the sha256s in the release's MANIFEST.json, so a retrained model starts
+      # a new cache, and the check below compares the files themselves with that manifest.
+      - name: Name the model cache after the published sha256s
+        id: models
+        working-directory: nfl-data/python
+        run: |
+          KEY=$(uv run --no-sync python -m nfl_model_publish scoring-models --cache-key)
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+
       - name: Cache sportsdataverse model files
         uses: actions/cache@v5
         with:
           path: ~/.cache/sportsdataverse
-          key: sdv-nfl-model-cache-v1
+          key: ${{ steps.models.outputs.key }}
+
+      - name: Check the model files against the release manifest
+        working-directory: nfl-data/python
+        run: uv run --no-sync python -m nfl_model_publish scoring-models
 
       # ── 9. Resolve season ────────────────────────────────────────────────
       # If the workflow_dispatch input is blank (or this is a cron run),
@@ -146,6 +157,10 @@ jobs:
           # the ingest lists nfl-raw/nfl/raw/<season> via the GitHub contents API; anonymous
           # is 60 requests/h per runner IP (403 "rate limit exceeded" on 2026-11-19)
           GITHUB_TOKEN: ${{ github.token }}
+          # a schedule, roster or model that cannot be read fails this step, so yesterday's files
+          # stay up; without it the season publishes with those columns null. A roster nflverse
+          # has not published yet only warns
+          SDV_PY_MODELS_STRICT: "1"
         run: |
           # Track B: fetch per-game JSON over HTTP (read-through cache; only finals are
           # cache hits) instead of checking out the 3GB+ nfl-raw repo.

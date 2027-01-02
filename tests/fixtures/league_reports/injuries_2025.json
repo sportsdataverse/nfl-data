@@ -1,0 +1,270 @@
+[
+ {
+  "season": 2025,
+  "seasonType": "REG",
+  "week": 1,
+  "team": {
+   "id": "10400200-f401-4e53-5175-0974e4f16cf7",
+   "currentLogo": "https://static.www.nfl.com/{formatInstructions}/league/api/clubs/logos/ATL",
+   "fullName": "Atlanta Falcons"
+  },
+  "person": {
+   "id": "32004d4f-4f07-6900-2883-f3ddae0181d4",
+   "displayName": "Darnell Mooney",
+   "firstName": "Darnell",
+   "lastName": "Mooney",
+   "gsisId": "00-0036309"
+  },
+  "injuries": [
+   "Shoulder"
+  ],
+  "injuryStatus": "QUESTIONABLE",
+  "practices": [
+   "Shoulder"
+  ],
+  "practiceDays": [
+   {
+    "date": "2025-09-03",
+    "status": "LIMITED"
+   },
+   {
+    "date": "2025-09-04",
+    "status": "LIMITED"
+   },
+   {
+    "date": "2025-09-05",
+    "status": "LIMITED"
+   }
+  ],
+  "practiceStatus": "LIMITED",
+  "position": "WR"
+ },
+ {
+  "season": 2025,
+  "seasonType": "REG",
+  "week": 1,
+  "team": {
+   "id": "10403800-517c-7b8c-65a3-c61b95d86123",
+   "currentLogo": "https://static.www.nfl.com/{formatInstructions}/league/api/clubs/logos/AZ",
+   "fullName": "Arizona Cardinals"
+  },
+  "person": {
+   "id": "32004341-4d20-8843-b05a-24f8ec79f300",
+   "displayName": "Calais Campbell",
+   "firstName": "Calais",
+   "lastName": "Campbell",
+   "gsisId": "00-0026190"
+  },
+  "injuries": [],
+  "injuryStatus": null,
+  "practices": [
+   "Not injury related - resting player"
+  ],
+  "practiceDays": [
+   {
+    "date": "2025-09-05",
+    "status": "DIDNOT"
+   }
+  ],
+  "practiceStatus": "DIDNOT",
+  "position": "DE"
+ },
+ {
+  "season": 2025,
+  "seasonType": "REG",
+  "week": 1,
+  "team": {
+   "id": "10400200-f401-4e53-5175-0974e4f16cf7",
+   "currentLogo": "https://static.www.nfl.com/{formatInstructions}/league/api/clubs/logos/ATL",
+   "fullName": "Atlanta Falcons"
+  },
+  "person": {
+   "id": "32005048-4967-2138-705f-d3b4ab36a39f",
+   "displayName": "Clark Phillips III",
+   "firstName": "Clark",
+   "lastName": "Phillips",
+   "gsisId": "00-0038568"
+  },
+  "injuries": [],
+  "injuryStatus": null,
+  "practices": [
+   "Rib"
+  ],
+  "practiceDays": [
+   {
+    "date": "2025-09-03",
+    "status": "LIMITED"
+   },
+   {
+    "date": "2025-09-04",
+    "status": "LIMITED"
+   },
+   {
+    "date": "2025-09-05",
+    "status": "FULL"
+   }
+  ],
+  "practiceStatus": "FULL",
+  "position": "CB"
+ },
+ {
+  "season": 2025,
+  "seasonType": "REG",
+  "week": 1,
+  "team": {
+   "id": "10400610-c40e-a673-1743-2ce2a5d5d731",
+   "currentLogo": "https://static.www.nfl.com/{formatInstructions}/league/api/clubs/logos/BUF",
+   "fullName": "Buffalo Bills"
+  },
+  "person": {
+   "id": "32004241-5355-5802-e27b-153ecc1a567e",
+   "displayName": "Tyler Bass",
+   "firstName": "Tyler",
+   "lastName": "Bass",
+   "gsisId": "00-0036162"
+  },
+  "injuries": [
+   "Hip",
+   "Groin"
+  ],
+  "injuryStatus": "OUT",
+  "practices": [
+   "Hip",
+   "Groin"
+  ],
+  "practiceDays": [
+   {
+    "date": "2025-09-03",
+    "status": "LIMITED"
+   },
+   {
+    "date": "2025-09-04",
+    "status": "DIDNOT"
+   },
+   {
+    "date": "2025-09-05",
+    "status": "DIDNOT"
+   }
+  ],
+  "practiceStatus": "DIDNOT",
+  "position": "K"
+ },
+ {
+  "season": 2025,
+  "seasonType": "REG",
+  "week": 1,
+  "team": {
+   "id": "10400200-f401-4e53-5175-0974e4f16cf7",
+   "currentLogo": "https://static.www.nfl.com/{formatInstructions}/league/api/clubs/logos/ATL",
+   "fullName": "Atlanta Falcons"
+  },
+  "person": {
+   "id": "32004845-4c25-6639-ebe9-aca7398e1c11",
+   "displayName": "DeMarcco Hellams",
+   "firstName": "DeMarcco",
+   "lastName": "Hellams",
+   "gsisId": "00-0038628"
+  },
+  "injuries": [
+   "Hamstring"
+  ],
+  "injuryStatus": "OUT",
+  "practices": [
+   "Hamstring"
+  ],
+  "practiceDays": [
+   {
+    "date": "2025-09-03",
+    "status": "DIDNOT"
+   },
+   {
+    "date": "2025-09-04",
+    "status": "DIDNOT"
+   },
+   {
+    "date": "2025-09-05",
+    "status": "DIDNOT"
+   }
+  ],
+  "practiceStatus": "DIDNOT",
+  "position": "S"
+ },
+ {
+  "season": 2025,
+  "seasonType": "POST",
+  "week": 1,
+  "team": {
+   "id": "10400610-c40e-a673-1743-2ce2a5d5d731",
+   "currentLogo": "https://static.www.nfl.com/{formatInstructions}/league/api/clubs/logos/BUF",
+   "fullName": "Buffalo Bills"
+  },
+  "person": {
+   "id": "3200414c-4c52-9264-bedc-c4ddaf201fe7",
+   "displayName": "Josh Allen",
+   "firstName": "Joshua",
+   "lastName": "Allen",
+   "gsisId": "00-0034857"
+  },
+  "injuries": [],
+  "injuryStatus": null,
+  "practices": [
+   "Foot"
+  ],
+  "practiceDays": [
+   {
+    "date": "2026-01-07",
+    "status": "FULL"
+   },
+   {
+    "date": "2026-01-08",
+    "status": "FULL"
+   },
+   {
+    "date": "2026-01-09",
+    "status": "FULL"
+   }
+  ],
+  "practiceStatus": "FULL",
+  "position": "QB"
+ },
+ {
+  "season": 2025,
+  "seasonType": "POST",
+  "week": 4,
+  "team": {
+   "id": "10403200-69ab-9ea6-5af5-e240fbc08bea",
+   "currentLogo": "https://static.www.nfl.com/{formatInstructions}/league/api/clubs/logos/NE",
+   "fullName": "New England Patriots"
+  },
+  "person": {
+   "id": "32004641-5231-4612-24e8-c24e08c8e0c0",
+   "displayName": "Joshua Farmer",
+   "firstName": "Joshua",
+   "lastName": "Farmer",
+   "gsisId": "00-0040171"
+  },
+  "injuries": [
+   "Hamstring"
+  ],
+  "injuryStatus": "OUT",
+  "practices": [
+   "Hamstring"
+  ],
+  "practiceDays": [
+   {
+    "date": "2026-02-04",
+    "status": "FULL"
+   },
+   {
+    "date": "2026-02-05",
+    "status": "FULL"
+   },
+   {
+    "date": "2026-02-06",
+    "status": "FULL"
+   }
+  ],
+  "practiceStatus": "FULL",
+  "position": "DT"
+ }
+]

@@ -71,6 +71,8 @@ The build reads single files from `nfl-raw` over HTTP and never clones it.
 | [`nfl_player_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_player_stats) | Player stats by week, one file | 1999 to current |
 | [`nfl_team_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_team_stats) | Team stats by week, one file | 1999 to current |
 | [`nfl_espn_qbr`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_espn_qbr) | ESPN Total QBR, one season file and one week file | 2006 to current |
+| [`nfl_injuries`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_injuries) | The weekly injury report: game status and each practice day | 2009 to current |
+| [`nfl_officials`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nfl_officials) | The officials of each game and the position they worked | 1999 to current, whole crews from 2002 |
 
 ### **ESPN tables**
 
@@ -337,6 +339,8 @@ Every numbered stage in `python/`, in order:
 - `python/nfl_data_12_adjusted_breakdowns.py`: EPA and success by down, play type, half and quarter
 - `python/nfl_data_13_special_teams_phase.py`: special teams by phase
 - `python/nfl_data_14_team_week_profile.py`: the matchup table
+- `python/nfl_data_15_injuries.py`: the weekly injury report
+- `python/nfl_data_16_officials.py`: the officials of each game
 - `python/nfl_model_01_ep.py`: expected points
 - `python/nfl_model_02_wp_spread.py`: win probability with the point spread
 - `python/nfl_model_03_wp_naive.py`: win probability without it

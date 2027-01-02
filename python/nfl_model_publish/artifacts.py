@@ -44,9 +44,11 @@ PKG_FUNCTION: dict[str, str] = {
     "nfl_adjusted_breakdowns": "python/nfl_data_12_adjusted_breakdowns.py",
     "nfl_defense_vs_position": "python/nfl_data_08_defense_vs_position.py",
     "nfl_espn_qbr": "sportsdataverse.nfl.load_nfl_espn_qbr()",
+    "nfl_injuries": "python/nfl_data_15_injuries.py",
     "nfl_metric_curves": "python/nfl_data_07_metric_curves.py",
     "nfl_model_artifacts": "python/nfl_model_publish/artifacts.py",
     "nfl_model_pbp": 'sportsdataverse.nfl.load_nfl_pbp(source="sdv")',
+    "nfl_officials": "python/nfl_data_16_officials.py",
     "nfl_paper_index_games": "python/nfl_data_09_paper_index_games.py",
     "nfl_player_stats": 'sportsdataverse.nfl.load_nfl_player_stats(source="sdv")',
     "nfl_player_war": "python/nfl_data_11_player_war.py",
@@ -61,6 +63,19 @@ PKG_FUNCTION: dict[str, str] = {
 
 
 _RELEASE_BODY = {
+    "nfl_injuries": (
+        "The NFL's weekly injury report from NFL.com's feed, one file per season from 2009, regular "
+        "season + postseason, as parquet + rds + csv.gz. One row per player and week: game status, "
+        "practice status, the injuries named for each, and the status of each practice day. Column "
+        "names and week numbers are nflverse's; player ids are gsis ids."
+    ),
+    "nfl_officials": (
+        "The officials of each NFL game, one file per season from 1999, regular season + postseason, "
+        "as parquet + rds + csv.gz. One row per official and game with the position worked. Crews "
+        "come from ESPN's game summaries, or from nflverse where ESPN's crew is missing or wrong "
+        "(the source column says which). Every game from 2002 has a crew; before 2002 most games "
+        "list only the referee. game_id is the ESPN event id beside nflverse_game_id."
+    ),
     "nfl_adjusted_breakdowns": (
         "NFL team breakdowns (EPA and success by down, play type, half and quarter, offense and "
         "defense): sdv-py nfl_adjusted_breakdowns over the season's nfl_model_pbp, one file per "

@@ -191,3 +191,13 @@ data_pipelines:
     wraps: nfl_team_summaries.team_boards
     workflow: nfl_pbp_cron.yml
     release_tag: nfl_team_week_profile
+  injuries:
+    stage: python/nfl_data_15_injuries.py
+    wraps: nfl_model_publish.league_reports
+    workflow: nfl_rosters_players_cron.yml
+    release_tag: nfl_injuries
+  officials:
+    stage: python/nfl_data_16_officials.py
+    wraps: nfl_model_publish.league_reports
+    workflow: nfl_rosters_players_cron.yml
+    release_tag: nfl_officials

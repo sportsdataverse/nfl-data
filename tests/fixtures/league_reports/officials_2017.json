@@ -1,0 +1,465 @@
+{
+ "games": [
+  {
+   "season": 2017,
+   "season_type": 2,
+   "week": 1,
+   "status": "STATUS_FINAL",
+   "espn_event_id": 400951566,
+   "game_id": "2017_01_KC_NE",
+   "home_nflverse": "NE",
+   "away_nflverse": "KC"
+  },
+  {
+   "season": 2017,
+   "season_type": 2,
+   "week": 2,
+   "status": "STATUS_FINAL",
+   "espn_event_id": 400951630,
+   "game_id": "2017_02_BUF_CAR",
+   "home_nflverse": "CAR",
+   "away_nflverse": "BUF"
+  },
+  {
+   "season": 2017,
+   "season_type": 2,
+   "week": 14,
+   "status": "STATUS_FINAL",
+   "espn_event_id": 400951647,
+   "game_id": "2017_14_GB_CLE",
+   "home_nflverse": "CLE",
+   "away_nflverse": "GB"
+  }
+ ],
+ "summaries": {
+  "400951566": {
+   "gameInfo": {
+    "officials": []
+   }
+  },
+  "400951630": {
+   "gameInfo": {
+    "officials": [
+     {
+      "fullName": "Derick Bowers",
+      "displayName": "Derick Bowers",
+      "position": {
+       "name": "Down Judge",
+       "displayName": "Down Judge",
+       "id": "112"
+      },
+      "order": 1
+     },
+     {
+      "fullName": "James Coleman",
+      "displayName": "James Coleman",
+      "position": {
+       "name": "Side Judge",
+       "displayName": "Side Judge",
+       "id": "115"
+      },
+      "order": 2
+     },
+     {
+      "fullName": "Terrence Miles",
+      "displayName": "Terrence Miles",
+      "position": {
+       "name": "Back Judge",
+       "displayName": "Back Judge",
+       "id": "110"
+      },
+      "order": 3
+     },
+     {
+      "fullName": "Jeff Rice",
+      "displayName": "Jeff Rice",
+      "position": {
+       "name": "Umpire",
+       "displayName": "Umpire",
+       "id": "116"
+      },
+      "order": 4
+     },
+     {
+      "fullName": "Walt Coleman",
+      "displayName": "Walt Coleman",
+      "position": {
+       "name": "Referee",
+       "displayName": "Referee",
+       "id": "114"
+      },
+      "order": 5
+     },
+     {
+      "fullName": "Scott Novak",
+      "displayName": "Scott Novak",
+      "position": {
+       "name": "Field Judge",
+       "displayName": "Field Judge",
+       "id": "111"
+      },
+      "order": 6
+     },
+     {
+      "fullName": "Kevin Codey",
+      "displayName": "Kevin Codey",
+      "position": {
+       "name": "Line Judge",
+       "displayName": "Line Judge",
+       "id": "113"
+      },
+      "order": 7
+     }
+    ]
+   }
+  },
+  "400951647": {
+   "gameInfo": {
+    "officials": [
+     {
+      "fullName": "Greg Meyer",
+      "displayName": "Greg Meyer",
+      "position": {
+       "name": "Back Judge",
+       "displayName": "Back Judge",
+       "id": "110"
+      },
+      "order": 1
+     },
+     {
+      "fullName": "Greg Meyer",
+      "displayName": "Greg Meyer",
+      "position": {
+       "name": "Side Judge",
+       "displayName": "Side Judge",
+       "id": "115"
+      },
+      "order": 1
+     },
+     {
+      "fullName": "Bruce Stritesky",
+      "displayName": "Bruce Stritesky",
+      "position": {
+       "name": "Umpire",
+       "displayName": "Umpire",
+       "id": "116"
+      },
+      "order": 2
+     },
+     {
+      "fullName": "Bill Vinovich",
+      "displayName": "Bill Vinovich",
+      "position": {
+       "name": "Referee",
+       "displayName": "Referee",
+       "id": "114"
+      },
+      "order": 3
+     },
+     {
+      "fullName": "Mark Perlman",
+      "displayName": "Mark Perlman",
+      "position": {
+       "name": "Line Judge",
+       "displayName": "Line Judge",
+       "id": "113"
+      },
+      "order": 4
+     },
+     {
+      "fullName": "Gary Cavaletto",
+      "displayName": "Gary Cavaletto",
+      "position": {
+       "name": "Field Judge",
+       "displayName": "Field Judge",
+       "id": "111"
+      },
+      "order": 5
+     },
+     {
+      "fullName": "Gary Cavaletto",
+      "displayName": "Gary Cavaletto",
+      "position": {
+       "name": "Side Judge",
+       "displayName": "Side Judge",
+       "id": "115"
+      },
+      "order": 5
+     },
+     {
+      "fullName": "Jon Lucivansky",
+      "displayName": "Jon Lucivansky",
+      "position": {
+       "name": "Field Judge",
+       "displayName": "Field Judge",
+       "id": "111"
+      },
+      "order": 6
+     },
+     {
+      "fullName": "Sarah Thomas",
+      "displayName": "Sarah Thomas",
+      "position": {
+       "name": "Down Judge",
+       "displayName": "Down Judge",
+       "id": "112"
+      },
+      "order": 7
+     },
+     {
+      "fullName": "David Oliver",
+      "displayName": "David Oliver",
+      "position": {
+       "name": "Down Judge",
+       "displayName": "Down Judge",
+       "id": "112"
+      },
+      "order": 8
+     }
+    ]
+   }
+  }
+ },
+ "nflverse": [
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Bill Vinovich",
+   "position": "Referee",
+   "jersey_number": 52,
+   "official_id": "OFF0110",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Bruce Stritesky",
+   "position": "Umpire",
+   "jersey_number": 102,
+   "official_id": "OFF0323",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Phil McKinnely",
+   "position": "Down Judge",
+   "jersey_number": 110,
+   "official_id": "OFF0186",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Mark Perlman",
+   "position": "Line Judge",
+   "jersey_number": 78,
+   "official_id": "OFF0036",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Rick Patterson",
+   "position": "Field Judge",
+   "jersey_number": 15,
+   "official_id": "OFF0101",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Gary Cavaletto",
+   "position": "Side Judge",
+   "jersey_number": 60,
+   "official_id": "OFF0244",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Greg Meyer",
+   "position": "Back Judge",
+   "jersey_number": 78,
+   "official_id": "OFF0183",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_01_KC_NE",
+   "official_name": "Louis Nazzaro",
+   "position": "Replay Official",
+   "jersey_number": null,
+   "official_id": "OFF0318",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 1
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "Walt Coleman",
+   "position": "Referee",
+   "jersey_number": 65,
+   "official_id": "OFF0139",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "Jeff Rice",
+   "position": "Umpire",
+   "jersey_number": 44,
+   "official_id": "OFF0050",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "Derick Bowers",
+   "position": "Down Judge",
+   "jersey_number": 74,
+   "official_id": "OFF0248",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "Kevin Codey",
+   "position": "Line Judge",
+   "jersey_number": 16,
+   "official_id": "OFF0655",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "Scott Novak",
+   "position": "Field Judge",
+   "jersey_number": 1,
+   "official_id": "OFF0639",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "James Coleman",
+   "position": "Side Judge",
+   "jersey_number": 95,
+   "official_id": "OFF0305",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "Terrence Miles",
+   "position": "Back Judge",
+   "jersey_number": 111,
+   "official_id": "OFF0385",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_02_BUF_CAR",
+   "official_name": "Darryll Lewis",
+   "position": "Replay Official",
+   "jersey_number": null,
+   "official_id": "OFF0128",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 2
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Bill Vinovich",
+   "position": "Referee",
+   "jersey_number": 52,
+   "official_id": "OFF0110",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Bruce Stritesky",
+   "position": "Umpire",
+   "jersey_number": 102,
+   "official_id": "OFF0323",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Sarah Thomas",
+   "position": "Down Judge",
+   "jersey_number": 53,
+   "official_id": "OFF0654",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Mark Perlman",
+   "position": "Line Judge",
+   "jersey_number": 78,
+   "official_id": "OFF0036",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Jon Lucivansky",
+   "position": "Field Judge",
+   "jersey_number": 89,
+   "official_id": "OFF0411",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Gary Cavaletto",
+   "position": "Side Judge",
+   "jersey_number": 60,
+   "official_id": "OFF0244",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Greg Meyer",
+   "position": "Back Judge",
+   "jersey_number": 78,
+   "official_id": "OFF0183",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  },
+  {
+   "game_id": "2017_14_GB_CLE",
+   "official_name": "Mark Butterworth",
+   "position": "Replay Official",
+   "jersey_number": null,
+   "official_id": "OFF0687",
+   "season": 2017,
+   "season_type": "REG",
+   "week": 14
+  }
+ ]
+}

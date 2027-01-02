@@ -7,6 +7,8 @@
 #   - player-stats: build_nfl_player_stats(1999..N) -> player_stats.parquet     -> "nfl_player_stats" release
 #   - team-stats:   build_nfl_team_stats(1999..N)   -> team_stats.parquet       -> "nfl_team_stats" release
 #   - qbr:          build_nfl_qbr_{season,week}(2006..N) -> qbr_*_level.parquet  -> "nfl_espn_qbr" release
+#   - injuries:     nfl_data_15_injuries (current season)  -> injuries_<season>.*   -> "nfl_injuries" release
+#   - officials:    nfl_data_16_officials (current season) -> officials_<season>.*  -> "nfl_officials" release
 #
 # rosters/players use the NFL Shield rosters API + ESPN core-v2 athletes (public
 # tiers). player-stats aggregates the SDV-native play-by-play release into one
@@ -284,3 +286,25 @@ jobs:
             --out out/qbr \
             --tag nfl_espn_qbr \
             --repo sportsdataverse/sportsdataverse-data
+
+      # injuries + officials: the current season only, one file per season. They do not
+      # depend on the steps above, so an earlier failure does not hold them back.
+      - name: Publish nfl_injuries
+        if: ${{ !cancelled() }}
+        working-directory: nfl-data/python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python -m nfl_data_15_injuries \
+            --seasons "${{ steps.seasons.outputs.seasons }}" \
+            --out out/nfl_injuries --publish
+
+      - name: Publish nfl_officials
+        if: ${{ !cancelled() }}
+        working-directory: nfl-data/python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          uv run --no-sync python -m nfl_data_16_officials \
+            --seasons "${{ steps.seasons.outputs.seasons }}" \
+            --out out/nfl_officials --publish
